@@ -1,0 +1,148 @@
+// Explorer 只负责枚举命令和传递文件路径，归档读写在独立的主程序中执行。
+#include <windows.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <atomic>
+#include <memory>
+#include "shell_actions.hpp"
+
+namespace {
+using namespace menu;
+using std::wstring;
+using std::filesystem::path;
+HMODULE module;
+std::atomic<long> locks{0};
+path application(){
+ wchar_t file[32768];
+ DWORD n=GetModuleFileNameW(module,file,std::size(file));
+ if(!n||n==std::size(file))throw E_FAIL;
+ return path(file).parent_path()/L"FengZip.exe";
+}
+template<class Interface> class ComObject:public Interface{
+ std::atomic<ULONG> refs{1};
+public:
+ ComObject(){++locks;}
+ virtual ~ComObject(){--locks;}
+ HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void** value) override{
+  if(!value)return E_POINTER;
+  *value=nullptr;
+  if(iid!=IID_IUnknown&&iid!=__uuidof(Interface))return E_NOINTERFACE;
+  *value=static_cast<Interface*>(this);AddRef();return S_OK;
+ }
+ ULONG STDMETHODCALLTYPE AddRef() override{return ++refs;}
+ ULONG STDMETHODCALLTYPE Release() override{auto n=--refs;if(!n)delete this;return n;}
+};
+HRESULT readPath(IShellItemArray* files,DWORD i,path& p){
+ IShellItem* item=nullptr;HRESULT hr=files->GetItemAt(i,&item);
+ if(FAILED(hr))return hr;
+ PWSTR raw=nullptr;hr=item->GetDisplayName(SIGDN_FILESYSPATH,&raw);item->Release();
+ if(FAILED(hr))return hr;
+ std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> guard(raw,CoTaskMemFree);
+ p=raw;
+ if(!p.is_absolute()||!p.has_filename()||p.native().find(L'"')!=wstring::npos)return E_INVALIDARG;
+ return S_OK;
+}
+class Command final:public ComObject<IExplorerCommand>{
+ Action id;
+public:
+ explicit Command(Action a):id(a){}
+ HRESULT STDMETHODCALLTYPE GetTitle(IShellItemArray*,LPWSTR* out) override{
+  return out?SHStrDupW(items[id].title,out):E_POINTER;
+ }
+ HRESULT STDMETHODCALLTYPE GetIcon(IShellItemArray*,LPWSTR* out) override{
+  if(!out)return E_POINTER;
+  *out=nullptr;if(id!=Root)return E_NOTIMPL;
+  try{return SHStrDupW((application().wstring()+L",0").c_str(),out);}catch(...){return E_FAIL;}
+ }
+ HRESULT STDMETHODCALLTYPE GetToolTip(IShellItemArray*,LPWSTR* out) override{if(out)*out=nullptr;return E_NOTIMPL;}
+ HRESULT STDMETHODCALLTYPE GetCanonicalName(GUID* out) override{
+  if(!out)return E_POINTER;
+  *out=clsid;out->Data1+=id;return S_OK;
+ }
+ HRESULT STDMETHODCALLTYPE GetState(IShellItemArray* files,BOOL slow,EXPCMDSTATE* state) override{
+  if(!state)return E_POINTER;
+  *state=ECS_HIDDEN;
+  try{
+   DWORD n=0;if(!files||FAILED(files->GetCount(&n))||!n)return S_OK;
+   if(id==Open&&n!=1)return S_OK;
+   if(id>=Open&&id<=Smart){
+    if(!slow&&n>16)return E_PENDING;
+    for(DWORD i=0;i<n;i++){
+     path p;if(FAILED(readPath(files,i,p))||!archive(p))return S_OK;
+    }
+   }
+   *state=ECS_ENABLED;return S_OK;
+  }catch(...){return E_FAIL;}
+ }
+ HRESULT STDMETHODCALLTYPE Invoke(IShellItemArray* files,IBindCtx*) override{
+  try{
+   DWORD n=0;if(id==Root||!files||FAILED(files->GetCount(&n))||!n||(id==Open&&n!=1))return E_INVALIDARG;
+   auto exe=application();wstring cmd=L"\""+exe.wstring()+L"\" "+items[id].arg;
+   for(DWORD i=0;i<n;i++){
+    path p;HRESULT hr=readPath(files,i,p);if(FAILED(hr))return hr;
+    cmd+=L" \""+p.wstring()+L"\"";
+    if(cmd.size()>=32767)return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
+   }
+   STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
+   if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,exe.parent_path().c_str(),&si,&pi))
+    return HRESULT_FROM_WIN32(GetLastError());
+   CloseHandle(pi.hThread);CloseHandle(pi.hProcess);return S_OK;
+  }catch(...){return E_FAIL;}
+ }
+ HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS* flags) override{
+  if(!flags)return E_POINTER;
+  *flags=id==Root?ECF_HASSUBCOMMANDS:ECF_DEFAULT;return S_OK;
+ }
+ HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand** out) override;
+};
+class Commands final:public ComObject<IEnumExplorerCommand>{
+ ULONG index;
+public:
+ explicit Commands(ULONG pos=Open):index(pos){}
+ HRESULT STDMETHODCALLTYPE Next(ULONG n,IExplorerCommand** out,ULONG* fetched) override{
+  if(fetched)*fetched=0;
+  if(!out||(!fetched&&n!=1))return E_POINTER;
+  ULONG i=0;
+  for(;i<n&&index<Count;i++){
+   out[i]=new(std::nothrow) Command(Action(index));
+   if(!out[i]){while(i)out[--i]->Release();return E_OUTOFMEMORY;}
+   index++;
+  }
+  if(fetched)*fetched=i;
+  return i==n?S_OK:S_FALSE;
+ }
+ HRESULT STDMETHODCALLTYPE Skip(ULONG n) override{
+  auto step=std::min<ULONG>(n,Count-index);index+=step;return step==n?S_OK:S_FALSE;
+ }
+ HRESULT STDMETHODCALLTYPE Reset() override{index=Open;return S_OK;}
+ HRESULT STDMETHODCALLTYPE Clone(IEnumExplorerCommand** out) override{
+  if(!out)return E_POINTER;
+  *out=new(std::nothrow) Commands(index);return *out?S_OK:E_OUTOFMEMORY;
+ }
+};
+HRESULT Command::EnumSubCommands(IEnumExplorerCommand** out){
+ if(!out)return E_POINTER;
+ *out=nullptr;if(id!=Root)return E_NOTIMPL;
+ *out=new(std::nothrow) Commands();return *out?S_OK:E_OUTOFMEMORY;
+}
+class Factory final:public ComObject<IClassFactory>{
+ HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer,REFIID iid,void** out) override{
+  if(!out)return E_POINTER;
+  *out=nullptr;if(outer)return CLASS_E_NOAGGREGATION;
+  auto c=new(std::nothrow) Command(Root);if(!c)return E_OUTOFMEMORY;
+  auto hr=c->QueryInterface(iid,out);c->Release();return hr;
+ }
+ HRESULT STDMETHODCALLTYPE LockServer(BOOL lock) override{locks+=lock?1:-1;return S_OK;}
+};
+}
+extern "C" BOOL WINAPI DllMain(HINSTANCE instance,DWORD reason,LPVOID){
+ if(reason==DLL_PROCESS_ATTACH)module=instance;
+ return TRUE;
+}
+extern "C" HRESULT WINAPI DllCanUnloadNow(){return locks==0?S_OK:S_FALSE;}
+extern "C" HRESULT WINAPI DllGetClassObject(REFCLSID id,REFIID iid,void** out){
+ if(!out)return E_POINTER;
+ *out=nullptr;if(id!=menu::clsid)return CLASS_E_CLASSNOTAVAILABLE;
+ auto factory=new(std::nothrow) Factory();if(!factory)return E_OUTOFMEMORY;
+ auto hr=factory->QueryInterface(iid,out);factory->Release();return hr;
+}

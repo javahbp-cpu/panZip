@@ -19,6 +19,7 @@
 #include <exception>
 #include <functional>
 #include "libdeflate.h"
+#include "shell_actions.hpp"
 using namespace std;
 namespace fs=std::filesystem;
 using P=fs::path;
@@ -266,7 +267,7 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
  };
  vector<jthread> pool;for(unsigned i=0;i<count;i++)pool.emplace_back(work);pool.clear();if(error)rethrow_exception(error);
 }
-P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},bool compat=false,bool gui=true,function<void(P)> scanBeforePublish={}){
+P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},bool compat=false,bool gui=true,function<void(P)> scanBeforePublish={},menu::Action output=menu::Smart){
  check(!a.locked||gui,L"加密目录需要在图形界面中输入密码。");
  check(fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,L"压缩包已被其他程序改动，请重新打开。");
  vector<const Entry*> list;U sum=0;
@@ -305,6 +306,16 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  auto it=fs::directory_iterator(temp);check(it!=fs::directory_iterator{},L"压缩包中没有能提取的内容。");
  P from=it->path();bool single=++it==fs::directory_iterator{};
  // 已有同名目录时生成新名称，禁止将临时目录合并进用户文件。
+ if(output==menu::Here){
+  // 先完成校验再移动顶层项目。重名时保留两份，不合并目录。
+  vector<P> paths;for(auto& item:fs::directory_iterator(temp))paths.push_back(item.path());
+  for(auto& path:paths){
+   auto dest=uniqueName(parent/path.filename(),fs::is_directory(path));
+   check(MoveFileW(path.c_str(),dest.c_str()),L"有项目未能保存，已移出的文件会保留。");
+  }
+  return parent;
+ }
+ if(output==menu::Folder)single=false;
  if(!single)from=temp;
  S stem=a.file.stem().wstring();if(a.inner&&lower(stem).ends_with(L".tar"))stem.resize(stem.size()-4);if(!safePath(stem))stem=L"解压结果";
  P dest=uniqueName(parent/(single?from.filename():P(stem)),fs::is_directory(from));
@@ -363,4 +374,11 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={}){
  if(advanced)return dest.parent_path();
  checkpoint();
  check(MoveFileW(tmp.c_str(),dest.c_str()),L"保存压缩包失败");return dest;
+}
+P quickPack(const vector<P>& files,bool seven){
+ check(!files.empty(),L"请选择文件。");
+ auto first=files.front();
+ S stem=files.size()>1?first.parent_path().filename().wstring():fs::is_directory(first)?first.filename().wstring():first.stem().wstring();
+ if(!safePath(stem))stem=L"Archive";
+ return pack(files,first.parent_path()/(stem+(seven?L".7z":L".zip")));
 }

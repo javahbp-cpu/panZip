@@ -23,6 +23,8 @@ $licenses=foreach($file in '7zip-26.06/License.txt','libdeflate-1.25/COPYING','b
 }
 Set-Content -LiteralPath 'licenses.txt' -Value $licenses -Encoding utf8NoBOM
 Copy-Item -LiteralPath '../使用说明.txt' -Destination 'help.txt'
+& "$bin/clang++.exe" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -shared -static -D_WIN32_WINNT=0x0A00 -DNOMINMAX -DUNICODE -D_UNICODE ../src/shell.cpp ../src/shell.def -o FengZipShell.dll -lole32 -luuid -lshlwapi '-Wl,--strip-all'
+if($LASTEXITCODE){throw "Explorer extension build failed"}
 if(Test-Path '../src/app.rc'){
  & "$bin/windres.exe" -c 65001 -I ../src ../src/app.rc -O coff -o app.res
  if($LASTEXITCODE){throw "resource build failed"}

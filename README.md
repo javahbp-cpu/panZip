@@ -8,13 +8,13 @@
   下载后双击即可使用，无需安装、配置环境或管理员权限。
 </p>
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/FengZip/releases/download/v1.2.0/FengZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 FengZip.exe"></a>
+  <a href="https://github.com/javahbp-cpu/FengZip/releases/download/v1.3.0/FengZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 FengZip.exe"></a>
   &nbsp;
   <a href="#quick-start"><img src="./assets/start.svg" width="156" height="50" alt="快速上手"></a>
 </p>
 <p align="center">
-  Windows 10 / 11 x64 &nbsp; · &nbsp; v1.2.0 &nbsp; · &nbsp;
-  <a href="https://github.com/javahbp-cpu/FengZip/releases/tag/v1.2.0">版本说明与校验值</a> &nbsp; · &nbsp;
+  Windows 10 / 11 x64 &nbsp; · &nbsp; v1.3.0 &nbsp; · &nbsp;
+  <a href="https://github.com/javahbp-cpu/FengZip/releases/tag/v1.3.0">版本说明与校验值</a> &nbsp; · &nbsp;
   <a href="./使用说明.txt">使用手册</a>
 </p>
 
@@ -24,11 +24,25 @@
 
 ## 第一次使用
 
-1. **下载** [FengZip.exe](https://github.com/javahbp-cpu/FengZip/releases/download/v1.2.0/FengZip.exe)，放到桌面或常用文件夹。只需这一个文件。
+1. **下载** [FengZip.exe](https://github.com/javahbp-cpu/FengZip/releases/download/v1.3.0/FengZip.exe)，放到桌面或常用文件夹。只需这一个文件。
 2. **双击打开**，把压缩包拖进窗口。想先看看内容，选中文件按 `F4`。
 3. **点击「解压到」**，选择保存位置。只想拿出几个文件，选中后拖到资源管理器即可。
 
 压缩包里有多个顶层文件时，风帆会按包名建一个文件夹。遇到同名文件或文件夹，会自动加上 `(2)`、`(3)`，保留原来的内容。
+
+## 右键压缩和解压
+
+打开 **工具 → 资源管理器右键菜单**，确认添加。已经在同一路径启用过 1.2 版菜单的用户，点「是」即可升级。
+
+选中文件或文件夹后，右键展开 **风帆压缩**。Windows 11 请先点「显示更多选项」，也可以直接按 `Shift + F10`。
+
+| 选中的内容 | 可用操作 |
+| --- | --- |
+| 文件或文件夹，可多选 | 添加到压缩包、压缩为 ZIP、压缩为 7Z、加密压缩 |
+| 一个压缩包 | 还能打开查看，或选择下方三种解压方式 |
+| 多个压缩包 | 还能批量解压到当前文件夹、解压到同名文件夹或智能解压 |
+
+例如，`照片.zip` 里只有 `封面.jpg`，智能解压会直接放出这张照片。若包里有多张散放的照片，智能解压会自动建一个 `照片` 文件夹。需要固定目录结构时，可明确选择「解压到同名文件夹」或「解压到当前文件夹」。
 
 ## 日常用法
 
@@ -65,14 +79,14 @@
 <details>
 <summary><strong>会改默认应用或添加右键菜单吗？</strong></summary>
 
-默认不会。需要时，在「工具 → 资源管理器右键菜单」中为当前用户添加或移除。Windows 11 可在「显示更多选项」里找到。移动或删除 EXE 前，建议先移除已添加的菜单。
+默认不会。启用菜单后，主程序副本和扩展 DLL 保存在当前用户的 `%LOCALAPPDATA%\FengZip\Shell\1.3.0`。无需管理员权限。要移除，关闭从菜单启动的窗口，再从「工具 → 资源管理器右键菜单」注销。资源管理器仍在使用 DLL 时，文件可能暂时保留。
 
 </details>
 
 <details>
 <summary><strong>Windows 提示发布者未知，怎样核对下载？</strong></summary>
 
-当前版本未做发布者数字签名。在下载目录打开 PowerShell，执行以下命令，将结果和[发布页](https://github.com/javahbp-cpu/FengZip/releases/tag/v1.2.0)的 SHA-256 对照。若结果不一致，请勿运行。
+当前版本未做发布者数字签名。在下载目录打开 PowerShell，执行以下命令，将结果和[发布页](https://github.com/javahbp-cpu/FengZip/releases/tag/v1.3.0)的 SHA-256 对照。若结果不一致，请勿运行。
 
 ```powershell
 Get-FileHash ./FengZip.exe -Algorithm SHA256
@@ -122,8 +136,17 @@ python src/test_portable.py
 
 </details>
 
+<details>
+<summary><strong>Windows 11 一级菜单的开发支持</strong></summary>
+
+`src/shell.cpp` 实现了原生 IExplorerCommand 扩展，`src/AppxManifest.xml` 提供了文件与目录的稀疏包注册声明。构建时主程序将 `build/FengZipShell.dll` 嵌入 EXE。当前公开版仅注册传统子菜单。
+
+若要发布一级菜单，需要用获授权的证书主体替换清单中的 Publisher，按 [Microsoft 的身份包文档](https://learn.microsoft.com/windows/apps/desktop/modernize/grant-identity-to-nonpackaged-apps)将清单和 `assets/sail.png` 放到打包目录根部，构建、签名并注册稀疏包。外部目录应同时包含 `FengZip.exe` 和 `FengZipShell.dll`。避免与传统菜单同时注册。当前版本未验证已签名包的一级菜单行为。
+
+</details>
+
 ## 第三方组件
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/FengZip/releases/download/v1.2.0/7z2606-src.tar.xz)。
+许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/FengZip/releases/download/v1.3.0/7z2606-src.tar.xz)。

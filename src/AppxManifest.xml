@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+ xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+ xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+ xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+ xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+ xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+ IgnorableNamespaces="uap uap10 com desktop4 desktop5 rescap">
+ <Identity Name="FengZip.Explorer" Publisher="CN=FengZip" Version="1.3.0.0" ProcessorArchitecture="x64"/>
+ <Properties>
+  <DisplayName>风帆压缩</DisplayName>
+  <PublisherDisplayName>FengZip</PublisherDisplayName>
+  <Logo>sail.png</Logo>
+  <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+ </Properties>
+ <Resources><Resource Language="zh-cn"/></Resources>
+ <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26300.0"/></Dependencies>
+ <Applications>
+  <Application Id="FengZip" Executable="FengZip.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+   <uap:VisualElements AppListEntry="none" DisplayName="风帆压缩" Description="风帆压缩右键菜单" BackgroundColor="transparent" Square150x150Logo="sail.png" Square44x44Logo="sail.png"/>
+   <Extensions>
+    <com:Extension Category="windows.comServer">
+     <com:ComServer>
+      <com:SurrogateServer DisplayName="风帆压缩">
+       <com:Class Id="2A103E05-FC47-4BF1-8407-A8FB47D08BC9" Path="FengZipShell.dll" ThreadingModel="STA"/>
+      </com:SurrogateServer>
+     </com:ComServer>
+    </com:Extension>
+    <desktop4:Extension Category="windows.fileExplorerContextMenus">
+     <desktop4:FileExplorerContextMenus>
+      <desktop5:ItemType Type="*"><desktop5:Verb Id="FengZip" Clsid="2A103E05-FC47-4BF1-8407-A8FB47D08BC9"/></desktop5:ItemType>
+      <desktop5:ItemType Type="Directory"><desktop5:Verb Id="FengZip" Clsid="2A103E05-FC47-4BF1-8407-A8FB47D08BC9"/></desktop5:ItemType>
+     </desktop4:FileExplorerContextMenus>
+    </desktop4:Extension>
+   </Extensions>
+  </Application>
+ </Applications>
+ <Capabilities>
+  <rescap:Capability Name="runFullTrust"/>
+  <rescap:Capability Name="unvirtualizedResources"/>
+ </Capabilities>
+</Package>

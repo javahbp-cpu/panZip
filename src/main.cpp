@@ -23,6 +23,7 @@ void prepareEngine(const P& dir){
  engineDir=dir;
 }
 #ifndef CORE_TEST
+#include "shell_install.hpp"
 #include "window.hpp"
 #endif
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){

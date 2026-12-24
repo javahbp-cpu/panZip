@@ -1,0 +1,95 @@
+#pragma once
+#include "shell_install.hpp"
+
+struct TestRegistry {
+ HKEY key=nullptr;
+ S name;
+ TestRegistry(){
+  GUID id;CoCreateGuid(&id);wchar_t guid[48];StringFromGUID2(id,guid,48);
+  name=S(L"Software\\FengZipTest-")+guid;
+  check(RegCreateKeyExW(HKEY_CURRENT_USER,name.c_str(),0,nullptr,REG_OPTION_NON_VOLATILE,KEY_ALL_ACCESS,nullptr,&key,nullptr)==0,L"test key");
+  check(!RegOverridePredefKey(HKEY_CURRENT_USER,key),L"redirect HKCU");
+ }
+ ~TestRegistry(){
+  RegOverridePredefKey(HKEY_CURRENT_USER,nullptr);RegCloseKey(key);
+  RegDeleteTreeW(HKEY_CURRENT_USER,name.c_str());
+ }
+};
+IShellItemArray* selectionOf(vector<P> files){
+ vector<PIDLIST_ABSOLUTE> ids;
+ for(auto& file:files){
+  PIDLIST_ABSOLUTE id=nullptr;check(SUCCEEDED(SHParseDisplayName(file.c_str(),nullptr,&id,0,nullptr)),L"item");ids.push_back(id);
+ }
+ IShellItemArray* result=nullptr;
+ vector<PCIDLIST_ABSOLUTE> refs(ids.begin(),ids.end());
+ auto hr=SHCreateShellItemArrayFromIDLists(UINT(ids.size()),refs.data(),&result);
+ for(auto id:ids)CoTaskMemFree(id);
+ check(SUCCEEDED(hr),L"selection");return result;
+}
+void testShell(const P& root){
+ auto app=root/L"shell files",work=root/L"右键 & test";
+ fs::create_directory(work);auto a=work/L"A & B.txt",b=work/L"说明.txt";
+ write(a,"A");write(b,"B");
+ auto zip=quickPack({a,b},false),seven=quickPack({a,b},true);
+ check(zip.filename()==L"右键 & test.zip"&&seven.filename()==L"右键 & test.7z",L"pack name");
+ check(quickPack({a,b},false).filename()==L"右键 & test (2).zip",L"duplicate zip");
+ auto one=quickPack({a},false);
+ auto single=inspect(one);
+ auto place=[&](const Archive& arc,menu::Action mode){return unpack(arc,work,false,{},false,false,{},mode);};
+ check(place(single,menu::Here)==work&&read(work/L"A & B (2).txt")=="A",L"current");
+ auto folder=place(single,menu::Folder);
+ check(folder.filename()==L"A & B"&&read(folder/a.filename())=="A",L"folder");
+ check(read(place(single,menu::Smart))=="A",L"smart single");
+ auto result=place(inspect(seven),menu::Smart);
+ check(read(result/b.filename())=="B"&&read(result/a.filename())=="A",L"smart multi");
+ place(inspect(zip),menu::Here);
+ check(read(work/L"说明 (2).txt")=="B"&&read(a)=="A",L"no overwrite");
+ cout<<"quick pack ZIP/7Z, 3 extraction modes, collisions PASS"<<endl;
+ wchar_t self[32768];GetModuleFileNameW(nullptr,self,32768);
+ auto dll=read(home/L"build/FengZipShell.dll");
+ auto previous=integration::classes+L"*\\shell\\FengZip.Pack";
+ {
+  TestRegistry test;
+  integration::put(previous+L"\\command",nullptr,quote(self)+L" /pack \"%1\"");
+  auto old=integration::legacy(self);check(old.size()==1,L"legacy");
+  integration::install(app,self,dll);integration::install(app,self,dll);
+  integration::removeLegacy(old);
+  check(integration::legacy(self).empty()&&integration::registered(app)&&integration::get(integration::verb,L"MultiSelectModel")==L"Player",L"registered");
+ }
+ HMODULE mod=LoadLibraryW((app/L"FengZipShell.dll").c_str());check(mod,L"load dll");
+ auto factory=(decltype(&DllGetClassObject))GetProcAddress(mod,"DllGetClassObject");
+ auto unload=(decltype(&DllCanUnloadNow))GetProcAddress(mod,"DllCanUnloadNow");
+ IClassFactory* f=nullptr;
+ check(factory&&unload&&SUCCEEDED(factory(menu::clsid,IID_PPV_ARGS(&f))),L"class factory");
+ IExplorerCommand* cmd=nullptr;check(SUCCEEDED(f->CreateInstance(nullptr,IID_PPV_ARGS(&cmd))),L"root");
+ f->Release();check(unload()==S_FALSE,L"lifetime");
+ EXPCMDFLAGS flags;cmd->GetFlags(&flags);check(flags==ECF_HASSUBCOMMANDS,L"submenu");
+ auto plain=selectionOf({a,b}),archives=selectionOf({zip,seven}),only=selectionOf({zip});
+ PWSTR icon=nullptr;check(SUCCEEDED(cmd->GetIcon(plain,&icon))&&S(icon)==(app/L"FengZip.exe").wstring()+L",0",L"icon");CoTaskMemFree(icon);
+ IEnumExplorerCommand* commands=nullptr;check(SUCCEEDED(cmd->EnumSubCommands(&commands)),L"enum");
+ for(int i=1;i<menu::Count;i++){
+  IExplorerCommand* item=nullptr;check(commands->Next(1,&item,nullptr)==S_OK,L"next");
+  PWSTR title=nullptr;check(SUCCEEDED(item->GetTitle(only,&title))&&S(title)==menu::items[i].title,L"title");CoTaskMemFree(title);
+  EXPCMDSTATE state;
+  check(SUCCEEDED(item->GetState(only,TRUE,&state))&&state==ECS_ENABLED,L"single archive");
+  check(SUCCEEDED(item->GetState(plain,TRUE,&state))&&state==(i>=menu::Pack?ECS_ENABLED:ECS_HIDDEN),L"multi plain");
+  check(SUCCEEDED(item->GetState(archives,TRUE,&state))&&state==(i==menu::Open?ECS_HIDDEN:ECS_ENABLED),L"multi archives");
+  if(i==menu::Zip)check(SUCCEEDED(item->Invoke(plain,nullptr)),L"invoke");
+  item->Release();
+ }
+ commands->Release();cmd->Release();plain->Release();archives->Release();only->Release();
+ check(unload()==S_OK,L"unload");FreeLibrary(mod);
+ for(int i=0;i<100&&!fs::exists(work/L"received");i++)Sleep(30);
+ check(read(work/L"received")==utf8(a.wstring()+L"\n"+b.wstring()),L"argv");
+ cout<<"COM icon, 8 commands, selection states, command line PASS"<<endl;
+ {
+  TestRegistry test;
+  integration::put(integration::handler,nullptr,(app/L"FengZipShell.dll").wstring());
+  integration::put(integration::verb,L"ExplorerCommandHandler",integration::guid);
+  check(integration::remove(app)&&!integration::registered(app)&&integration::remove(app),L"remove");
+  integration::put(integration::handler,nullptr,L"other.dll");
+  bool conflict=false;try{integration::install(app,self,dll);}catch(const S&){conflict=true;}
+  check(conflict&&integration::get(integration::handler)==L"other.dll",L"foreign registration");
+ }
+ cout<<"isolated HKCU migration, removal and conflict PASS"<<endl;
+}

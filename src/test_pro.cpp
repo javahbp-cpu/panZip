@@ -4,11 +4,18 @@
 #include <iostream>
 void write(P p,string data){ofstream o(p,ios::binary);o.write(data.data(),data.size());o.close();check(o.good(),L"write");}
 string read(P p){ifstream f(p,ios::binary);return {istreambuf_iterator<char>(f),istreambuf_iterator<char>()};}
+string_view resource(int){throw S(L"unexpected resource");}
+#include "test_shell.hpp"
 int wmain(int argc,wchar_t** argv){
+ if(argc==4&&S(argv[1])==L"/zip"&&P(argv[2]).filename()==L"A & B.txt"&&P(argv[3]).filename()==L"说明.txt"){
+  auto work=P(argv[2]).parent_path();
+  write(work/L"args.tmp",utf8(S(argv[2])+L"\n"+argv[3]));fs::rename(work/L"args.tmp",work/L"received");return 0;
+ }
  if(argc!=2)return 1;home=fs::absolute(argv[1]);engineDir=home/L"build/7zip-26.06";OleInitialize(nullptr);
  Gdiplus::GdiplusStartupInput startup;ULONG_PTR token;Gdiplus::GdiplusStartup(&token,&startup,nullptr);
  try{
   Stage scratch(home/L"build");auto dir=scratch.path;auto source=dir/L"素材";fs::create_directory(source);
+  testShell(dir);
   write(source/L"说明.txt","original\n");write(source/L"auxiliary.bin","123");write(dir/L"added.txt","new");
   auto key=make_shared<Secret>();key->value=L"TestOnly-中文-AES-42";
   for(S ext:{L".zip",L".7z"}){

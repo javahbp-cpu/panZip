@@ -225,43 +225,6 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
   }
  }
 }
-// 仅在用户从工具菜单主动选择后，写入当前账户的传统右键菜单。
-void shellIntegration(){
- const S root=L"Software\\Classes\\";
- const S app=quote(executable.wstring());
- const S icon=executable.wstring()+L",0";
- struct Verb{S path,title,cmd;};
- vector<Verb> verbs;
- for(S ext:{L".zip",L".7z",L".rar",L".gz",L".tar",L".xz",L".bz2",L".tgz",L".zipx",L".001"}){
-  S base=root+L"SystemFileAssociations\\"+ext+L"\\shell\\";
-  verbs.push_back({base+L"FengZip.View",L"用风帆压缩打开",app+L" \"%1\""});
-  verbs.push_back({base+L"FengZip.Unpack",L"风帆压缩 · 智能解压",app+L" /unpack \"%1\""});
- }
- for(auto kind:{L"Directory",L"*"})verbs.push_back({root+kind+L"\\shell\\FengZip.Pack",L"风帆压缩 · 添加到压缩包…",app+L" /pack \"%1\""});
- auto get=[](S path){
-  wchar_t value[4096]{};DWORD cb=sizeof(value);
-  return RegGetValueW(HKEY_CURRENT_USER,path.c_str(),nullptr,RRF_RT_REG_SZ,nullptr,value,&cb)==ERROR_SUCCESS?S(value):S();
- };
- bool remove=get(verbs[0].path+L"\\command")==verbs[0].cmd;
- if(MessageBoxW(win,remove?L"移除风帆压缩添加的右键菜单？":L"为当前用户添加打开、智能解压和压缩菜单？\nWindows 11 请在“显示更多选项”中查看。不会更改默认应用。",L"资源管理器右键菜单",MB_YESNO|MB_ICONQUESTION)!=IDYES)return;
- for(auto& v:verbs){
-  S old=get(v.path+L"\\command");
-  if(remove){
-   if(old==v.cmd){
-    RegDeleteKeyW(HKEY_CURRENT_USER,(v.path+L"\\command").c_str());
-    RegDeleteKeyW(HKEY_CURRENT_USER,v.path.c_str());
-   }
-  }else{
-   check(old.empty()||old==v.cmd,L"已经存在其他位置的右键菜单，已停止。");
-   auto put=[](const S& path,LPCWSTR key,const S& value){
-    check(RegSetKeyValueW(HKEY_CURRENT_USER,path.c_str(),key,REG_SZ,value.c_str(),DWORD(2*(value.size()+1)))==ERROR_SUCCESS,L"无法写入当前用户右键菜单。");
-   };
-   put(v.path,nullptr,v.title);put(v.path,L"Icon",icon);put(v.path,L"MultiSelectModel",L"Single");put(v.path+L"\\command",nullptr,v.cmd);
-  }
- }
- SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);
- MessageBoxW(win,remove?L"已移除右键菜单。":L"已添加右键菜单。再次选择此功能可移除。",L"风帆压缩",MB_OK);
-}
 void scan(P file){
  wchar_t pf[4096];GetEnvironmentVariableW(L"ProgramFiles",pf,4096);
  P exe=P(pf)/L"Windows Defender"/L"MpCmdRun.exe";

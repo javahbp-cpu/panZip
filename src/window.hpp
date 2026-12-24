@@ -131,14 +131,14 @@ void compressFiles(vector<P> src,bool adv,bool secure=false){
  Key key;if(secure){key=askKey(true);if(!key)return;}
  begin(L"压缩",[=](Result& r){r.path=pack(src,dest,adv,key);r.msg=adv?L"高级压缩已结束":L"压缩完成";if(!adv)r.opened=make_shared<Archive>(inspect(r.path,0,key));});
 }
-void batch(vector<P> files,bool test,bool quick=false){
+void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::Smart){
  if(files.empty())return;
  P parent;if(!test&&!quick){parent=pickFolder(L"解压到此文件夹（自动整理，重名保留两份）",files[0].parent_path());if(parent.empty())return;}
  begin(test?L"批量测试":L"批量解压",[=](Result& r){
   size_t count=0;S failures;
   for(auto& p:files){
    checkpoint();
-   try{auto a=inspect(p);r.path=unpack(a,quick?p.parent_path():parent,test);count++;}
+   try{auto a=inspect(p);r.path=unpack(a,quick?p.parent_path():parent,test,{},false,true,{},output);count++;}
    catch(...){checkpoint();if(failures.size()<1800)failures+=L"\n"+p.filename().wstring()+L" · "+failure().substr(0,180);}
   }
   if(files.size()>1&&!test&&!quick)r.path=parent;
@@ -170,8 +170,7 @@ void popup(vector<pair<int,S>> items,POINT pt){
 }
 void dropped(vector<P> files){
  if(files.empty()||busy)return;
- static const set<S> formats={L".zip",L".rar",L".7z",L".gz",L".tar",L".xz",L".bz2",L".tgz",L".iso",L".jar",L".001",L".cab",L".wim",L".apk",L".zipx",L".zst",L".msi",L".txz",L".deb",L".rpm",L".tbz",L".tbz2",L".arj",L".lzh",L".lha",L".dmg",L".cpio",L".vhd",L".vhdx",L".vmdk",L".img",L".udf",L".chm",L".z",L".xar",L".zstd",L".tlz",L".lzma",L".br",L".asar",L".lz4",L".uu",L".uue",L".xxe",L".xpi"};
- bool archives=all_of(files.begin(),files.end(),[](auto& p){return formats.contains(lower(p.extension().wstring()))&&!fs::is_directory(p);});
+ bool archives=all_of(files.begin(),files.end(),[](auto& p){return menu::archive(p)&&!fs::is_directory(p);});
  if(archives&&files.size()==1)load(files[0]);else if(archives)batch(files,false);else compressFiles(files,false);
 }
 void dragSelection(){
@@ -235,8 +234,8 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"风帆压缩   1.2   x64\n\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于风帆压缩",MB_OK);return;}
- if(id==SHELLMENU){shellIntegration();return;}
+ if(id==ABOUT){MessageBoxW(win,L"风帆压缩   1.3   x64\n\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于风帆压缩",MB_OK);return;}
+ if(id==SHELLMENU){shellIntegration(win);return;}
  if(id==HELPDOC||id==LICENSES){
   Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";
   auto text=decode(string(resource(id==HELPDOC?208:209)));
@@ -464,9 +463,21 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
  int width=min<int>(px(1010),r.right-r.left-px(32)),height=min<int>(px(645),r.bottom-r.top-px(36));
  auto w=CreateWindowExW(0,wc.lpszClassName,L"风帆压缩",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,(r.right+r.left-width)/2,(r.bottom+r.top-height)/2,width,height,nullptr,nullptr,inst,nullptr);
  check(w,L"无法打开主窗口。");ShowWindow(w,show);UpdateWindow(w);
- if(args.size()==2&&args[0]==L"/unpack")batch({fs::absolute(args[1])},false,true);
- else if(args.size()==2&&args[0]==L"/pack")compressFiles({fs::absolute(args[1])},false);
- else if(!args.empty()){
+ auto action=args.empty()?menu::Root:menu::parse(args.front());
+ if(action!=menu::Root){
+  try{
+   check(args.size()>1,L"没有选中的文件。");
+   vector<P> files;
+   for(size_t i=1;i<args.size();i++)files.push_back(fs::absolute(args[i]));
+   if(action==menu::Open)load(files.front());
+   else if(action>=menu::Here&&action<=menu::Smart)batch(files,false,true,action);
+   else if(action==menu::Pack||action==menu::Secure)compressFiles(files,false,action==menu::Secure);
+   else begin(L"快速压缩",[=](Result& r){
+    r.path=quickPack(files,action==menu::Seven);r.msg=L"压缩完成";
+    r.opened=make_shared<Archive>(inspect(r.path));
+   });
+  }catch(...){warning(failure());}
+ }else if(!args.empty()){
   vector<P> paths;for(auto& a:args)paths.push_back(fs::absolute(a));
   if(paths.size()==1&&!fs::is_directory(paths[0]))load(paths[0]);else dropped(paths);
  }
