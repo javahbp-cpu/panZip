@@ -1,16 +1,11 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/hero-dark.svg">
-  <img src="./assets/hero-light.svg" width="1200" alt="风帆压缩 FengZip · Windows x64 单文件压缩工具">
-</picture>
-
-<h1 align="center">下载即用，拖进来就能解压。</h1>
+<h1 align="center">
+  <img src="./assets/sail.png" width="42" height="42" align="absmiddle" alt="">
+  风帆压缩 FengZip
+</h1>
 
 <p align="center">
-  <strong>免安装 &nbsp; · &nbsp; 无需配置环境 &nbsp; · &nbsp; 无需管理员权限</strong>
-</p>
-<p align="center">
-  一个 FengZip.exe，就能打开 ZIP、7Z 和 RAR，预览图片、查找文件、批量解压。<br>
-  拖入文件夹就能打包。要加密，在「新建」里选择「加密压缩文件夹」。
+  Windows 上的单文件压缩工具，支持 ZIP、7Z、RAR 解压和文件预览。<br>
+  下载后双击即可使用，无需安装、配置环境或管理员权限。
 </p>
 <p align="center">
   <a href="https://github.com/javahbp-cpu/FengZip/releases/download/v1.2.0/FengZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 FengZip.exe"></a>
