@@ -1,0 +1,16 @@
+/build/
+/engine/
+/*.exe
+/*.zip
+/*.bak
+*.o
+*.class
+*.res
+*.log
+__pycache__/
+.env
+.env.*
+*.pem
+*.pfx
+.vscode/
+.idea/

@@ -1,0 +1,56 @@
+#include "core.hpp"
+#include "archive_ops.hpp"
+#include "extras.hpp"
+#include <iostream>
+void write(P p,string data){ofstream o(p,ios::binary);o.write(data.data(),data.size());o.close();check(o.good(),L"write");}
+string read(P p){ifstream f(p,ios::binary);return {istreambuf_iterator<char>(f),istreambuf_iterator<char>()};}
+int wmain(int argc,wchar_t** argv){
+ if(argc!=2)return 1;home=fs::absolute(argv[1]);OleInitialize(nullptr);
+ Gdiplus::GdiplusStartupInput startup;ULONG_PTR token;Gdiplus::GdiplusStartup(&token,&startup,nullptr);
+ try{
+  Stage scratch(home/L"build");auto dir=scratch.path;auto source=dir/L"素材";fs::create_directory(source);
+  write(source/L"说明.txt","original\n");write(source/L"auxiliary.bin","123");write(dir/L"added.txt","new");
+  auto key=make_shared<Secret>();key->value=L"TestOnly-中文-AES-42";
+  for(S ext:{L".zip",L".7z"}){
+   key->value=ext==L".zip"?L"TestOnly-AES-42":L"TestOnly-中文-AES-42";
+   auto out=pack({source},dir/(L"encrypted"+ext),false,key);
+   auto locked=inspect(out);check(locked.locked||locked.files.back().enc,L"missing encryption");
+   auto a=inspect(out,0,key);check(!a.locked,L"locked");
+   unpack(a,{},true,{},false,false);
+   auto folder=unpack(a,dir/L"decrypt",false,{},false,false);
+   check(read(folder/L"说明.txt")=="original\n",L"encrypted output");
+   auto it=find_if(a.files.begin(),a.files.end(),[](auto& e){return e.name.ends_with(L".txt");});
+   check(it!=a.files.end(),L"target missing");Preview p;preview(a,*it,p);check(p.text==L"original\r\n",L"encrypted preview");
+   auto wrong=make_shared<Secret>();wrong->value=L"other-TEST";bool rejected=false;
+   try{unpack(inspect(out,0,wrong),{},true,{},false,false);}catch(const S&){rejected=true;}check(rejected,L"mismatched key accepted");
+   cout<<"AES encrypted create/test/extract/preview + wrong key rejected "<<utf8(ext)<<endl;
+  }
+  for(S ext:{L".zip",L".7z",L".zipx"}){
+   auto path=pack({source},dir/(L"edit"+ext));auto before=read(path);auto a=inspect(path);
+   auto backup=modify(a,Edit::Add,{L"added.txt"},dir);check(read(backup)==before,L"backup");
+   bool stopped=false;try{modify(a,Edit::Delete,{L"added.txt"});}catch(const S&){stopped=true;}check(stopped,L"stale file");
+   a=inspect(path);before=read(path);stopped=false;try{modify(a,Edit::Add,{L"added.txt"},dir);}catch(const S&){stopped=true;}check(stopped&&read(path)==before,L"duplicate");
+   modify(a,Edit::Rename,{L"added.txt",L"改名.txt"});
+   replaceText(inspect(path),L"素材\\说明.txt","replaced\n");
+   auto b=inspect(path);auto it=find_if(b.files.begin(),b.files.end(),[](auto& e){return e.name.ends_with(L"说明.txt");});
+   check(it!=b.files.end(),L"nested file");Preview p;preview(b,*it,p);check(p.text==L"replaced\r\n",L"updated text");
+   modify(b,Edit::Delete,{L"改名.txt"});
+   auto folder=unpack(inspect(path),dir/L"final",false,{},false,false);
+   check(read(folder/L"说明.txt")=="replaced\n"&&read(folder/L"auxiliary.bin")=="123",L"updated contents");
+   cout<<"editing, backup, conflict and roundtrip "<<utf8(ext)<<endl;
+  }
+  auto comment=archiveComment(inspect(home/L"build/v11/c.zip"));check(comment==L"first line\nsecond line",L"archive comment "+comment);
+  cout<<"multiline ZIP comment PASS"<<endl;
+  auto image=dir/L"tiny.bmp";
+  unsigned char bmp[58]={'B','M',58,0,0,0,0,0,0,0,54,0,0,0,40,0,0,0,1,0,0,0,1,0,0,0,1,0,24,0};
+  write(image,string((char*)bmp,58));auto pic=inspect(pack({image},dir/L"tiny.zip"));Preview p;preview(pic,pic.files.at(0),p);
+  check(p.image&&p.image->GetWidth()==1,L"image preview");cout<<"image preview PASS"<<endl;
+  auto staged=dir/L"scan";bool blocked=false;
+  try{unpack(pic,staged,false,{},false,false,[](P){throw S(L"blocked");});}catch(const S& s){blocked=s==L"blocked";}
+  check(blocked&&fs::is_empty(staged),L"staged failure");cout<<"scan failure stopped publishing PASS"<<endl;
+  auto cut=repairZip(home/L"build/v11/cut.zip",dir);check(cut.good==2,L"missing directory");
+  cout<<"damaged ZIP directory recovered PASS"<<endl;
+  try{scan(pic.file);cout<<"Defender on benign ZIP completed"<<endl;}catch(const S& e){cout<<"Defender unavailable: "<<utf8(e)<<endl;}
+ }catch(const S& e){cerr<<utf8(e)<<endl;return 2;}catch(const exception& e){cerr<<e.what()<<endl;return 3;}
+ Gdiplus::GdiplusShutdown(token);OleUninitialize();return 0;
+}

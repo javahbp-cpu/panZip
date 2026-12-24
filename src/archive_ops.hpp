@@ -1,0 +1,74 @@
+#pragma once
+struct Recovery{P path;size_t good=0,failed=0;};
+Recovery repairZip(P file,P parent){
+ check(lower(file.extension().wstring())==L".zip",L"仅处理 ZIP 文件。");
+ // 中央目录损坏时，7-Zip 仍可能返回完整的本地文件头。仅接受逐文件校验成功的数据。
+ Archive a=inspectRaw(file,0,{},true);
+ Recovery r;fs::create_directories(parent);Stage scratch(parent);P root=scratch.path/L"recovered";fs::create_directory(root);
+ totalBytes=a.bytes;doneBytes=0;
+ for(auto& e:a.files){
+  checkpoint();if(e.dir)continue;
+  if(e.enc||e.offset==UINT64_MAX||!e.hasCrc||(e.method!=L"Store"&&e.method!=L"Deflate")||
+   max(e.size,e.packed)>(256ull<<20)||fs::exists(root/e.name)){r.failed++;continue;}
+  try{fastExtract(a,{&e},root,false);r.good++;}
+  catch(const S& err){
+   if(!err.starts_with(L"CRC")&&!err.starts_with(L"解码失败")&&!err.starts_with(L"ZIP ")&&!err.starts_with(L"读取压缩包"))throw;
+   r.failed++;
+  }
+ }
+ check(r.good,L"没有找到能通过 CRC 校验的文件。");
+ P result=scratch.path/L"checked.zip";
+ success(engine({L"a",L"-tzip",L"-mx=3",L"-bso0",L"--",result.wstring(),L"*"},false,root));
+ success(engine({L"t",L"-bso0",L"--",result.wstring()}));
+ r.path=uniqueName(parent/(file.stem().wstring()+L".recover.zip"),false);
+ check(MoveFileW(result.c_str(),r.path.c_str()),L"无法保存修复结果。");return r;
+}
+S archiveComment(const Archive& a){
+ auto r=engine({L"l",L"-slt",L"-sccUTF-8",L"--",a.src().wstring()},false,{},96ull<<20,a.key);success(r);
+ string text=r.data;erase(text,'\r');auto at=text.find("\nComment = ");auto past=text.find("\n----------\n");
+ if(at==string::npos||at>past)return {};
+ at+=11;if(text.substr(at,3)=="\n{\n"){at+=3;past=text.find("\n}\n",at);}else past=text.find('\n',at);
+ return decode(text.substr(at,min<size_t>(past-at,65535)));
+}
+void editable(const Archive& a){
+ S e=lower(a.file.extension().wstring());
+ check(e==L".zip"||e==L".7z"||e==L".zipx",L"仅支持编辑 ZIP、ZIPX 或 7Z。");
+ check(a.cp==0&&!a.locked&&none_of(a.files.begin(),a.files.end(),[](auto& x){return x.enc;}),L"仅支持自动编码下的未加密压缩包。");
+ check(!a.files.empty()||!a.locked,L"请先打开压缩包。");
+ check(fs::is_regular_file(a.file)&&!(GetFileAttributesW(a.file.c_str())&FILE_ATTRIBUTE_REPARSE_POINT),L"无法编辑链接。");
+ check(a.diskSize==fs::file_size(a.file)&&a.modified==fs::last_write_time(a.file),L"压缩包已变化，请重新打开。");
+}
+enum class Edit{Add,Delete,Rename,Replace};
+P modify(const Archive& a,Edit op,vector<S> paths,P cwd={}){
+ editable(a);check(!paths.empty(),L"未选择文件。");check(op!=Edit::Rename||paths.size()==2,L"重命名需要源文件和目标名。");
+ set<S> names;for(auto& e:a.files)check(names.insert(lower(e.name)).second,L"压缩包中存在重名项，不能安全修改。");
+ for(size_t i=0;i<paths.size();i++){
+  auto& path=paths[i];check(safePath(path),L"无效名称。");bool exists=names.contains(lower(path));
+  if(op==Edit::Add||(op==Edit::Rename&&i==1))check(!exists,L"包中已有同名文件。");
+  else check(exists,L"所选文件不存在。");
+  if(op==Edit::Add||op==Edit::Replace)check(fs::is_regular_file(cwd/path)&&!fs::equivalent(cwd/path,a.file),L"请选择普通文件。");
+ }
+ P parent=a.file.parent_path();
+ Stage stage(parent);P copy=stage.path/a.file.filename();check(fs::copy_file(a.file,copy),L"无法创建工作副本。");checkpoint();
+ S command=op==Edit::Rename?L"rn":op==Edit::Delete?L"d":L"a";
+ vector<S> args={command,L"-spd",L"-bso0",L"-bsp0",L"--",copy.wstring()};
+ for(auto& s:paths)args.push_back(s);
+ success(engine(args,false,cwd));checkpoint();
+ auto verify=inspect(copy);
+ success(engine({L"t",L"-bso0",L"--",copy.wstring()}));
+ set<S> resulting;for(auto& e:verify.files)resulting.insert(lower(e.name));
+ for(size_t i=0;i<paths.size();i++){
+  bool expect=op!=Edit::Delete&&!(op==Edit::Rename&&i==0);
+  check(resulting.contains(lower(paths[i]))==expect,L"修改结果与预期不符，原文件未变。");
+ }
+ // 写回前再次核对版本，原文件以独立备份保留。
+ checkpoint();editable(a);
+ P backup=uniqueName(parent/(a.file.filename().wstring()+L".bak"),false);
+ check(ReplaceFileW(a.file.c_str(),copy.c_str(),backup.c_str(),0,nullptr,nullptr),L"未能替换原包，请检查文件占用。\n"+backup.wstring());
+ return backup;
+}
+P replaceText(const Archive& a,S name,const string& data){
+ check(safePath(name),L"文件名非法");Stage edit(fs::temp_directory_path());auto file=edit.path/name;
+ fs::create_directories(file.parent_path());ofstream out(file,ios::binary);out.write(data.data(),data.size());out.close();
+ check(out.good(),L"无法保存临时文本。");return modify(a,Edit::Replace,{name},edit.path);
+}

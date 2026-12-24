@@ -1,0 +1,377 @@
+#pragma once
+#include <windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <commctrl.h>
+#include <uxtheme.h>
+#include <gdiplus.h>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+#include <thread>
+#include <mutex>
+#include <atomic>
+#include <map>
+#include <set>
+#include <algorithm>
+#include <memory>
+#include <exception>
+#include <functional>
+#include "libdeflate.h"
+using namespace std;
+namespace fs=std::filesystem;
+using P=fs::path;
+using S=wstring;
+using U=uint64_t;
+P home;
+atomic_bool cancelTask=false;
+atomic<U> doneBytes=0, totalBytes=0;
+atomic<int> workers=0;
+S lower(S x){CharLowerBuffW(x.data(),(DWORD)x.size());return x;}
+S decode(const string& x,UINT cp=CP_UTF8){
+ int n=MultiByteToWideChar(cp,0,x.data(),int(x.size()),nullptr,0);
+ S s(n,0); if(n)MultiByteToWideChar(cp,0,x.data(),int(x.size()),s.data(),n);return s;
+}
+S sizeText(U n){
+ if(n<1024)return to_wstring(n)+L" B";
+ double x=double(n);int k=0;while(x>=1024&&k<4){x/=1024;k++;}
+ wchar_t buf[48];swprintf(buf,48,L"%.1f %ls",x,(const wchar_t*[]){L"B",L"KB",L"MB",L"GB",L"TB"}[k]);return buf;
+}
+void check(bool ok,S reason){if(!ok)throw reason;}
+void checkpoint(){check(!cancelTask,L"操作已取消");}
+struct Handle {
+ HANDLE h=nullptr;
+ Handle(HANDLE x=nullptr):h(x){}
+ Handle(const Handle&)=delete;
+ operator HANDLE()const{return h;}
+ void close(){if(h&&h!=INVALID_HANDLE_VALUE)CloseHandle(h);h=nullptr;}
+ ~Handle(){close();}
+};
+S quote(S s){
+ check(s.find(L'"')==S::npos,L"文件名不合法");
+ size_t n=0;for(auto i=s.rbegin();i!=s.rend()&&*i=='\\';++i)n++;
+ return L"\""+s+S(n,L'\\')+L"\"";
+}
+struct Secret{
+ S value;
+ ~Secret(){if(!value.empty())SecureZeroMemory(value.data(),value.size()*sizeof(wchar_t));}
+};
+using Key=shared_ptr<Secret>;
+string utf8(const S& s){
+ string r(WideCharToMultiByte(CP_UTF8,0,s.data(),int(s.size()),nullptr,0,nullptr,nullptr),0);
+ if(!r.empty())WideCharToMultiByte(CP_UTF8,0,s.data(),int(s.size()),r.data(),int(r.size()),nullptr,nullptr);return r;
+}
+struct Reply{DWORD code;string data;};
+// 参数直接传给引擎，不经过 shell。密码由引擎的图形对话框接收。
+Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key key={},bool tar=false,bool lha=false){
+ P app=home/L"engine"/(gui?L"7zG.exe":L"7z.exe");
+ if(lha){
+  wchar_t java[32768];DWORD n=GetEnvironmentVariableW(L"JAVA_HOME",java,32768);
+  check(n&&n<32768&&P(java).is_absolute()&&fs::exists(P(java)/L"bin"/L"java.exe"),L"处理此扩展格式需要 Java 11 或更高版本，请配置 JAVA_HOME。");
+  app=P(java)/L"bin"/L"java.exe";
+ }
+ if(tar){wchar_t sys[MAX_PATH];GetSystemDirectoryW(sys,MAX_PATH);app=P(sys)/L"tar.exe";}
+ if(key){
+  check(!gui&&!tar&&!key->value.empty()&&key->value.size()<=512&&key->value.find_first_of(L"\r\n")==S::npos,L"密码为空或包含不支持的字符。");
+  if(find(args.begin(),args.end(),L"-sccUTF-8")==args.end())args.insert(args.begin()+1,L"-sccUTF-8");
+ }
+ S cmd=quote(app.wstring());for(auto& a:args)cmd+=L" "+quote(a);
+ check(cmd.size()<32760,L"路径总长度超出限制，请改为压缩所在文件夹。");
+ STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
+ SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};Handle rd,wr,in,feed;
+ if(!gui){
+  check(CreatePipe(&rd.h,&wr.h,&sa,0),L"无法创建数据管道");
+  SetHandleInformation(rd,HANDLE_FLAG_INHERIT,0);
+  if(key){
+   check(CreatePipe(&in.h,&feed.h,&sa,8192)&&SetHandleInformation(feed,HANDLE_FLAG_INHERIT,0),L"密码输入管道不可用。");
+  }else in.h=CreateFileW(L"NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr);
+  si.dwFlags=STARTF_USESTDHANDLES;si.hStdInput=in;si.hStdOutput=wr;si.hStdError=wr;
+ }
+ check(CreateProcessW(app.c_str(),cmd.data(),nullptr,nullptr,!gui,gui?0:CREATE_NO_WINDOW,nullptr,dir.empty()?home.c_str():dir.c_str(),&si,&pi),L"无法启动 7-Zip 引擎，请检查 engine 文件夹。");
+ Handle proc(pi.hProcess),th(pi.hThread);wr.close();in.close();
+ // 密码仅通过当前子进程的输入管道传递，不写入命令行或配置文件。
+ if(key){
+  auto bytes=utf8(key->value);DWORD n=0;bool ok=WriteFile(feed,bytes.data(),DWORD(bytes.size()),&n,nullptr)&&n==bytes.size();
+  SecureZeroMemory(bytes.data(),bytes.size());if(ok)WriteFile(feed,"\r\n",2,&n,nullptr);feed.close();
+ }
+ string out;bool overflow=false;
+ for(;;){
+  DWORD avail=0,n=0;char buf[65536];
+  if(cancelTask||overflow){TerminateProcess(proc,255);WaitForSingleObject(proc,INFINITE);checkpoint();throw S(L"目录或预览超过容量限制，请直接解压到文件夹。");}
+  if(!gui&&PeekNamedPipe(rd,nullptr,0,nullptr,&avail,nullptr)&&avail){
+   if(ReadFile(rd,buf,min<DWORD>(avail,sizeof(buf)),&n,nullptr)){out.append(buf,n);overflow=out.size()>limit;continue;}
+  }
+  if(WaitForSingleObject(proc,gui?75:5)==WAIT_OBJECT_0){
+   if(!gui&&PeekNamedPipe(rd,nullptr,0,nullptr,&avail,nullptr)&&avail)continue;
+   break;
+  }
+ }
+ DWORD rc;GetExitCodeProcess(proc,&rc);return {rc,std::move(out)};
+}
+void success(const Reply& r){
+ if(r.code==255)throw S(L"操作已取消");
+ if(r.code)throw S(L"任务未完成，请检查压缩包、密码或磁盘空间。\n")+decode(r.data.substr(0,380));
+}
+struct Entry{
+ S name,stamp,method,comment;
+ U size=0,packed=0,offset=UINT64_MAX;
+ DWORD crc=0;bool dir=false,enc=false,hasCrc=false,link=false;
+};
+struct Stage;
+struct Archive{
+ P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false;int cp=0;
+ U diskSize=0;fs::file_time_type modified;
+ shared_ptr<Stage> inner;P tarFile;Key key;P src() const{return inner?tarFile:file;}
+};
+bool safePath(const S& name){
+ if(name.empty()||name.size()>30000||name.find_first_of(L":*?\"<>|/")!=S::npos)return false;
+ for(wchar_t c:name)if(c<32)return false;
+ size_t i=0;
+ for(;;){
+  size_t j=name.find(L'\\',i);S s=name.substr(i,j-i);
+  if(s.empty()||s.back()=='.'||s.back()==' '||s.size()>255)return false;
+  S base=lower(s.substr(0,s.find(L'.')));while(!base.empty()&&base.back()==' ')base.pop_back();
+  if(base==L"con"||base==L"prn"||base==L"aux"||base==L"nul"||base==L"conin$"||base==L"conout$")return false;
+  if(base.size()==4&&(base.starts_with(L"com")||base.starts_with(L"lpt"))&&wcschr(L"0123456789¹²³",base[3]))return false;
+  if(j==S::npos)break;i=j+1;
+ }
+ return true;
+}
+S codePage(int cp){return L"-mcp="+to_wstring(cp);}
+Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false){
+ Archive a;a.file=file;a.cp=cp;a.key=key;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);
+ vector<S> args={L"l",L"-slt",L"-ba",L"-sccUTF-8",L"-bsp0"};
+ if(cp)args.push_back(codePage(cp));
+ args.insert(args.end(),{L"--",file.wstring()});
+ Reply r=engine(args,false,{},96ull<<20,key);
+ if(r.code&&r.data.find("password")!=string::npos){check(!key,L"密码不正确或目录不可读取。");a.locked=true;return a;}
+ if(!salvage||r.code!=2||r.data.find("Path = ")==string::npos)success(r);
+ a.fast=lower(file.extension().wstring())==L".zip";
+ string& s=r.data;Entry e;bool active=false;set<S> names;
+ auto finish=[&]{
+  if(!active)return;
+  replace(e.name.begin(),e.name.end(),L'/',L'\\');
+  while(e.name.starts_with(L".\\"))e.name.erase(0,2);
+  if(e.dir&&(e.name==L"."||e.name.empty())){e=Entry{};active=false;return;}
+  if(e.dir&&e.name.ends_with(L"\\"))e.name.pop_back();
+  check(safePath(e.name)&&!e.link,L"发现不安全的路径或链接，已停止处理。\n"+e.name.substr(0,180));
+  check(e.size<=UINT64_MAX-a.bytes,L"文件大小异常");
+  if(e.enc||!names.insert(lower(e.name)).second||(!e.dir&&(!e.hasCrc||e.offset==UINT64_MAX||
+   e.packed>256ull*1024*1024||e.size>256ull*1024*1024||(e.method!=L"Deflate"&&e.method!=L"Store"))))a.fast=false;
+  a.bytes+=e.size;a.files.push_back(std::move(e));e=Entry{};active=false;
+ };
+ for(size_t i=0;i<s.size();){
+  size_t j=s.find('\n',i);if(j==string::npos)j=s.size();
+  auto line=string_view(s).substr(i,j-i);i=j+1;
+  if(line.ends_with('\r'))line.remove_suffix(1);
+  if(line.empty()){finish();continue;}
+  auto at=line.find(" = ");if(at==string_view::npos)continue;
+  auto k=line.substr(0,at);string val(line.substr(at+3));auto num=[&](){return strtoull(val.c_str(),nullptr,10);};
+  if(k=="Path"){finish();active=true;e.name=decode(val);}
+  else if(k=="Size")e.size=num();
+  else if(k=="Folder")e.dir=val=="+";
+  else if(k=="Attributes"){if(val.starts_with("D"))e.dir=true;if(val.find(" l")!=string::npos)e.link=true;}
+  else if(k=="Packed Size")e.packed=num();
+  else if(k=="Comment")e.comment=decode(val.substr(0,65536));
+  else if(k=="Modified")e.stamp=decode(val.substr(0,19));
+  else if(k=="Method")e.method=decode(val);
+  else if(k=="CRC"&&val.size()==8){e.crc=strtoul(val.c_str(),nullptr,16);e.hasCrc=true;}
+  else if(k=="Offset")e.offset=num();
+  else if(k=="Encrypted")e.enc=val=="+";
+  else if((k=="Symbolic Link"||k=="Hard Link")&&!val.empty())e.link=true;
+ }
+ finish();return a;
+}
+P uniqueName(const P& p,bool folder){
+ if(!fs::exists(p))return p;
+ for(int i=2;i<=9999;i++){
+  P next=p.parent_path()/((folder?p.filename():p.stem()).wstring()+L" ("+to_wstring(i)+L")"+(folder?L"":p.extension().wstring()));
+  if(!fs::exists(next))return next;
+ }
+ throw S(L"目标目录重名文件太多");
+}
+struct Stage{
+ P path;
+ Stage(P parent){
+  GUID id;check(SUCCEEDED(CoCreateGuid(&id)),L"无法分配临时目录");wchar_t key[48];StringFromGUID2(id,key,48);
+  path=parent/(S(L".fz-")+key);check(fs::create_directory(path),L"无法创建临时目录");
+ }
+ ~Stage(){if(!path.empty()){error_code ec;fs::remove_all(path,ec);}}
+};
+bool layered(const P& path){
+ S n=lower(path.filename().wstring());
+ for(auto suffix:{L".tgz",L".tbz",L".tbz2",L".txz",L".tlz",L".tar.gz",L".tar.bz2",L".tar.xz",L".tar.zst",L".tar.lzma"})if(n.ends_with(suffix))return true;
+ return false;
+}
+Archive inspect(P file,int cp=0,Key key={}){
+ static const set<S> extra={L".asar",L".br",L".lz4",L".uu",L".uue",L".xxe"};
+ if(extra.contains(lower(file.extension().wstring()))){
+  auto stage=make_shared<Stage>(fs::temp_directory_path());auto temp=stage->path/L"contents.zip";
+  S base=(home/L"engine").wstring();
+  S classpath=base+L";"+base+L"\\gson-2.15.0.jar;"+base+L"\\dec-0.1.2.jar;"+base+L"\\lz4-java-1.16.0.jar";
+  success(engine({L"-Xmx384m",L"-cp",classpath,L"FengRead",file.wstring(),temp.wstring()},false,home,1<<20,{},false,true));
+  auto a=inspectRaw(temp);a.inner=stage;a.tarFile=temp;a.file=file;a.fast=false;
+  a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);return a;
+ }
+ if(!layered(file))return inspectRaw(file,cp,key);
+ auto scratch=make_shared<Stage>(fs::temp_directory_path());
+ success(engine({L"e",L"-aou",L"-o"+scratch->path.wstring(),L"--",file.wstring()}));
+ auto it=fs::directory_iterator(scratch->path);check(it!=fs::directory_iterator{},L"未找到 TAR 内容。");
+ auto p=it->path();check(++it==fs::directory_iterator{}&&fs::is_regular_file(p)&&!(GetFileAttributesW(p.c_str())&FILE_ATTRIBUTE_REPARSE_POINT),L"嵌套归档异常。");
+ auto fixed=scratch->path/L"payload.tar";
+ if(p!=fixed)fs::rename(p,fixed);
+ auto a=inspectRaw(fixed,cp);a.inner=scratch;a.tarFile=fixed;a.file=file;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);return a;
+}
+void readExact(HANDLE h,void* buffer,DWORD count){
+ DWORD got=0;check(ReadFile(h,buffer,count,&got,nullptr)&&got==count,L"读取压缩包失败，文件可能不完整。");
+}
+void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing){
+ vector<const Entry*> todo;set<P> dirs;U peak=1;
+ for(auto e:entries){
+  P p=root/e->name;if(!testing)dirs.insert(e->dir?p:p.parent_path());
+  if(!e->dir){todo.push_back(e);peak=max(peak,e->packed+e->size);}
+ }
+ for(auto& dir:dirs){checkpoint();fs::create_directories(dir);}
+ sort(todo.begin(),todo.end(),[](auto l,auto r){return l->offset<r->offset;});
+ atomic_size_t pos=0;atomic_bool failed=false;mutex guard;exception_ptr error;
+ // 同时限制并发和内存峰值。每个工作线程独立读取文件，避免共享文件指针。
+ unsigned count=(unsigned)min<U>({max(1u,thread::hardware_concurrency()),8ull,max<U>(1,(2048ull<<20)/peak),todo.size()});
+ workers=count;
+ auto work=[&]{
+  try{
+   Handle f(CreateFileW(a.file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
+   check(f.h!=INVALID_HANDLE_VALUE,L"无法读取源文件");
+   unique_ptr<libdeflate_decompressor,decltype(&libdeflate_free_decompressor)> dec(libdeflate_alloc_decompressor(),libdeflate_free_decompressor);
+   check(dec!=nullptr,L"可用内存不足");
+   unique_ptr<unsigned char[]> in,out;size_t ic=0,oc=0;
+   while(!failed){
+    checkpoint();size_t index=pos++;if(index>=todo.size())break;
+    const auto& e=*todo[index];LARGE_INTEGER where;where.QuadPart=e.offset;
+    check(SetFilePointerEx(f,where,nullptr,FILE_BEGIN),L"ZIP 偏移无效");
+    unsigned char head[30];readExact(f,head,30);auto word=[&](int i){return head[i]+256*head[i+1];};
+    check(!memcmp(head,"PK\003\004",4)&&!(word(6)&1)&&word(8)==(e.method==L"Store"?0:8),L"ZIP 文件头不一致，请尝试兼容解压。");
+    where.QuadPart=word(26)+word(28);check(SetFilePointerEx(f,where,nullptr,FILE_CURRENT),L"ZIP 文件头损坏");
+    if(ic<e.packed+1)in.reset(new unsigned char[ic=e.packed+1]);
+    readExact(f,in.get(),DWORD(e.packed));auto data=in.get();
+    if(word(8)==8){
+     if(oc<e.size+1)out.reset(new unsigned char[oc=e.size+1]);
+     size_t used=0;
+     check(libdeflate_deflate_decompress_ex(dec.get(),in.get(),e.packed,out.get(),e.size,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==e.packed,L"解码失败\n"+e.name);
+     data=out.get();
+    }else check(e.size==e.packed,L"ZIP 数据长度不符");
+    check(libdeflate_crc32(0,data,e.size)==e.crc,L"CRC 校验失败\n"+e.name);
+    if(!testing){
+     P path=root/e.name;
+     Handle dest(CreateFileW(path.c_str(),GENERIC_WRITE|FILE_WRITE_ATTRIBUTES,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
+     check(dest.h!=INVALID_HANDLE_VALUE,L"无法新建文件，可能有重名或权限限制。\n"+e.name);
+     DWORD written;check(WriteFile(dest,data,DWORD(e.size),&written,nullptr)&&written==e.size,L"文件写入失败，请检查磁盘空间。");
+     SYSTEMTIME st{};FILETIME ft,utc;
+     if(swscanf(e.stamp.c_str(),L"%hu-%hu-%hu %hu:%hu:%hu",&st.wYear,&st.wMonth,&st.wDay,&st.wHour,&st.wMinute,&st.wSecond)==6&&SystemTimeToFileTime(&st,&ft)&&LocalFileTimeToFileTime(&ft,&utc))SetFileTime(dest,nullptr,nullptr,&utc);
+    }
+    doneBytes+=e.size;
+   }
+  }catch(...){lock_guard lock(guard);if(!failed.exchange(true))error=current_exception();}
+ };
+ vector<jthread> pool;for(unsigned i=0;i<count;i++)pool.emplace_back(work);pool.clear();if(error)rethrow_exception(error);
+}
+P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},bool compat=false,bool gui=true,function<void(P)> scanBeforePublish={}){
+ check(!a.locked||gui,L"加密目录需要在图形界面中输入密码。");
+ check(fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,L"压缩包已被其他程序改动，请重新打开。");
+ vector<const Entry*> list;U sum=0;
+ if(subset.empty()){for(auto& e:a.files)list.push_back(&e);}
+ else for(int i:subset)list.push_back(&a.files.at(i));
+ for(auto e:list)sum+=e->size;
+ totalBytes=sum;doneBytes=0;workers=0;
+ unique_ptr<Stage> stage;P temp;
+ if(!test){fs::create_directories(parent);check(sum<=fs::space(parent).available,L"目标磁盘空间不足。");stage=make_unique<Stage>(parent);temp=stage->path;}
+ if(a.fast&&!compat)fastExtract(a,list,temp,test);
+ else{
+  vector<S> args={test?L"t":L"x",L"-aou",L"-spd"};
+  if(!test)args.push_back(L"-o"+temp.wstring());
+  if(a.cp)args.push_back(codePage(a.cp));
+  args.insert(args.end(),{L"--",a.src().wstring()});
+  if(!subset.empty()){
+   set<S> folders;
+   for(auto e:list)if(e->dir)folders.insert(e->name);
+   for(auto e:list){
+    bool covered=false;
+    for(P p=P(e->name).parent_path();!p.empty();p=p.parent_path())if(folders.contains(p.wstring())){covered=true;break;}
+    if(!covered)args.push_back(e->name);
+   }
+  }
+  bool prompt=gui&&!a.key&&(a.locked||any_of(list.begin(),list.end(),[](auto e){return e->enc;}));
+  success(engine(args,prompt,{},96ull<<20,a.key));doneBytes=sum;
+  if(!test)for(auto& file:fs::recursive_directory_iterator(temp)){
+   checkpoint();
+   check(!(GetFileAttributesW(file.path().c_str())&FILE_ATTRIBUTE_REPARSE_POINT),L"不能提取重解析点。");
+  }
+ }
+ checkpoint();if(test)return {};
+ if(scanBeforePublish)scanBeforePublish(temp);
+ checkpoint();
+ auto it=fs::directory_iterator(temp);check(it!=fs::directory_iterator{},L"压缩包中没有能提取的内容。");
+ P from=it->path();bool single=++it==fs::directory_iterator{};
+ // 已有同名目录时生成新名称，禁止将临时目录合并进用户文件。
+ if(!single)from=temp;
+ S stem=a.file.stem().wstring();if(a.inner&&lower(stem).ends_with(L".tar"))stem.resize(stem.size()-4);if(!safePath(stem))stem=L"解压结果";
+ P dest=uniqueName(parent/(single?from.filename():P(stem)),fs::is_directory(from));
+ check(MoveFileW(from.c_str(),dest.c_str()),L"无法保存结果，请检查目标目录是否可写。");
+ return dest;
+}
+P pack(const vector<P>& files,P dest,bool advanced=false,Key key={}){
+ check(!files.empty(),L"请选择文件");P dir=files.front().parent_path();
+ for(auto& p:files)check(p.parent_path()==dir,L"请从同一目录选择文件。");
+ S ext=lower(dest.extension().wstring());bool seven=ext==L".7z"||ext==L".exe";
+ check(!key||(!advanced&&(ext==L".zip"||ext==L".7z")),L"加密仅支持 ZIP 与 7Z。");
+ if(key&&ext==L".zip")check(all_of(key->value.begin(),key->value.end(),[](wchar_t c){return c>=32&&c<=126;}),L"当前 ZIP 引擎仅支持可打印的 ASCII 密码。使用中文密码请选 7Z。");
+ vector<S> args={L"a",seven?L"-t7z":L"-tzip",L"-mmt=on"};
+ if(advanced)args.push_back(L"-ad");
+ else args.insert(args.end(),{L"-mx=3",L"-bso0",L"-bsp0"});
+ dest=uniqueName(dest,false);
+ unique_ptr<Stage> stage;
+ if(!advanced)stage=make_unique<Stage>(dest.parent_path());
+ P tmp=advanced?dest:stage->path/dest.filename();
+ args.insert(args.end(),{L"--",tmp.wstring()});
+ for(auto& p:files){
+  if(fs::is_directory(p)){
+   S root=lower(fs::weakly_canonical(p).wstring())+L"\\";
+   check(!lower(fs::weakly_canonical(dest).wstring()).starts_with(root),L"请将压缩包保存在源文件夹之外。");
+  }
+  args.push_back(L".\\"+p.filename().wstring());
+ }
+ if(!advanced){
+
+  if(key){args.insert(args.begin()+2,{L"-p",seven?L"-mhe=on":L"-mem=AES256"});}
+  else if(ext==L".zipx")args.insert(args.begin()+2,L"-mm=LZMA");
+  else if(ext==L".exe")args.insert(args.begin()+2,L"-sfx"+(home/L"engine"/L"7z.sfx").wstring());
+  else if(ext==L".lzh"||ext==L".lha"){
+   S cp=(home/L"engine").wstring()+L";"+(home/L"engine"/L"jlha.jar").wstring();
+   vector<S> job={L"-cp",cp,L"FengLha",tmp.wstring(),GetACP()==65001?S(L"UTF-8"):L"cp"+to_wstring(GetACP())};
+   for(auto& p:files)job.push_back(p.wstring());
+   success(engine(job,false,dir,96ull<<20,{},false,true));args.clear();
+   success(engine({L"t",L"-bso0",L"--",tmp.wstring()}));
+  }
+  else if(ext==L".iso"){
+   vector<S> cmd={L"-cf",tmp.wstring(),L"--format",L"iso9660",L"--"};
+   for(auto& p:files)cmd.push_back(p.filename().wstring());
+   success(engine(cmd,false,dir,96ull<<20,{},true));args.clear();
+  }else if(layered(dest)||ext==L".tar"){
+   args={L"a",L"-ttar",L"-bso0",L"--",(layered(dest)?stage->path/L"payload.tar":tmp).wstring()};
+   for(auto& p:files)args.push_back(L".\\"+p.filename().wstring());
+   if(layered(dest)){
+    success(engine(args,false,dir));auto name=lower(dest.filename().wstring());
+    S codec=(ext==L".tgz"||ext==L".gz")?L"gzip":(ext==L".txz"||ext==L".xz")?L"xz":L"bzip2";
+    check(!name.ends_with(L".tar.zst")&&!name.ends_with(L".tar.lzma")&&ext!=L".tlz",L"该格式仅支持读取。");
+    args={L"a",L"-t"+codec,L"-mx=3",L"--",tmp.wstring(),(stage->path/L"payload.tar").wstring()};
+   }
+  }else if(ext==L".gz"||ext==L".bz2"||ext==L".xz"){
+   check(files.size()==1&&fs::is_regular_file(files.front()),L"该格式仅压缩一个文件，多个文件请选 TGZ、TBZ2 或 TXZ。");
+   args[1]=ext==L".gz"?L"-tgzip":ext==L".xz"?L"-txz":L"-tbzip2";
+  }else check(ext==L".zip"||ext==L".7z",L"无法创建这种格式。");
+ }
+ if(!args.empty())success(engine(args,advanced,dir,96ull<<20,key));
+ if(advanced)return dest.parent_path();
+ checkpoint();
+ check(MoveFileW(tmp.c_str(),dest.c_str()),L"保存压缩包失败");return dest;
+}

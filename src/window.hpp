@@ -1,0 +1,483 @@
+#include "extras.hpp"
+enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT};
+constexpr UINT FINISHED=WM_APP+42;
+int dpi=96;
+int px(int n){return MulDiv(n,dpi,96);}
+HFONT body,small,symbol,big;
+HICON logo;
+HWND pathBar,statusLine,welcomeOpen,welcomeNew;
+vector<HWND> buttons;
+shared_ptr<Archive> current;
+vector<int> visible;
+bool busy=false,ascending=true;
+int sortKey=-1;
+S status=L"就绪",action;
+P lastResult;
+ULONGLONG started;
+struct DocumentEdit{shared_ptr<Stage> stage; P path;S name;U size=0;fs::file_time_type modified;};
+struct Result{shared_ptr<DocumentEdit> document;S msg,error;P path;shared_ptr<Archive> opened;shared_ptr<Preview> view;};
+jthread task;
+void layout(){
+ RECT rc;GetClientRect(win,&rc);int width=rc.right,height=rc.bottom;
+ int x=px(5);
+ for(auto b:buttons){int id=GetDlgCtrlID(b);int w=px(id==CANCELJOB?80:72);
+  if(id==NEWZIP||id==TEST||id==MORE)x+=px(6);
+  MoveWindow(b,id==CANCELJOB?width-w-px(8):x,px(3),w,px(62),TRUE);
+  if(id!=CANCELJOB)x+=w;
+  ShowWindow(b,id==CANCELJOB?(busy?SW_SHOW:SW_HIDE):SW_SHOW);
+ }
+ bool empty=!current;
+ for(auto c:{pathBar,query,listBox})ShowWindow(c,empty?SW_HIDE:SW_SHOW);
+ for(auto c:{welcomeOpen,welcomeNew}){ShowWindow(c,empty?SW_SHOW:SW_HIDE);EnableWindow(c,!busy);}
+ int cy=(height+px(36))/2;
+ MoveWindow(welcomeOpen,width/2-px(138),cy+px(48),px(132),px(34),TRUE);
+ MoveWindow(welcomeNew,width/2+px(6),cy+px(48),px(132),px(34),TRUE);
+ MoveWindow(pathBar,px(14),px(80),width-px(235),px(20),TRUE);
+ MoveWindow(query,width-px(206),px(80),px(192),px(20),TRUE);
+ MoveWindow(listBox,0,px(109),width,height-px(141),TRUE);
+ int widths[]={max(px(170),width*32/100),px(107),px(107),px(165),px(97),0};
+ widths[5]=max(px(135),width-widths[0]-widths[1]-widths[2]-widths[3]-widths[4]-GetSystemMetrics(SM_CXVSCROLL)-px(4));
+ for(int i=0;i<6;i++)ListView_SetColumnWidth(listBox,i,widths[i]);
+ MoveWindow(statusLine,px(12),height-px(25),width-px(busy?240:24),px(22),TRUE);
+ MoveWindow(progress,width-px(214),height-px(21),px(200),px(10),TRUE);ShowWindow(progress,busy?SW_SHOW:SW_HIDE);
+ InvalidateRect(win,nullptr,TRUE);
+}
+void setStatus(S s){status=s;SetWindowTextW(statusLine,s.c_str());}
+void refresh(){
+ visible.clear();wchar_t search[1024]={};GetWindowTextW(query,search,1024);S key=lower(search);
+ if(current){
+  for(size_t i=0;i<current->files.size();i++)if(key.empty()||lower(current->files[i].name).find(key)!=S::npos)visible.push_back((int)i);
+  if(sortKey>=0)stable_sort(visible.begin(),visible.end(),[](int i,int j){
+   if(!ascending)swap(i,j);auto& l=current->files[i];auto& r=current->files[j];
+   switch(sortKey){case 0:return lower(P(l.name).filename().wstring())<lower(P(r.name).filename().wstring());case 1:return l.size<r.size;
+   case 2:return l.packed<r.packed;case 3:return l.stamp<r.stamp;case 4:return l.method<r.method;default:return l.name<r.name;}
+  });
+ }
+ ListView_SetItemState(listBox,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
+ ListView_SetItemCountEx(listBox,(int)visible.size(),0);InvalidateRect(listBox,nullptr,TRUE);
+ SetWindowTextW(pathBar,current?current->file.c_str():L"");
+ if(!busy)setStatus(!current?L"就绪":current->locked?L"文件名已加密，点击解压后输入密码":to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes)+(current->fast?L"     ZIP 并行解压":L"     兼容模式"));
+}
+void controls(){
+ for(auto b:buttons){
+  int i=GetDlgCtrlID(b);bool needs=i==EXTRACT||i==TEST||i==SCAN||i==VIEW||i==ARCHIVE_MENU;
+  EnableWindow(b,i==CANCELJOB?busy:!busy&&(!needs||current!=nullptr));
+ }
+ EnableWindow(query,!busy&&current!=nullptr);EnableWindow(listBox,!busy);
+ layout();
+}
+void begin(S name,function<void(Result&)> fn){
+ if(busy)return;
+ cancelTask=false;doneBytes=0;totalBytes=0;workers=0;
+ action=name;busy=true;started=GetTickCount64();setStatus(name+L"…");controls();
+ SendMessageW(progress,PBM_SETPOS,0,0);SetTimer(win,1,130,nullptr);
+ task=jthread([fn]( ){
+  auto result=make_unique<Result>();
+  try{fn(*result);}catch(...){result->error=failure();}
+  PostMessageW(win,FINISHED,0,(LPARAM)result.release());
+ });
+}
+void finish(Result* item){
+ unique_ptr<Result> r(item);task.join();KillTimer(win,1);SendMessageW(progress,PBM_SETMARQUEE,FALSE,0);
+ SetWindowLongPtrW(progress,GWL_STYLE,GetWindowLongPtrW(progress,GWL_STYLE)&~PBS_MARQUEE);busy=false;
+ if(r->opened&&!r->error.size()){
+  current=r->opened;SetWindowTextW(win,(current->file.filename().wstring()+L"  -  风帆压缩").c_str());
+  sortKey=-1;SetWindowTextW(query,L"");refresh();
+ }
+ controls();
+ if(!r->error.empty()){setStatus(r->msg.empty()?action+L"未完成":r->msg);if(!cancelTask&&r->error!=L"操作已取消")warning(r->error);return;}
+ if(!r->path.empty())lastResult=r->path;
+ if(!r->msg.empty()){
+  wchar_t t[60];swprintf(t,60,L"   %.2f 秒   ",(GetTickCount64()-started)/1000.0);
+  setStatus(r->msg+t+r->path.wstring());
+ }
+ if(r->document){
+  auto doc=r->document;auto a=current;
+  check((INT_PTR)ShellExecuteW(win,L"open",doc->path.c_str(),nullptr,doc->path.parent_path().c_str(),SW_SHOWNORMAL)>32,L"没有找到可以编辑该文档的应用。");
+  for(;;){
+   auto answer=MessageBoxW(win,L"保存并关闭文档后，点“确定”将文件写回压缩包，并保留原包备份。\n取消将保留临时副本，方便稍后继续编辑。",L"等待文档编辑",MB_OKCANCEL|MB_ICONINFORMATION);
+   if(answer==IDCANCEL){
+    auto kept=doc->stage->path;doc->stage->path.clear();lastResult=kept;setStatus(L"原包未变，文档副本保留在 "+kept.wstring());return;
+   }
+   Handle lock(CreateFileW(doc->path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+   if(lock.h==INVALID_HANDLE_VALUE){warning(L"文档仍在使用或已被移走。请确认文件已保存并关闭。");continue;}
+   check(!(GetFileAttributesW(doc->path.c_str())&FILE_ATTRIBUTE_REPARSE_POINT),L"文件已替换为链接，不能写回。");
+   if(doc->modified==fs::last_write_time(doc->path)&&doc->size==fs::file_size(doc->path)){setStatus(L"文档未变动，已保留原包。");return;}
+   begin(L"写回文档",[doc,a](Result& out){
+    try{
+     out.path=modify(*a,Edit::Replace,{doc->name},doc->stage->path);out.msg=L"文档已写回，原包备份";out.opened=make_shared<Archive>(inspect(a->file));
+    }catch(...){auto dir=doc->stage->path;doc->stage->path.clear();throw failure()+L"\n文档副本保留在 "+dir.wstring();}
+   });return;
+  }
+ }
+ if(r->view){
+  refresh();auto p=r->view;
+  if(DialogBoxParamW(appInst,MAKEINTRESOURCEW(101),win,viewDlg,(LPARAM)p.get())==1&&p->editing){
+   auto a=current;
+   begin(L"保存文本",[a,p](Result& out){
+    out.path=replaceText(*a,p->entry,p->data);out.msg=L"已更新，原包备份";out.opened=make_shared<Archive>(inspect(a->file));
+   });
+  }
+ }
+}
+void load(P p,int cp=0){
+ begin(L"读取目录",[p,cp](Result& r){r.opened=make_shared<Archive>(inspect(p,cp));});
+}
+void compressFiles(vector<P> src,bool adv,bool secure=false){
+ if(src.empty())return;
+ P p=src.front();S stem=src.size()>1?p.parent_path().filename().wstring():fs::is_directory(p)?p.filename().wstring():p.stem().wstring();
+ if(stem.empty())stem=L"Archive";
+ P dest=p.parent_path()/(stem+L".zip");if(!adv)dest=savePath(dest,secure);if(dest.empty())return;
+ Key key;if(secure){key=askKey(true);if(!key)return;}
+ begin(L"压缩",[=](Result& r){r.path=pack(src,dest,adv,key);r.msg=adv?L"高级压缩已结束":L"压缩完成";if(!adv)r.opened=make_shared<Archive>(inspect(r.path,0,key));});
+}
+void batch(vector<P> files,bool test,bool quick=false){
+ if(files.empty())return;
+ P parent;if(!test&&!quick){parent=pickFolder(L"解压到此文件夹（自动整理，重名保留两份）",files[0].parent_path());if(parent.empty())return;}
+ begin(test?L"批量测试":L"批量解压",[=](Result& r){
+  size_t count=0;S failures;
+  for(auto& p:files){
+   checkpoint();
+   try{auto a=inspect(p);r.path=unpack(a,quick?p.parent_path():parent,test);count++;}
+   catch(...){checkpoint();if(failures.size()<1800)failures+=L"\n"+p.filename().wstring()+L" · "+failure().substr(0,180);}
+  }
+  if(files.size()>1&&!test&&!quick)r.path=parent;
+  r.msg=(test?S(L"完整性测试通过  "):S(L"解压完成  "))+to_wstring(count)+L" 个压缩包";
+  if(count<files.size())r.error=r.msg+L"\n未完成 "+to_wstring(files.size()-count)+L" 个"+failures;
+ });
+}
+vector<int> selection(){
+ vector<int> ids;int i=-1;while((i=ListView_GetNextItem(listBox,i,LVNI_SELECTED))>=0)ids.push_back(visible.at(i));return ids;
+}
+vector<int> expanded(){
+ set<int> ids;for(int i:selection()){
+  auto& e=current->files[i];ids.insert(i);
+  if(e.dir){S prefix=e.name+L"\\";for(int j=0;j<(int)current->files.size();j++)if(current->files[j].name.starts_with(prefix))ids.insert(j);}
+ }
+ return {ids.begin(),ids.end()};
+}
+void recoverDialog(){
+ auto v=choose(true,false);if(v.empty())return;P p=v[0];check(lower(p.extension().wstring())==L".zip",L"仅支持 ZIP。");
+ P parent=pickFolder(L"将可恢复的内容另存为新 ZIP",p.parent_path());if(parent.empty())return;
+ begin(L"恢复可读取文件",[=](Result& r){
+  auto result=repairZip(p,parent);r.path=result.path;r.msg=L"已恢复 "+to_wstring(result.good)+L" 个，跳过 "+to_wstring(result.failed)+L" 个";
+ });
+}
+void command(int id);
+void popup(vector<pair<int,S>> items,POINT pt){
+ HMENU menu=CreatePopupMenu();for(auto& [i,name]:items)AppendMenuW(menu,i?MF_STRING:MF_SEPARATOR,i,name.c_str());
+ int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,win,nullptr);DestroyMenu(menu);if(id)command(id);
+}
+void dropped(vector<P> files){
+ if(files.empty()||busy)return;
+ static const set<S> formats={L".zip",L".rar",L".7z",L".gz",L".tar",L".xz",L".bz2",L".tgz",L".iso",L".jar",L".001",L".cab",L".wim",L".apk",L".zipx",L".zst",L".msi",L".txz",L".deb",L".rpm",L".tbz",L".tbz2",L".arj",L".lzh",L".lha",L".dmg",L".cpio",L".vhd",L".vhdx",L".vmdk",L".img",L".udf",L".chm",L".z",L".xar",L".zstd",L".tlz",L".lzma",L".br",L".asar",L".lz4",L".uu",L".uue",L".xxe",L".xpi"};
+ bool archives=all_of(files.begin(),files.end(),[](auto& p){return formats.contains(lower(p.extension().wstring()))&&!fs::is_directory(p);});
+ if(archives&&files.size()==1)load(files[0]);else if(archives)batch(files,false);else compressFiles(files,false);
+}
+void dragSelection(){
+ if(busy||!current)return;
+ auto a=current;auto selectionIds=selection(),ids=expanded();if(ids.empty())return;
+ if(a->locked||any_of(ids.begin(),ids.end(),[&](int i){return a->files[i].enc&&!a->key;})){warning(L"请先在工具菜单选择“使用密码打开”。");return;}
+ // 只有鼠标拖拽期间才保留临时副本，只允许目标接收复制。
+ Stage stage(fs::temp_directory_path());cancelTask=false;setStatus(L"正在准备拖出的文件…");
+ P root=unpack(*a,stage.path,false,ids,false,false);
+ vector<P> candidates;
+ for(int i:selectionIds){
+  P name=a->files[i].name;P p=fs::exists(root/name)?root/name:stage.path/name;
+  if(fs::exists(p))candidates.push_back(p);
+ }
+ if(candidates.empty())candidates.push_back(root);
+ P folder=candidates.front().parent_path();
+ if(any_of(candidates.begin(),candidates.end(),[&](P p){return p.parent_path()!=folder;})){folder=stage.path;candidates={root};}
+ PIDLIST_ABSOLUTE parent=ILCreateFromPathW(folder.c_str());check(parent!=nullptr,L"临时文件夹不可用。");
+ vector<PIDLIST_ABSOLUTE> owned;vector<PCUITEMID_CHILD> children;
+ for(auto& p:candidates)if(auto full=ILCreateFromPathW(p.c_str())){owned.push_back(full);children.push_back(ILFindLastID(full));}
+ IDataObject* data=nullptr;auto hr=SHCreateDataObject(parent,(UINT)children.size(),children.data(),nullptr,IID_PPV_ARGS(&data));
+ for(auto p:owned)ILFree(p);ILFree(parent);
+ check(SUCCEEDED(hr)&&data,L"无法初始化文件拖放。");
+ DWORD effect=0;DragAcceptFiles(win,FALSE);
+ hr=SHDoDragDrop(win,data,nullptr,DROPEFFECT_COPY,&effect);
+ DragAcceptFiles(win,TRUE);data->Release();setStatus(hr==DRAGDROP_S_DROP&&effect?L"拖出完成":L"已取消拖出");
+}
+void editArchive(int id){
+ auto a=current;editable(*a);
+ auto ids=selection();Edit op;vector<S> paths;P dir;
+ if(id==ARCHIVE_ADD){
+  auto src=choose(false,true);if(src.empty())return;op=Edit::Add;
+  dir=src[0].parent_path();for(auto& p:src)paths.push_back(p.filename().wstring());
+ }else if(id==ARCHIVE_RENAME){
+  check(ids.size()==1,L"请选择一个文件或目录。");op=Edit::Rename;
+  P old=a->files[ids.front()].name;S name=old.filename().wstring();
+  if(DialogBoxParamW(appInst,MAKEINTRESOURCEW(104),win,renameDlg,(LPARAM)&name)!=1||name==old.filename().wstring())return;
+  paths={old.wstring(),(old.parent_path()/name).wstring()};
+ }else{
+  check(!ids.empty(),L"请先选中要移除的项目。");op=Edit::Delete;
+  for(int i:ids)paths.push_back(a->files[i].name);
+ }
+ S msg=op==Edit::Delete?L"从压缩包移除 "+to_wstring(ids.size())+L" 个选中项（含子目录）？":op==Edit::Add?S(L"将所选文件添加到压缩包根目录？"):S(L"应用新名称？");
+ if(MessageBoxW(win,(msg+L"\n修改前的原包将保留为 .bak 备份。").c_str(),L"修改压缩包",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
+ begin(L"修改并校验",[=](Result& r){r.path=modify(*a,op,paths,dir);r.msg=L"已更新，原包备份";r.opened=make_shared<Archive>(inspect(a->file));});
+}
+void command(int id){
+ if(id==CANCELJOB&&busy){cancelTask=true;setStatus(L"正在取消…");return;}
+ if(busy)return;
+ if(id==110)id=OPEN; if(id==111)id=NEWZIP;
+ if(id==OPEN){auto v=choose(true,false);if(!v.empty())load(v[0]);return;}
+ if(id==NEWZIP||id==MORE||id==ARCHIVE_MENU){
+  RECT rc;GetWindowRect(GetDlgItem(win,id==NEWZIP&&GetFocus()==welcomeNew?111:id),&rc);POINT pos={rc.left,rc.bottom};
+  if(id==ARCHIVE_MENU)popup({{ARCHIVE_ADD,L"添加文件…"},{ARCHIVE_RENAME,L"重命名…\tF2"},{ARCHIVE_DELETE,L"从包中删除…\tDel"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑 UTF-8 文本…\tCtrl+Enter"},{0,L""},{COMMENT,L"查看注释"}},pos);
+  else if(id==NEWZIP)popup({{ADD_DIR,L"压缩文件夹…"},{100,L"压缩文件…\tCtrl+N"},{0,L""},{SECURE_FILES,L"加密压缩文件…（AES-256）"},{SECURE_DIR,L"加密压缩文件夹…"},{0,L""},{ADV_DIR,L"高级压缩文件夹…"},{ADV,L"高级压缩文件…（加密、分卷）"}},pos);
+  else popup({{CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},{BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{0,L""},{UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},{CPAUTO,L"文件名编码    自动"},{CPGB,L"文件名编码    简体中文 GBK"},{CPUTF,L"文件名编码    UTF-8"},{CPJP,L"文件名编码    日文 Shift-JIS"},{0,L""},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{SHELLMENU,L"资源管理器右键菜单…"},{HELPDOC,L"使用说明"},{ABOUT,L"关于风帆压缩"}},pos);return;
+ }
+ if(id==SECURE_FILES){compressFiles(choose(false,true),false,true);return;}
+ if(id==SECURE_DIR){auto p=pickFolder(L"选择要加密的文件夹");if(!p.empty())compressFiles({p},false,true);return;}
+ if(id==100||id==ADV){compressFiles(choose(false,true),id==ADV);return;}
+ if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
+ if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
+ if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
+ if(id==ABOUT){MessageBoxW(win,L"风帆压缩   1.1   x64\n\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可证见 engine 文件夹。",L"关于风帆压缩",MB_OK);return;}
+ if(id==SHELLMENU){shellIntegration();return;}
+ if(id==HELPDOC){ShellExecuteW(win,L"open",(home/L"使用说明.txt").c_str(),nullptr,nullptr,SW_SHOW);return;}
+ if(id==REVEAL){
+  P p=lastResult;if(p.empty()&&current)p=current->file;if(p.empty()){warning(L"还没有生成文件。");return;}
+  if(!fs::is_directory(p))p=p.parent_path();
+  if(fs::is_directory(p))ShellExecuteW(win,L"open",p.c_str(),nullptr,nullptr,SW_SHOW);return;
+ }
+ if(id==CLEAR){current.reset();SetWindowTextW(query,L"");SetWindowTextW(win,L"风帆压缩");refresh();controls();return;}
+ if(id==RECOVER){recoverDialog();return;}
+ if(!current){if(id)command(OPEN);return;}
+ auto a=current;
+ if(id==ARCHIVE_ADD||id==ARCHIVE_RENAME||id==ARCHIVE_DELETE){editArchive(id);return;}
+ if(id==UNLOCK){
+  auto key=askKey();if(!key)return;
+  begin(L"验证密码",[a,key](Result& r){
+   auto arch=make_shared<Archive>(inspect(a->file,a->cp,key));
+   check(arch->locked||any_of(arch->files.begin(),arch->files.end(),[](auto& e){return e.enc;}),L"压缩包没有加密项目。");
+   auto it=find_if(arch->files.begin(),arch->files.end(),[](auto& e){return e.enc&&!e.dir;});
+   if(it!=arch->files.end())success(engine({L"t",L"-spd",L"-bso0",L"--",arch->file.wstring(),it->name},false,{},4096,key));
+   r.opened=arch;r.msg=L"已使用密码打开";
+  });return;
+ }
+ if(id==COMMENT){
+  auto sel=selection();
+  begin(L"读取注释",[a,sel](Result& r){
+   auto p=make_shared<Preview>();p->title=L"压缩包注释";p->text=archiveComment(*a);
+   for(int i:sel){auto& e=a->files[i];if(!e.comment.empty())p->text+=L"\r\n"+e.name+L"\r\n"+e.comment;}
+   if(p->text.empty())p->text=L"没有找到可读的注释。";r.view=p;
+  });return;
+ }
+ if(id==FINDITEM){SetFocus(query);SendMessageW(query,EM_SETSEL,0,-1);return;}
+ if(id>=CPAUTO&&id<=CPJP){int codes[]={0,936,65001,932};load(a->file,codes[id-CPAUTO]);return;}
+ if(id==SCAN){begin(L"Defender 扫描",[a](Result& r){scan(a->file);r.msg=L"Defender 扫描完成，未报告威胁";});return;}
+ if(id==OFFICE_EDIT){
+  editable(*a);auto v=selection();check(v.size()==1,L"请选择一个 DOCX、XLSX 或 PPTX 文件。");
+  int i=v.front();auto& e=a->files[i];auto ext=lower(P(e.name).extension().wstring());
+  check(!e.dir&&(ext==L".docx"||ext==L".xlsx"||ext==L".pptx"),L"仅支持 DOCX、XLSX 和 PPTX。");
+  if(MessageBoxW(win,L"将在系统关联的应用中打开文档副本。请确认来源可信，保存并关闭文档后再写回。",L"编辑 Office 文档",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)!=IDOK)return;
+  begin(L"提取文档",[a,i](Result& r){
+   auto d=make_shared<DocumentEdit>();d->stage=make_shared<Stage>(fs::temp_directory_path());d->name=a->files[i].name;
+   unpack(*a,d->stage->path,false,{i},false,false);d->path=d->stage->path/d->name;
+   check(fs::is_regular_file(d->path)&&fs::file_size(d->path)==a->files[i].size,L"未能提取文档。");
+   d->modified=fs::last_write_time(d->path);d->size=fs::file_size(d->path);r.document=d;
+  });return;
+ }
+ if(id==VIEW||id==ARCHIVE_EDIT){
+  if(id==ARCHIVE_EDIT)editable(*a);
+  auto v=selection();if(v.size()!=1){warning(L"请选择一张图片或一个文本文件。");return;}
+  int i=v[0];if(a->files[i].dir){SetWindowTextW(query,(a->files[i].name+L"\\").c_str());return;}
+  begin(L"读取预览",[a,i,id](Result& r){r.view=make_shared<Preview>();r.view->editing=id==ARCHIVE_EDIT;preview(*a,a->files[i],*r.view);});return;
+ }
+ if(id==TEST||id==EXTRACT||id==QUICK||id==CHOSEN||id==COMPAT||id==SCANNED){
+  vector<int> selected;if(id==CHOSEN){selected=expanded();if(selected.empty()){warning(L"请先选中要提取的项目。");return;}}
+  P parent=a->file.parent_path();if(id!=TEST&&id!=QUICK)parent=pickFolder(L"选择解压位置（自动整理，重名保留两份）",parent);
+  if(parent.empty())return;
+  begin(id==TEST?L"测试":L"解压",[=](Result& r){
+   if(id==SCANNED)scan(a->file);
+   r.path=unpack(*a,parent,id==TEST,selected,id==COMPAT,true,id==SCANNED?scan:std::function<void(P)>{});r.msg=id==TEST?L"完整性测试通过":L"解压完成";
+  });
+ }
+}
+void paintButton(DRAWITEMSTRUCT* info){
+ int id=info->CtlID;bool disabled=info->itemState&ODS_DISABLED,hot=info->itemState&ODS_HOTLIGHT,down=info->itemState&ODS_SELECTED;
+ HDC dc=info->hDC;RECT rc=info->rcItem;
+ POINT pt;GetCursorPos(&pt);ScreenToClient(info->hwndItem,&pt);hot=hot||PtInRect(&rc,pt);
+ HBRUSH bg=CreateSolidBrush(disabled?RGB(255,255,255):down?RGB(213,231,243):hot?RGB(235,243,248):RGB(255,255,255));
+ FillRect(dc,&rc,bg);DeleteObject(bg);SetBkMode(dc,TRANSPARENT);
+ map<int,wchar_t> glyph={{OPEN,0xE8B7},{EXTRACT,0xE896},{NEWZIP,0xE8F4},{ARCHIVE_MENU,0xE70F},{VIEW,0xE7B3},{TEST,0xE9D5},{SCAN,0xEA18},{MORE,0xE712},{CANCELJOB,0xE711}};
+ auto old=SelectObject(dc,symbol);
+ SetTextColor(dc,disabled?RGB(166,175,184):id==EXTRACT?RGB(0,128,111):id==OPEN?RGB(184,115,13):id==CANCELJOB?RGB(187,61,41):RGB(48,85,120));
+ RECT top=rc;top.top+=px(2);top.bottom=px(37);DrawTextW(dc,&glyph[id],1,&top,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+ SelectObject(dc,body);SetTextColor(dc,disabled?RGB(150,157,165):RGB(30,42,54));
+ rc.top+=px(34);rc.bottom-=px(3);auto name=field(info->hwndItem);DrawTextW(dc,name.c_str(),-1,&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+ SelectObject(dc,old);
+}
+LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
+ try{
+ switch(m){
+ case WM_CREATE:{
+  win=w;dpi=GetDpiForWindow(w);auto font=[](int n,const wchar_t* family=L"Microsoft YaHei UI",int weight=400){return CreateFontW(-px(n),0,0,0,weight,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,family);};
+  body=font(14);small=font(13);symbol=font(23,L"Segoe MDL2 Assets");big=font(18,L"Microsoft YaHei UI",500);
+  auto child=[&](LPCWSTR cls,LPCWSTR text,DWORD style,int id,DWORD ex=0){
+   HWND c=CreateWindowExW(ex,cls,text,WS_CHILD|WS_VISIBLE|style,0,0,1,1,w,(HMENU)(INT_PTR)id,appInst,nullptr);
+   SendMessageW(c,WM_SETFONT,(WPARAM)body,TRUE);return c;
+  };
+  for(auto [i,n]:vector<pair<int,S>>{{OPEN,L"打开"},{EXTRACT,L"解压到"},{NEWZIP,L"新建 ▾"},{ARCHIVE_MENU,L"编辑 ▾"},{VIEW,L"预览"},{TEST,L"测试"},{SCAN,L"扫描"},{MORE,L"工具 ▾"},{CANCELJOB,L"取消"}})
+   buttons.push_back(child(L"BUTTON",n.c_str(),BS_OWNERDRAW|WS_TABSTOP,i));
+  welcomeOpen=child(L"BUTTON",L"打开压缩包…",BS_PUSHBUTTON|WS_TABSTOP,110);
+  welcomeNew=child(L"BUTTON",L"新建压缩包 ▾",BS_PUSHBUTTON|WS_TABSTOP,111);
+  pathBar=child(L"EDIT",L"",ES_AUTOHSCROLL|ES_READONLY,58);
+  query=child(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,59);
+  for(auto c:{query,pathBar})SendMessageW(c,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(7),px(4)));
+  SendMessageW(query,EM_SETCUEBANNER,TRUE,(LPARAM)L"搜索包内文件  Ctrl+F");
+  SendMessageW(pathBar,EM_SETCUEBANNER,TRUE,(LPARAM)L"压缩包路径");
+  listBox=child(WC_LISTVIEWW,L"",LVS_REPORT|LVS_OWNERDATA|LVS_SHOWSELALWAYS|WS_TABSTOP,60);
+  SetWindowTheme(listBox,L"Explorer",nullptr);ListView_SetExtendedListViewStyle(listBox,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
+  int col=0;for(auto name:{L"名称",L"原始大小",L"压缩后",L"修改时间",L"压缩方式",L"所在路径"}){
+   LVCOLUMNW c={};c.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;c.pszText=(LPWSTR)name;c.cx=px(100);c.fmt=(col==1||col==2)?LVCFMT_RIGHT:LVCFMT_LEFT;ListView_InsertColumn(listBox,col,&c);col++;
+  }
+  auto im=ImageList_Create(px(16),px(24),ILC_COLOR32|ILC_MASK,8,8);ListView_SetImageList(listBox,im,LVSIL_SMALL);
+  statusLine=child(L"STATIC",L"就绪",SS_PATHELLIPSIS|SS_NOTIFY|SS_NOPREFIX,61);SendMessageW(statusLine,WM_SETFONT,(WPARAM)small,TRUE);
+  progress=child(PROGRESS_CLASSW,L"",PBS_SMOOTH,62);DragAcceptFiles(w,TRUE);controls();return 0;
+ }
+ case WM_GETMINMAXINFO:((MINMAXINFO*)b)->ptMinTrackSize={px(705),px(395)};return 0;
+ case WM_SIZE:if(listBox&&a!=SIZE_MINIMIZED)layout();return 0;
+ case WM_CTLCOLORSTATIC:SetBkColor((HDC)a,RGB(255,255,255));SetTextColor((HDC)a,RGB(54,67,80));return (LRESULT)GetStockObject(WHITE_BRUSH);
+ case WM_PAINT:{
+  PAINTSTRUCT ps;auto dc=BeginPaint(w,&ps);RECT rc;GetClientRect(w,&rc);
+  HBRUSH brush=CreateSolidBrush(RGB(224,229,233));
+  for(int y:{px(68),int(rc.bottom)-px(32)}){RECT r{0,y,rc.right,y+1};FillRect(dc,&r,brush);}
+  for(int x:{152,374,524}){RECT r{px(x),px(14),px(x)+1,px(55)};FillRect(dc,&r,brush);}
+  if(!current){
+   int cx=rc.right/2,cy=(rc.bottom+px(36))/2;
+   DrawIconEx(dc,cx-px(29),cy-px(102),logo,px(58),px(58),0,nullptr,DI_NORMAL);
+   SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(39,54,68));auto old=SelectObject(dc,big);
+   RECT row{0,cy-px(27),rc.right,cy+px(2)};
+   DrawTextW(dc,L"将文件拖到这里",-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
+   SelectObject(dc,body);SetTextColor(dc,RGB(92,104,117));OffsetRect(&row,0,px(29));
+   DrawTextW(dc,L"拖入压缩包查看内容，拖入文件或文件夹创建压缩包",-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
+   SelectObject(dc,old);
+  }else{
+   RECT box{px(10),px(75),rc.right-px(217),px(102)};FrameRect(dc,&box,brush);
+   RECT search{rc.right-px(210),px(75),rc.right-px(10),px(102)};FrameRect(dc,&search,brush);
+   RECT line{0,px(108),rc.right,px(108)+1};FillRect(dc,&line,brush);
+  }
+  DeleteObject(brush);EndPaint(w,&ps);return 0;
+ }
+ case WM_DRAWITEM:paintButton((DRAWITEMSTRUCT*)b);return TRUE;
+ case WM_COMMAND:
+  if(LOWORD(a)==59&&HIWORD(a)==EN_CHANGE){if(listBox)refresh();return 0;}
+  if(LOWORD(a)==61){if(!lastResult.empty())command(REVEAL);return 0;}
+  if(HIWORD(a)==BN_CLICKED)command(LOWORD(a));return 0;
+ case WM_NOTIFY:{
+  auto h=(NMHDR*)b;if(h->hwndFrom!=listBox)break;
+  if(h->code==LVN_GETDISPINFOW&&current){
+   auto& item=((NMLVDISPINFOW*)b)->item;
+   if(item.iItem<0||item.iItem>=(int)visible.size())return 0;
+   auto& e=current->files[visible[item.iItem]];S s;
+   switch(item.iSubItem){
+    case 0:s=(e.enc?L"◆  ":L"")+P(e.name).filename().wstring();break;
+    case 1:if(!e.dir)s=sizeText(e.size);break;
+    case 2:if(!e.dir)s=sizeText(e.packed);break;
+    case 3:s=e.stamp;break;case 4:s=e.dir?L"文件夹":e.method;break;
+    case 5:s=P(e.name).parent_path().wstring();break;
+   }
+   if(item.mask&LVIF_IMAGE){
+    static map<S,int> cache;
+    S ext=e.dir?L"#folder":lower(P(e.name).extension().wstring());if(ext.size()>16||cache.size()>200)ext=L"";
+    if(!cache.contains(ext)){
+     SHFILEINFOW fi{};int index=-1;
+     if(SHGetFileInfoW(e.dir?L"folder":(L"file"+ext).c_str(),e.dir?FILE_ATTRIBUTE_DIRECTORY:FILE_ATTRIBUTE_NORMAL,&fi,sizeof(fi),SHGFI_ICON|SHGFI_SMALLICON|SHGFI_USEFILEATTRIBUTES)){
+      auto icons=ListView_GetImageList(listBox,LVSIL_SMALL);
+      HDC screen=GetDC(nullptr);auto mem=CreateCompatibleDC(screen);auto bm=CreateCompatibleBitmap(screen,px(16),px(24));auto old=SelectObject(mem,bm);
+      RECT r{0,0,px(16),px(24)};FillRect(mem,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));DrawIconEx(mem,0,px(4),fi.hIcon,px(16),px(16),0,nullptr,DI_NORMAL);
+      SelectObject(mem,old);index=ImageList_AddMasked(icons,bm,RGB(255,255,255));DeleteObject(bm);DeleteDC(mem);ReleaseDC(nullptr,screen);DestroyIcon(fi.hIcon);
+     }
+     cache[ext]=index;
+    }
+    item.iImage=cache[ext];
+   }
+   if((item.mask&LVIF_TEXT)&&item.pszText&&item.cchTextMax>0)lstrcpynW(item.pszText,s.c_str(),item.cchTextMax);return 0;
+  }
+  if(h->code==LVN_ITEMCHANGED&&!busy&&current){
+   int count=ListView_GetSelectedCount(listBox);
+   if(count)setStatus(L"选中 "+to_wstring(count)+L" 项    共 "+to_wstring(visible.size())+L" 项");
+   else setStatus(to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes));
+  }
+  if(h->code==NM_CUSTOMDRAW){
+   auto cd=(NMLVCUSTOMDRAW*)b;
+   if(cd->nmcd.dwDrawStage==CDDS_PREPAINT)return CDRF_NOTIFYPOSTPAINT;
+   if(cd->nmcd.dwDrawStage==CDDS_POSTPAINT&&visible.empty()){
+    RECT rc;GetClientRect(listBox,&rc);int cx=rc.right/2,cy=(rc.bottom+px(28))/2;auto dc=cd->nmcd.hdc;
+    SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(61,76,89));auto old=SelectObject(dc,big);
+    if(!current)DrawIconEx(dc,cx-px(26),cy-px(70),logo,px(52),px(52),0,nullptr,DI_NORMAL);
+    RECT row{0,cy-px(6),rc.right,cy+px(24)};
+    auto label=!current?L"将文件拖到这里":current->locked?L"压缩包的目录已加密":current->files.empty()?L"空压缩包":L"没有匹配的文件";
+    DrawTextW(dc,label,-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
+    SelectObject(dc,body);SetTextColor(dc,RGB(104,116,128));OffsetRect(&row,0,px(32));
+    DrawTextW(dc,!current?L"拖入压缩包查看内容，拖入文件或文件夹创建压缩包":current->locked?L"点击“解压到”并输入密码":L"",-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
+    SelectObject(dc,old);
+   }
+   return CDRF_DODEFAULT;
+  }
+  if(h->code==LVN_COLUMNCLICK){auto key=((NMLISTVIEW*)b)->iSubItem;ascending=sortKey!=key||!ascending;sortKey=key;refresh();}
+  if(h->code==LVN_BEGINDRAG){dragSelection();return 0;}
+  if(h->code==NM_DBLCLK){if(!current)command(OPEN);else if(!selection().empty())command(VIEW);}
+  if(h->code==NM_RCLICK&&current){POINT p;GetCursorPos(&p);popup({{VIEW,L"预览"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑文本…"},{ARCHIVE_RENAME,L"重命名…"},{ARCHIVE_DELETE,L"从包中删除…"},{COMMENT,L"查看注释"},{0,L""},{CHOSEN,L"解压选中项…"},{EXTRACT,L"全部解压到…"},{TEST,L"测试完整性"}},p);}
+  return 0;
+ }
+ case WM_DROPFILES:{
+  HDROP d=(HDROP)a;vector<P> paths;UINT count=DragQueryFileW(d,UINT_MAX,nullptr,0);
+  for(UINT i=0;i<count;i++){wchar_t p[32768];DragQueryFileW(d,i,p,32768);paths.emplace_back(p);}
+  DragFinish(d);dropped(paths);return 0;
+ }
+ case WM_TIMER:if(busy){
+  U n=doneBytes,t=totalBytes;double sec=(GetTickCount64()-started)/1000.;int pc=t?int(n*100.0/t):0;
+  wchar_t buf[96];swprintf(buf,96,L"   %.1f 秒",sec);
+  S msg=action+L"…"+buf;
+  if(workers&&t)msg+=L"      "+to_wstring(pc)+L"%    "+sizeText(n)+L" / "+sizeText(t)+L"     "+sizeText(U(n/max(sec,0.01)))+L"/s";
+  setStatus(cancelTask?L"正在取消…":msg);
+  auto style=GetWindowLongPtrW(progress,GWL_STYLE);bool rolling=!workers||!t;
+  if(bool(style&PBS_MARQUEE)!=rolling){
+   SetWindowLongPtrW(progress,GWL_STYLE,rolling?style|PBS_MARQUEE:style&~PBS_MARQUEE);
+   SendMessageW(progress,PBM_SETMARQUEE,rolling,24);
+  }
+  if(!rolling)SendMessageW(progress,PBM_SETPOS,pc,0);
+ }return 0;
+ case FINISHED:finish((Result*)b);return 0;
+ case WM_CLOSE:if(busy){command(CANCELJOB);return 0;}DestroyWindow(w);return 0;
+ case WM_DESTROY:PostQuitMessage(0);return 0;
+ }
+ }catch(...){warning(failure());return 0;}
+ return DefWindowProcW(w,m,a,b);
+}
+int runApp(HINSTANCE inst,int show,const vector<S>& args){
+ appInst=inst;OleInitialize(nullptr);Gdiplus::GdiplusStartupInput input;ULONG_PTR token;Gdiplus::GdiplusStartup(&token,&input,nullptr);
+ INITCOMMONCONTROLSEX common{sizeof(common),ICC_LISTVIEW_CLASSES|ICC_PROGRESS_CLASS};InitCommonControlsEx(&common);
+ dpi=GetDpiForSystem();logo=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(1),IMAGE_ICON,px(64),px(64),0);
+ WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=proc;wc.lpszClassName=L"FengZipWindow";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=logo;wc.hbrBackground=(HBRUSH)GetStockObject(WHITE_BRUSH);RegisterClassW(&wc);
+ RECT r;SystemParametersInfoW(SPI_GETWORKAREA,0,&r,0);
+ int width=min<int>(px(1010),r.right-r.left-px(32)),height=min<int>(px(645),r.bottom-r.top-px(36));
+ auto w=CreateWindowExW(0,wc.lpszClassName,L"风帆压缩",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,(r.right+r.left-width)/2,(r.bottom+r.top-height)/2,width,height,nullptr,nullptr,inst,nullptr);
+ check(w,L"无法打开主窗口。");ShowWindow(w,show);UpdateWindow(w);
+ if(args.size()==2&&args[0]==L"/unpack")batch({fs::absolute(args[1])},false,true);
+ else if(args.size()==2&&args[0]==L"/pack")compressFiles({fs::absolute(args[1])},false);
+ else if(!args.empty()){
+  vector<P> paths;for(auto& a:args)paths.push_back(fs::absolute(a));
+  if(paths.size()==1&&!fs::is_directory(paths[0]))load(paths[0]);else dropped(paths);
+ }
+ MSG msg;
+ while(GetMessageW(&msg,nullptr,0,0)>0){
+  if(msg.message==WM_KEYDOWN){
+   try{
+    bool ctrl=GetKeyState(VK_CONTROL)<0;
+    if(ctrl&&msg.wParam=='A'&&msg.hwnd==listBox){ListView_SetItemState(listBox,-1,LVIS_SELECTED,LVIS_SELECTED);continue;}
+    if(msg.hwnd==listBox&&(msg.wParam==VK_F2||msg.wParam==VK_DELETE||(ctrl&&msg.wParam==VK_RETURN))){command(msg.wParam==VK_F2?ARCHIVE_RENAME:msg.wParam==VK_DELETE?ARCHIVE_DELETE:ARCHIVE_EDIT);continue;}
+    int cmd=ctrl?(msg.wParam=='O'?OPEN:msg.wParam=='N'?100:msg.wParam=='F'?FINDITEM:msg.wParam=='W'?CLEAR:msg.wParam=='E'?EXTRACT:0):msg.wParam==VK_F4?VIEW:msg.wParam==VK_F5?TEST:msg.wParam==VK_RETURN&&msg.hwnd==listBox?VIEW:0;
+    if(cmd){command(cmd);continue;}
+    if(msg.wParam==VK_ESCAPE){if(busy)command(CANCELJOB);else SetWindowTextW(query,L"");continue;}
+   }catch(...){warning(failure());continue;}
+  }
+  TranslateMessage(&msg);DispatchMessageW(&msg);
+ }
+ Gdiplus::GdiplusShutdown(token);OleUninitialize();return 0;
+}

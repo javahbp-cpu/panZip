@@ -1,0 +1,106 @@
+"""FengZip Windows smoke and integrity tests. Uses only a disposable directory."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import os, subprocess, zipfile
+base=Path(__file__).resolve().parents[1]
+app=base/os.environ.get('FENGZIP_TEST_BIN','FengZip.exe')
+def call(*args,ok=True):
+    p=subprocess.run([app,*args],capture_output=True,timeout=90)
+    assert (p.returncode==0 if ok else p.returncode==1),(args,p.returncode,p.stderr.decode('utf-16le',errors='replace'))
+def contents(root):
+    return {p.relative_to(root):p.read_bytes() if p.is_file() else None for p in root.rglob('*')}
+with TemporaryDirectory(dir=base/'build') as tmp:
+    root=Path(tmp)
+    src=root/'样本 🌱'
+    nested=src/'A & B';nested.mkdir(parents=True)
+    (nested/'empty').mkdir()
+    (nested/'read me.txt').write_text('中文 / UTF-8\nHello world',encoding='utf8')
+    (src/'空文件').touch()
+    (src/'随机.bin').write_bytes(os.urandom(2**20))
+    (src/'可压缩.txt').write_bytes(b'abc'*200000)
+    fixtures=base/'build/v11'
+    fixtures.mkdir(exist_ok=True)
+    with zipfile.ZipFile(fixtures/'c.zip','w') as f:
+        f.writestr('file.txt','data')
+        f.comment=b'first line\nsecond line'
+    truncated=fixtures/'cut.zip'
+    with zipfile.ZipFile(truncated,'w',zipfile.ZIP_DEFLATED) as f:
+        f.writestr('first.txt','First file')
+        f.writestr('second.txt','Second file')
+    orig=truncated.read_bytes()
+    truncated.write_bytes(orig[:orig.index(b'PK\x01\x02')])
+    for ext in ['.zip','.7z']:
+        arc=root/('new'+ext)
+        call('--pack',arc,src)
+        call('--test',arc)
+        out=root/ext[1:]
+        call('--extract',arc,out)
+        assert contents(src)==contents(out/src.name)
+        call('--extract',arc,out)
+        assert contents(src)==contents(out/(src.name+' (2)'))
+        old=arc.read_bytes()
+        call('--pack',arc,src)
+        assert arc.read_bytes()==old and (root/('new (2)'+ext)).exists()
+        print(ext,'roundtrip + same name PASS')
+    z=root/'flat.zip'
+    with zipfile.ZipFile(z,'w',zipfile.ZIP_DEFLATED) as f:
+        for i in range(500):f.writestr(f'第{i}号.txt',str(i))
+        with f.open('大文件头.txt','w',force_zip64=True) as w:w.write(b'zip64')
+    call('--extract',z,root/'flat-check')
+    assert (root/'flat-check/flat/大文件头.txt').read_bytes()==b'zip64'
+    assert len(contents(root/'flat-check/flat'))==501
+    print('501 files + ZIP64 local header PASS')
+    z=root/'bad.zip'
+    with zipfile.ZipFile(z,'w') as f:
+        f.writestr('good.txt',b'good')
+        f.writestr('bad.txt',b'corrupted-by-test')
+    z.write_bytes(z.read_bytes().replace(b'corrupted-by-test',b'CORRUPTED-BY-TEST'))
+    call('--test',z,ok=False)
+    out=root/'bad-out'
+    call('--extract',z,out,ok=False)
+    assert not list(out.iterdir())
+    print('CRC failure + cleanup PASS')
+    for name in ['../no.txt','foo/bar/../../no.txt','CON.txt','sample.txt:ads']:
+        with zipfile.ZipFile(z,'w') as f:f.writestr(name,b'test')
+        call('--extract',z,out,ok=False)
+        assert not (root/'no.txt').exists()
+    print('unsafe names blocked PASS')
+    encrypted=root/'protected.7z'
+    subprocess.run([base/'engine/7z.exe','a','-pFengZipDummyTestOnly','-mhe=on',encrypted,src],capture_output=True,check=True)
+    call('--extract',encrypted,out,ok=False)
+    print('encrypted directory not silently read PASS')
+
+
+    for ext in ['tar','tgz','tbz2','txz','tar.gz','tar.xz','tar.bz2','gz','xz','bz2','iso','exe','zipx','lzh']:
+        single=ext in ('gz','xz','bz2')
+        arc=root/('archive.'+ext)
+        target=root/('result-'+ext)
+        legacy=root/'普通目录'
+        legacy.mkdir(exist_ok=True)
+        (legacy/'中文内容.txt').write_bytes(b'abcd'*12000)
+        (legacy/'second.bin').write_bytes(b'\x00\x01')
+        files=(legacy/'中文内容.txt') if single else legacy
+        call('--pack',arc,files)
+        call('--test',arc)
+        call('--extract',arc,target)
+        if single:assert next(target.iterdir()).read_bytes()==files.read_bytes(),ext
+        else:assert contents(target/legacy.name)==contents(legacy),(ext,list(contents(target)))
+        print(ext,'roundtrip PASS',flush=True)
+    before=root/'unusable.zip'
+    with zipfile.ZipFile(before,'w') as f:
+        f.writestr('ok.txt',b'unharmed')
+        f.writestr('corrupt.txt',b'CORRUPT ME')
+    data=before.read_bytes().replace(b'CORRUPT ME',b'CORRUPT IT')
+    before.write_bytes(data)
+    call('--repair',before,root/'rescued')
+    assert before.read_bytes()==data
+    with zipfile.ZipFile(root/'rescued/unusable.recover.zip') as f:
+        assert f.namelist()==['ok.txt'] and f.read('ok.txt')==b'unharmed'
+    print('selective CRC repair PASS')
+    multi=root/'volume.7z'
+    subprocess.run([base/'engine/7z.exe','a','-v250k',multi,src],capture_output=True,check=True)
+    first=root/'volume.7z.001'
+    call('--test',first)
+    call('--extract',first,root/'split')
+    assert contents(src)==contents(root/'split'/src.name)
+    print('split volume PASS')

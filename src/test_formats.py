@@ -1,0 +1,44 @@
+import os,pathlib,subprocess,tempfile,struct,json,binascii
+base=pathlib.Path(__file__).resolve().parents[1]
+app=base/os.environ.get("FENGZIP_TEST_BIN","FengZip.exe")
+samples=base/'build/v11'
+def check(a,d,ok=True):
+    p=subprocess.run([app,'--extract',a,d],capture_output=True,timeout=40)
+    assert p.returncode==(0 if ok else 1),(a,p.stderr.decode('utf-16le',errors='replace'))
+    if not ok:return
+    files=[p for p in d.rglob('*') if p.is_file()]
+    assert len(files)==1,files
+    return files[0].read_bytes()
+with tempfile.TemporaryDirectory(dir=base/'build') as tmp:
+    root=pathlib.Path(tmp)
+    data=b'FengZip test payload!!'
+    for name in ['test_read_format_rar_noeof','test_read_format_rar5_stored','test_read_format_rar5_compressed']:
+        a=samples/(name+'.rar')
+        expected=subprocess.run([base/'engine/7z.exe','x','-so',a],capture_output=True,check=True).stdout
+        assert check(a,root/name)==expected and expected
+        print(name,'PASS',flush=True)
+    for name in ['test_read_format_rar','test_read_format_rar_compress_normal']:
+        check(samples/(name+'.rar'),root/name,False)
+        print(name,'link rejected PASS',flush=True)
+    header=json.dumps({'files':{'test':{'files':{'file.txt':{'offset':'0','size':len(data)}}}}}).encode()
+    padded=(len(header)+3)//4*4
+    (root/'demo.asar').write_bytes(struct.pack('<4I',4,padded+8,padded+4,len(header))+header.ljust(padded,b'\0')+data)
+    line=binascii.b2a_uu(data,backtick=True).strip(b'\n')
+    for ext in ['uu','uue','xxe']:
+        payload=line
+        if ext=='xxe':
+            alphabet=b'+-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+            payload=bytes(alphabet[(v-32)&63] for v in line)
+        (root/('demo.'+ext)).write_bytes(b'begin 644 file.txt\n'+payload+b'\nend\n')
+    subprocess.run(['node','-e',"require('node:fs').writeFileSync('demo.br',require('node:zlib').brotliCompressSync(Buffer.from('FengZip test payload!!')))"],cwd=root,check=True)
+    java=root/'Sample.java'
+    java.write_text('import java.io.*;import net.jpountz.lz4.*;class Sample {public static void main(String[] a)throws Exception {try(OutputStream out=new LZ4FrameOutputStream(new FileOutputStream("demo.lz4"))){out.write("FengZip test payload!!".getBytes());}}}')
+    subprocess.run(['java','-cp',str(base/'engine/*'),str(java)],cwd=root,check=True)
+    for ext in ['asar','br','lz4','uu','uue','xxe']:
+        assert check(root/('demo.'+ext),root/ext)==data
+        print(ext,'roundtrip PASS',flush=True)
+    # 临时目录中间层转换失败时不发布结果
+    (root/'bad.asar').write_bytes(b'broken')
+    check(root/'bad.asar',root/'invalid',False)
+    assert not (root/'invalid').exists()
+    print('Malformed ASAR rejected PASS')
