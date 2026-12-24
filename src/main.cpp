@@ -38,7 +38,11 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
 #ifndef CORE_TEST
   if(!args.empty()&&args[0]==L"--apply-update")return updates::apply(args);
 #endif
-  Stage runtime(fs::temp_directory_path());prepareEngine(runtime.path);
+  // 只有操作确实需要兼容引擎时才释放组件，纯 7Z 读取不依赖临时目录。
+  once_flag initialized;unique_ptr<Stage> runtime;
+  ensureEngine=[&]{call_once(initialized,[&]{
+   runtime=make_unique<Stage>(fs::temp_directory_path());prepareEngine(runtime->path);
+  });};
   if(!args.empty()&&args[0].starts_with(L"--threads=")){
    auto value=args[0].substr(10);
    if(value.empty()||value.size()>2||value.find_first_not_of(L"0123456789")!=S::npos)return 2;

@@ -43,9 +43,9 @@ void testShell(const P& root){
   integration::removeLegacy(old);
   check(integration::legacy(self).empty()&&integration::registered(app)&&integration::get(integration::verb,L"MultiSelectModel")==L"Player",L"registered");
  }
- for(auto version:{"1.3.0","1.4.0","1.5.0"}){
+ for(auto version:{"1.3.0","1.4.0","1.5.0","1.6.0"}){
   TestRegistry test;
-  auto prev=root/L"Shell"/version,next=root/L"Shell/1.6.0";
+  auto prev=root/L"Shell"/version,next=root/L"Shell/1.7.0";
   integration::install(prev,self,dll);
   check(integration::previousFolder(next)==prev,L"previous registration detection");
   bool failed=false;

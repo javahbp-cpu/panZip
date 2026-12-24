@@ -46,6 +46,20 @@ int wmain(int argc,wchar_t** argv){
    check(read(folder/L"说明.txt")=="replaced\n"&&read(folder/L"auxiliary.bin")=="123",L"updated contents");
    cout<<"editing, backup, conflict and roundtrip "<<utf8(ext)<<endl;
   }
+  auto solid=inspect(pack({source},dir/L"solid.7z"));
+  check(bool(solid.seven),L"7z native route");
+  auto found=find_if(solid.files.begin(),solid.files.end(),[](auto& e){return e.name.ends_with(L"说明.txt");});
+  check(found!=solid.files.end(),L"7z native entry");
+  auto prevEngine=engineDir;engineDir=dir/L"unavailable";
+  Preview nativeText;preview(solid,*found,nativeText);
+  check(nativeText.text==L"original\r\n",L"7z native preview");
+  auto picked=unpack(solid,dir/L"only",false,{int(found-solid.files.begin())});
+  check(read(picked/L"说明.txt")=="original\n"&&!fs::exists(picked/L"auxiliary.bin"),L"7z native selection");
+  cancelTask=true;bool cancelled=false;
+  try{unpack(solid,dir/L"cancelled");}catch(const S& msg){cancelled=msg==L"操作已取消";}
+  cancelTask=false;check(cancelled&&fs::is_empty(dir/L"cancelled"),L"7z cancel");
+  engineDir=prevEngine;
+  cout<<"native 7z preview, selection and cancellation PASS"<<endl;
   auto uu=dir/L"sample.uu";write(uu,"begin 644 a.txt\n#86)C\nend\nbegin 644 b.txt\n#9&5F\nend\n");
   auto coded=inspect(uu);Preview txt;preview(coded,coded.files.at(1),txt);
   check(txt.text==L"def"&&archiveComment(coded).empty(),L"native preview");

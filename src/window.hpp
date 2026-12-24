@@ -62,7 +62,7 @@ void refresh(){
  ListView_SetItemState(listBox,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
  ListView_SetItemCountEx(listBox,(int)visible.size(),0);InvalidateRect(listBox,nullptr,TRUE);
  SetWindowTextW(pathBar,current?current->file.c_str():L"");
- if(!busy)setStatus(!current?L"就绪":current->locked?L"文件名已加密，点击解压后输入密码":to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes)+(current->fast?L"     ZIP 并行解压":L"     兼容模式"));
+ if(!busy)setStatus(!current?L"就绪":current->locked?L"文件名已加密，点击解压后输入密码":to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes)+(current->seven?L"     风帆 7Z 解码":current->fast?L"     ZIP 并行解压":L"     兼容模式"));
 }
 void controls(){
  for(auto b:buttons){
@@ -267,7 +267,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"风帆压缩   1.6   x64\n\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于风帆压缩",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"风帆压缩   1.7   x64\n\n常用 7Z 使用风帆解码器\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于风帆压缩",MB_OK);return;}
  if(id==SHELLMENU){shellIntegration(win);return;}
  if(id==HELPDOC||id==LICENSES){
   Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";

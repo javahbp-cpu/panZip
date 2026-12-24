@@ -4,53 +4,130 @@
 </h1>
 
 <p align="center">
-  Windows 单文件版支持 ZIP、7Z、RAR 解压和文件预览。<br>
-  下载后双击即可使用，无需安装、配置环境或管理员权限。<br>
-  <a href="#linux">统信 UOS / 银河麒麟等 Linux 桌面预览版</a>
+  把 ZIP、7Z 或 RAR 拖进来，看看里面有什么，再挑出需要的文件。<br>
+  Windows 版只要一个 EXE，双击就能用，无需安装或管理员权限。
 </p>
+
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/FengZip/releases/download/v1.6.0/FengZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 FengZip.exe"></a>
+  <a href="https://github.com/javahbp-cpu/FengZip/releases/download/v1.7.0/FengZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 FengZip.exe"></a>
   &nbsp;
   <a href="#quick-start"><img src="./assets/start.svg" width="156" height="50" alt="快速上手"></a>
 </p>
-<p align="center">
-  Windows 10 / 11 x64 · Windows 7 SP1 x64 兼容版 &nbsp; · &nbsp; v1.6.0 &nbsp; · &nbsp;
-  <a href="https://github.com/javahbp-cpu/FengZip/releases/tag/v1.6.0">版本说明与校验值</a> &nbsp; · &nbsp;
-  <a href="./使用说明.txt">使用手册</a>
-</p>
 
----
+<p align="center">
+  Windows x64 · <a href="https://github.com/javahbp-cpu/FengZip/releases/tag/v1.7.0">v1.7.0 版本说明与校验值</a>
+  &nbsp; · &nbsp; <a href="#linux">Linux 预览版</a>
+  &nbsp; · &nbsp; <a href="./使用说明.txt">使用手册</a>
+</p>
 
 <a id="quick-start"></a>
 
-## Windows 第一次使用
+## 第一次用
 
-1. **下载** [FengZip.exe](https://github.com/javahbp-cpu/FengZip/releases/download/v1.6.0/FengZip.exe)，放到桌面或常用文件夹。只需这一个文件。
-2. **双击打开**，把压缩包拖进窗口。想先看看内容，选中文件按 `F4`。
-3. **点击「解压到」**，选择保存位置。只想拿出几个文件，选中后拖到资源管理器即可。
+下载 [FengZip.exe](https://github.com/javahbp-cpu/FengZip/releases/download/v1.7.0/FengZip.exe)，放到你常用的文件夹。程序会自动读取发布页上的 `FengZip.update`，你只需要下载 EXE。
 
-压缩包里有多个顶层文件时，风帆会按包名建一个文件夹。遇到同名文件或文件夹，会自动加上 `(2)`、`(3)`，保留原来的内容。
+双击打开风帆，把压缩包拖进窗口。选中图片或文本按 `F4` 预览。只要其中几份文件，选中后拖到资源管理器就能取出来。想整包解开，点「解压到」。
 
-### 能直接解压 7z 吗？
+比如你下载了一个 `照片.zip`。里面只有一张 `封面.jpg`，智能解压会直接放出这张图。如果里面散着几十张照片，风帆会把它们放进 `照片` 文件夹。磁盘上已经有这个文件夹，就另建 `照片 (2)`，原来的照片不会被覆盖。
 
-可以。Windows 版把 7-Zip 引擎打包在 EXE 中，第一次使用也无需联网下载。启动时会把组件写入用户临时目录，正常退出后自动清理。
+### 在资源管理器里用
 
-### Windows 自动更新
+打开「工具 → 资源管理器右键菜单」，确认添加。以后右键点文件或文件夹，就能在「风帆压缩」里选压缩或解压方式。**Windows 11 请先点「显示更多选项」**，也可以按 `Shift + F10`。
 
-**1.6 起默认开启。** 打开窗口约 1 秒后检查一次，之后每 30 分钟检查 GitHub 最新正式版。发现新版后后台下载，校验签名与 SHA-256，等正常退出时替换当前程序。下次打开就是新版。不会强制重启、添加常驻服务或上传压缩包信息。命令行任务不会检查更新。
+- 要把几个文件打成一个包，先一起选中，再选「压缩为 ZIP」或「压缩为 7Z」。需要密码时选「加密压缩」。
+- 选中一个或多个压缩包，可以解压到当前文件夹、分别解压到同名文件夹，或让风帆自动整理。
 
-- **工具 → 自动更新** 可关闭或重新开启，设置保存在当前用户下。**工具 → 检查更新** 可主动检查并下载。
-- 需要程序目录可写，系统能够通过 HTTPS 访问 GitHub。下载未完成、签名错误或原文件被占用时保留原版。长时间占用可能留下待更新文件，下次更新时可复用。
-- 1.5 及以前的版本需要手动下载一次。右键菜单使用单独的程序副本，旧菜单需在新版主程序里升级一次。之后两个副本分别在运行时检查更新。
-- 首次下载只要 EXE。更新用的 `FengZip.update` 由程序自动获取。它的专用签名保护后续更新，不改变 Windows 对首次下载的发布者提示。
+右键菜单默认关闭，开启后只对当前用户生效，文件关联保持原样。要升级旧菜单或移除菜单，回到同一个设置，按窗口提示操作。
 
-### 64 线程怎么开？
+## 常用操作
 
-多文件 ZIP 解压和测试默认按逻辑处理器数量、文件数量及内存预算自动调度。可在 **工具 → ZIP 解压线程** 调整当前窗口的上限，最高 64。单个文件不会被拆成 64 份。7Z 等格式由内置引擎处理。
+| 想做什么 | 怎么做 |
+| --- | --- |
+| 找一个文件 | 按 `Ctrl + F` 搜索文件名，右键选「解压选中项」。搜索只筛选列表，点「解压到」仍会解开整个包。 |
+| 批量解压 | 一次拖入多个压缩包，选好保存位置。 |
+| 给资料加密 | 在「新建」里选加密压缩。ZIP 支持 AES-256，7Z 还可以隐藏文件名。 |
+| 把大文件分卷 | 在「新建 → 高级压缩」里设每卷大小。解压时把所有分卷放在一起，打开第一卷。 |
+| 改包里的文件 | 按 `F2` 改名，按 `Ctrl + Enter` 编辑 UTF-8 文本。支持未加密的 ZIP、ZIPX 和 7Z，写回前会备份原包。 |
+| 检查下载是否完整 | 按 `F5` 测试。遇到损坏的 ZIP，可用「工具 → 修复 ZIP」把校验通过的文件另存为新包。 |
+| 解压前查毒 | 「工具 → 扫描后解压」会调用本机的 Microsoft Defender。 |
+
+## 格式与解压方式
+
+| 操作 | 常见格式 |
+| --- | --- |
+| 创建和解压 | ZIP、7Z、ZIPX、TAR、TGZ、TBZ2、TXZ、GZ、BZ2、XZ、LZH、ISO、自解压 EXE |
+| 打开和提取 | RAR、RAR5、CAB、WIM、DMG、ZST、ASAR、BR、LZ4、UU、UUE、XXE 等 |
+
+### 7Z
+
+风帆压缩 1.7 的 Windows 版能直接读取常见的未加密 7Z。打开这类压缩包时，窗口底部会显示「风帆 7Z 解码」。这时读目录、预览、测试和解压都由风帆自己的 C++ 解码器完成，无需启动 `7z.exe`。如果几个文件一起压成了固实块，即使只取最后一个文件，也可能要先解码前面的数据。
+
+加密包、分卷包、PPMd 等特殊编码，以及超出自带解码器资源限制的包，仍由内置的 7-Zip 处理。创建和编辑 7Z 也会用到它。兼容组件只在需要时解到用户临时目录，正常退出后清理。电脑上不用另装 7-Zip 或 Java。
+
+### ZIP
+
+常见的 Store 和 Deflate ZIP 可以同时解压多个文件，逐个核对 CRC。默认让程序根据 CPU、文件数量和内存预算决定开多少线程。在「工具 → ZIP 解压线程」里可以手动选到 64。
+
+如果包里只有一个大文件，多开线程也不会把它拆开。加密 ZIP、单项超过 256 MiB 的 ZIP 和部分特殊压缩方式会使用兼容引擎。[查看测试数据和格式限制](./功能对照与实测.txt)
+
+## 更新与下载安全
+
+从 1.6 起，风帆打开窗口后会检查 GitHub 正式版，之后每 30 分钟检查一次。新版在后台下载，签名和 SHA-256 都通过后，等你正常退出再替换，下次打开就能用。命令行任务不检查更新。程序不会安装常驻服务，也不会向 GitHub 发送压缩包信息。
+
+在「工具 → 自动更新」里可以关掉自动检查。想立即检查，点「工具 → 检查更新」。如果你还在用 1.5 或更早的版本，需要先手动下载一次。
+
+<details>
+<summary>Windows 提示“未知发布者”，怎么核对文件？</summary>
+
+目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/FengZip/releases/tag/v1.7.0)的 SHA-256 对照。两边不一致就不要运行。
+
+```powershell
+Get-FileHash ./FengZip.exe -Algorithm SHA256
+```
+
+后续自动更新用程序内置的公钥验证更新清单。这份签名只用于更新校验，Windows 首次下载时仍可能提示未知发布者。
+
+</details>
+
+<details>
+<summary>更新后，为什么从右键菜单打开还是旧版？</summary>
+
+启用菜单时，风帆会把主程序和扩展 DLL 复制到当前用户的 `%LOCALAPPDATA%\FengZip\Shell` 目录下，按版本分开存放。这个副本和你下载的 EXE 各自检查更新。旧版菜单可以在新版的「工具 → 资源管理器右键菜单」里升级。移除时请先关闭从菜单打开的窗口。资源管理器占用 DLL 时，文件可能暂时保留。
+
+自动更新需要程序目录可写，且系统能通过 HTTPS 访问 GitHub。下载中断、签名校验失败或文件被占用时，原版会保留。待更新文件可在下次尝试时复用。
+
+</details>
+
+<details>
+<summary>Windows 7 能用吗？</summary>
+
+Windows 7 SP1、10 和 11 的 64 位系统用同一个 EXE。32 位 Windows 不支持。
+
+主程序、右键扩展和内置 7-Zip 组件通过了 Win7 静态接口检查。功能测试在 Win11 上完成，尚未在 Win7 实机验证。旧系统要自动更新，需要 TLS 1.2 和有效的根证书。
+
+读取 ISO 不需要额外工具，创建 ISO 则需要支持 ISO 9660 的系统 `tar.exe`，Win7 默认没有。编辑 Office 文档需要本机装有关联的编辑器。
+
+</details>
+
+<details>
+<summary>命令行用法</summary>
+
+```powershell
+./FengZip.exe --pack "资料.zip" "资料"
+./FengZip.exe --threads=64 --test "资料.zip"
+./FengZip.exe --extract "照片.7z" "输出"
+./FengZip.exe --repair "受损.zip" "恢复"
+```
+
+`--threads=1` 到 `--threads=64` 用于 ZIP 解压和测试，放在 `--test` 或 `--extract` 前。脚本应等待进程退出，退出码为 0 表示成功。加密包请在窗口里处理。
+
+</details>
 
 <a id="linux"></a>
 
-## Linux 预览版 1.5.0
+## Linux 桌面预览版 1.5.0
+
+统信 UOS、银河麒麟等 Linux 桌面用户，可以运行 `uname -m` 查看处理器架构，再按发行版选择安装包。
 
 | CPU | DEB 安装包 | RPM 安装包 | 免安装压缩包 |
 | --- | --- | --- | --- |
@@ -58,127 +135,63 @@
 | ARM64 | [DEB](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip-1.5.0-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip-1.5.0-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip-1.5.0-linux-arm64.tar.gz) |
 | 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip-1.5.0-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip-1.5.0-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip-1.5.0-linux-loong64.tar.gz) |
 
-Linux 预览版暂未加入自动更新。运行 `uname -m` 查看 CPU 架构。支持 ZIP、7Z、TAR、TAR.GZ 压缩和解压，提供 AES-256 加密 ZIP、搜索、批量解压和线程选择。DEB 和 RPM 包含 DDE 右键配置、Peony 3 菜单插件，安装通常需要管理员授权。tar.gz 可用普通用户运行，需要系统已有 Qt 5 Widgets、libarchive 和匹配的 libzip。
+DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要管理员授权。没有管理员权限，可以下载 tar.gz，解开后运行 `fengzip`。系统需要有 Qt 5 Widgets、libarchive 和对应版本的 libzip。
 
-已在 WSL 和 QEMU 用户态环境测试，尚未在统信、麒麟实机验证。请先查看 [Linux 运行库版本、安装与构建说明](./linux/README.md)。以下操作说明适用于 Windows。
+预览版支持 ZIP、7Z、TAR、TAR.GZ 压缩和解压，也能创建 AES-256 加密 ZIP、搜索文件和批量解压。这个版本还没加入自动更新，7Z 仍使用系统的 libarchive。
 
-## Windows 7 可以用吗？
-
-1.4 版面向 **Windows 7 SP1 64 位** 增加兼容支持。下载上面的同一个 EXE 即可，无需另装运行库。32 位 Windows 不支持。
-
-主程序、右键扩展和内置 7-Zip 组件已经通过 Win7 系统接口静态检查。功能回归在 Win11 上完成，尚未在 Win7 实机验证。Win7 默认没有系统 `tar.exe`，可以读取 ISO，创建 ISO 需系统支持。扫描功能需可用的 Microsoft Defender。
-
-## 右键压缩和解压
-
-打开 **工具 → 资源管理器右键菜单**，确认添加。如果开启过 1.3、1.4 或 1.5 版子菜单，或在同一路径开启过 1.2 版菜单，使用新版主程序点「是」可升级。选「否」只移除旧菜单。
-
-选中文件或文件夹后，右键展开 **风帆压缩**。Windows 11 请先点「显示更多选项」，也可以直接按 `Shift + F10`。
-
-| 选中的内容 | 可用操作 |
-| --- | --- |
-| 文件或文件夹，可多选 | 添加到压缩包、压缩为 ZIP、压缩为 7Z、加密压缩 |
-| 一个压缩包 | 还能打开查看，或选择下方三种解压方式 |
-| 多个压缩包 | 还能批量解压到当前文件夹、解压到同名文件夹或智能解压 |
-
-例如，`照片.zip` 里只有 `封面.jpg`，智能解压会直接放出这张照片。若包里有多张散放的照片，智能解压会自动建一个 `照片` 文件夹。需要固定目录结构时，可明确选择「解压到同名文件夹」或「解压到当前文件夹」。
-
-## 日常用法
-
-| 想做什么 | 怎么操作 |
-| --- | --- |
-| 在大压缩包里找文件 | 按 `Ctrl + F` 搜索文件名，选中后右键选择「解压选中项」。 |
-| 一次解开多个包 | 同时拖入多个压缩包，选择一个输出目录。 |
-| 发送加密资料 | 在「新建」里选择加密压缩。ZIP 支持 AES-256，7Z 还可以隐藏文件名。 |
-| 把大文件分卷 | 在「新建」里选择高级压缩，设置分卷大小。解压时把各卷放在一起，打开第一卷。 |
-| 修改包内文件 | 用 `F2` 重命名，或按 `Ctrl + Enter` 编辑 UTF-8 文本。支持未加密的 ZIP、ZIPX 和 7Z，写回前自动备份原包。 |
-| 检查下载是否完整 | 按 `F5` 测试。ZIP 损坏时可用「工具 → 修复 ZIP」把校验通过的文件另存为新包。 |
-| 解压前扫描 | 选择「工具 → 扫描后解压」，调用本机 Microsoft Defender。 |
-
-## 支持哪些格式
-
-| 操作 | 常见格式 |
-| --- | --- |
-| 创建和解压 | ZIP、7Z、ZIPX、TAR、TGZ、TBZ2、TXZ、GZ、BZ2、XZ、LZH、ISO、自解压 EXE |
-| 打开和提取 | RAR、RAR5、CAB、WIM、DMG、ZST、ASAR、BR、LZ4、UU、UUE、XXE 等 |
-
-普通 Store 和 Deflate ZIP 可以并行解压，并逐个文件核对 CRC。加密包、特殊压缩方式和大条目会交给内置的 7-Zip 处理。[查看测试结果和格式限制](./功能对照与实测.txt)
-
-## 常见问题
-
-<details>
-<summary><strong>要装 Java、7-Zip 或运行库吗？</strong></summary>
-
-不用。1.2 版已去掉 Java 依赖，也不用复制旧版的 `engine` 文件夹。启动时，程序将内置的 7-Zip 组件解到用户临时目录，正常退出后清理。请确保临时目录可写，并允许从中运行程序。
-
-创建 ISO 需要 Windows 自带的 `tar.exe` 支持 ISO 9660。编辑 Office 文档需要本机有关联的编辑器。这两项都不影响普通 ZIP、7Z 和 RAR 的解压。
-
-</details>
-
-<details>
-<summary><strong>会改默认应用或添加右键菜单吗？</strong></summary>
-
-默认不会。启用菜单后，主程序副本和扩展 DLL 保存在当前用户的 `%LOCALAPPDATA%\FengZip\Shell\1.6.0`。无需管理员权限。要移除，关闭从菜单启动的窗口，再从「工具 → 资源管理器右键菜单」注销。资源管理器仍在使用 DLL 时，文件可能暂时保留。
-
-</details>
-
-<details>
-<summary><strong>Windows 提示发布者未知，怎样核对下载？</strong></summary>
-
-当前版本未做发布者数字签名。在下载目录打开 PowerShell，执行以下命令，将结果和[发布页](https://github.com/javahbp-cpu/FengZip/releases/tag/v1.6.0)的 SHA-256 对照。若结果不一致，请勿运行。
-
-```powershell
-Get-FileHash ./FengZip.exe -Algorithm SHA256
-```
-
-</details>
-
-<details>
-<summary><strong>能用命令行吗？</strong></summary>
-
-```powershell
-./FengZip.exe --pack "资料.zip" "资料"
-./FengZip.exe --threads=64 --test "资料.zip"
-./FengZip.exe --extract "资料.zip" "输出"
-./FengZip.exe --repair "受损.zip" "恢复"
-```
-
-`--threads=1` 至 `--threads=64` 可放在 `--test` 或 `--extract` 之前。在脚本中等待进程退出，退出码为 0 表示成功。加密包请在窗口中处理。
-
-</details>
-
----
+目前在 WSL 和 QEMU 用户态环境做过测试，尚未在统信、麒麟实机验证。[查看 Linux 运行库版本和安装说明](./linux/README.md)
 
 ## 从源码构建
 
-使用 Windows 10 / 11 x64、PowerShell 7 和系统自带的 `tar.exe`。在仓库根目录运行以下命令。
+<details>
+<summary>编译 Windows 单文件版</summary>
+
+在 Windows 10 或 11 x64 上，用 PowerShell 7 进入仓库根目录。准备脚本需要系统自带的 `tar.exe`。
 
 ```powershell
 ./src/prepare.ps1
 ./src/build.ps1
 ```
 
-准备脚本下载并校验 LLVM-MinGW（MSVCRT 版）、7-Zip 和四个 C 库。构建产物为仓库根目录下的 `FengZip.exe`。可在准备完成后替换 `build/7zip-26.06` 中的兼容引擎文件，再运行构建脚本重新打包。
+脚本会下载并校验 LLVM-MinGW、7-Zip 和所需的 C 库。编译完成后，`FengZip.exe` 就在仓库根目录。要替换兼容引擎，可以先更新 `build/7zip-26.06` 里的文件，再重新编译。
+
+</details>
 
 <details>
-<summary><strong>运行回归测试</strong></summary>
+<summary>单独编译 7Z 解码器</summary>
 
-使用 Python 3，在普通权限的 PowerShell 中从仓库根目录运行。测试脚本会获取指定版本的 libarchive RAR 样本，并校验其 SHA-256。
+[seven.hpp](./src/seven.hpp) 负责文件头、固实块和过滤器，[seven_lz.hpp](./src/seven_lz.hpp) 负责 LZMA、LZMA2 和 CRC。两者只依赖 C++17 标准库。下面的测试程序会读取一个 7Z 文件，输出每个文件的字节数和 CRC，不往磁盘写解压结果。
+
+```sh
+c++ -std=c++17 -O2 src/test_seven.cpp -o test-seven
+./test-seven sample.7z
+```
+
+接入其他平台时，给 `inspect` 传入可定位的二进制输入流，用 `extract` 的回调接收各文件的数据。调用方负责创建空目录和空文件，在校验成功后保存结果。默认字典上限 128 MiB，可通过 `Limits` 调低。目录、过滤器和其他缓冲区会另外占用内存。目前已在 Windows 和 Linux 上编译验证，尚未在 Android 和 iOS 上编译或实测。
+
+</details>
+
+<details>
+<summary>运行回归测试</summary>
+
+使用 Python 3.9 或更新版本，在普通权限的 PowerShell 里运行。测试脚本会获取指定版本的 libarchive RAR 样本，并校验其 SHA-256。
 
 ```powershell
 python src/test_win7.py
 python src/prepare_samples.py
 python src/test_portable.py
+python src/test_seven.py
 ./src/test_pro.ps1
 ```
 
 `test_win7.py` 使用 [YY-Thunks 的 Win7 接口清单](https://github.com/Chuyu-Team/YY-Thunks/tree/6214e558dcbd9f21c78b51e45787d290701aa4b8/src/YY.Depends.Analyzer/Config)，校验下载摘要、嵌入文件、架构、系统版本和静态导入。
 
-便携测试将单个 EXE 复制到空目录，移除测试进程中的 Java 配置，并将 PATH 限定为 System32。它会调用 `test.py` 和 `test_formats.py`，再检查并发运行、临时文件清理和 LZH 兼容性。专业功能测试会尝试用 Defender 扫描临时生成的正常 ZIP。
+`test_portable.py` 把 EXE 复制到空目录，移除 Java 配置，把 PATH 限定为 System32，再运行格式、并发和清理测试。`test_seven.py` 把 TEMP 和 TMP 指向一个普通文件，让兼容引擎无法解出，再逐文件比对 7Z 解压结果。`test_pro.ps1` 会尝试用 Defender 扫描一个临时生成的正常 ZIP。
 
 </details>
 
 <details>
-<summary><strong>Windows 11 一级菜单的开发支持</strong></summary>
+<summary>Windows 11 一级菜单的开发支持</summary>
 
 `src/shell.cpp` 实现了原生 IExplorerCommand 扩展，`src/AppxManifest.xml` 提供了文件与目录的稀疏包注册声明。构建时主程序将 `build/FengZipShell.dll` 嵌入 EXE。当前公开版仅注册传统子菜单。
 
@@ -187,7 +200,7 @@ python src/test_portable.py
 </details>
 
 <details>
-<summary><strong>发布和验证 Windows 自动更新</strong></summary>
+<summary>发布和验证 Windows 自动更新</summary>
 
 正式版需要同时发布 `FengZip.exe` 和 `FengZip.update`，标签为 `v主版本.次版本.补丁号`。版本号须与资源和 `src/update.hpp` 一致。发布者在持有项目专用 Windows CNG 密钥的账户下运行以下命令。
 
@@ -204,4 +217,4 @@ python src/test_portable.py
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/FengZip/releases/download/v1.6.0/7z2606-src.tar.xz)。
+许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/FengZip/releases/download/v1.7.0/7z2606-src.tar.xz)。

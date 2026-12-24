@@ -5,7 +5,7 @@
 #include "update_key.hpp"
 
 namespace updates {
-constexpr char version[]="1.6.0";
+constexpr char version[]="1.7.0";
 constexpr size_t limit=64u<<20;
 constexpr wchar_t settings[]=L"Software\\FengZip";
 constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/FengZip/releases/download/";
@@ -92,7 +92,7 @@ Url split(const S& url){
 }
 string download(S url,size_t cap,stop_token stop){
  const S error=L"无法连接 GitHub，请检查网络和系统 TLS 支持。";
- Http session(WinHttpOpen(L"FengZip/1.6",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
+ Http session(WinHttpOpen(L"FengZip/1.7",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
  check(session&&WinHttpSetTimeouts(session.get(),3500,4000,5000,5000),error);
  DWORD tls=WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
  check(WinHttpSetOption(session.get(),WINHTTP_OPTION_SECURE_PROTOCOLS,&tls,sizeof(tls)),error);

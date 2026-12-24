@@ -21,12 +21,14 @@
 #include "libdeflate.h"
 #include "shell_actions.hpp"
 #include "parallel.hpp"
+#include "seven.hpp"
 using namespace std;
 namespace fs=std::filesystem;
 using P=fs::path;
 using S=wstring;
 using U=uint64_t;
 P home,engineDir,executable;
+function<void()> ensureEngine=[]{};
 atomic_bool cancelTask=false;
 atomic<U> doneBytes=0, totalBytes=0;
 atomic<int> workers=0;
@@ -68,6 +70,7 @@ string utf8(const S& s){
 struct Reply{DWORD code;string data;};
 // 参数直接传给引擎，不经过 shell。密码由引擎的图形对话框接收。
 Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key key={},bool tar=false){
+ if(!tar)ensureEngine();
  P app=engineDir/(gui?L"7zG.exe":L"7z.exe");
  if(tar){wchar_t sys[MAX_PATH];GetSystemDirectoryW(sys,MAX_PATH);app=P(sys)/L"tar.exe";
   check(fs::is_regular_file(app),L"此系统没有内置 tar.exe，无法创建 ISO 镜像。可改用 ZIP 或 7Z。");
@@ -122,6 +125,7 @@ struct Stage;
 struct Archive{
  P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false;int cp=0;
  U diskSize=0;fs::file_time_type modified;
+ shared_ptr<const fengzip::seven::Archive> seven;
  shared_ptr<Stage> inner;P tarFile;Key key;P src() const{return inner?tarFile:file;}
 };
 bool safePath(const S& name){
@@ -200,6 +204,7 @@ struct Stage{
  ~Stage(){if(!path.empty()){error_code ec;fs::remove_all(path,ec);}}
 };
 #include "native_read.hpp"
+#include "seven_win.hpp"
 #include "lha_writer.hpp"
 bool layered(const P& path){
  S n=lower(path.filename().wstring());
@@ -209,6 +214,10 @@ bool layered(const P& path){
 Archive inspect(P file,int cp=0,Key key={}){
  static const set<S> extra={L".asar",L".br",L".lz4",L".uu",L".uue",L".xxe"};
  auto ext=lower(file.extension().wstring());
+ if(ext==L".7z"&&!key&&!cp){
+  try{return sevenWin::inspect(file);}
+  catch(const fengzip::seven::Unsupported&){/* 加密包和未实现的编码保留兼容引擎。 */}
+ }
  if(extra.contains(ext))return nativeRead::inspect(file,ext);
  if(!layered(file))return inspectRaw(file,cp,key);
  auto scratch=make_shared<Stage>(fs::temp_directory_path());
@@ -281,7 +290,8 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  totalBytes=sum;doneBytes=0;workers=0;
  unique_ptr<Stage> stage;P temp;
  if(!test){fs::create_directories(parent);check(sum<=fs::space(parent).available,L"目标磁盘空间不足。");stage=make_unique<Stage>(parent);temp=stage->path;}
- if(a.native)nativeRead::extract(a,list,temp,test);
+ if(a.seven&&!compat)sevenWin::extract(a,list,temp,test);
+ else if(a.native)nativeRead::extract(a,list,temp,test);
  else if(a.fast&&!compat)fastExtract(a,list,temp,test);
  else{
   vector<S> args={test?L"t":L"x",L"-aou",L"-spd"};
@@ -351,7 +361,7 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={}){
 
   if(key){args.insert(args.begin()+2,{L"-p",seven?L"-mhe=on":L"-mem=AES256"});}
   else if(ext==L".zipx")args.insert(args.begin()+2,L"-mm=LZMA");
-  else if(ext==L".exe")args.insert(args.begin()+2,L"-sfx"+(engineDir/L"7z.sfx").wstring());
+  else if(ext==L".exe"){ensureEngine();args.insert(args.begin()+2,L"-sfx"+(engineDir/L"7z.sfx").wstring());}
   else if(ext==L".lzh"||ext==L".lha"){
    lha::create(files,tmp);args.clear();
    success(engine({L"t",L"-bso0",L"--",tmp.wstring()}));

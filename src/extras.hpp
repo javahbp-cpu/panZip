@@ -199,7 +199,8 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  check(!e.dir&&(!e.enc||ar.key)&&(pic||texts.contains(ext)),L"请选择图片或文本。加密内容请先通过工具菜单输入密码。");
  check(e.size<=(pic?32ull:2ull)*1024*1024,L"文件过大，请解压后查看。");
  Reply r{};
- if(ar.native){
+ if(ar.seven)sevenWin::extract(ar,{&e},{},true,&r.data);
+ else if(ar.native){
   ifstream in(ar.src(),ios::binary);r.data.resize(e.size);
   check(bool(in.seekg(streamoff(e.offset)).read(r.data.data(),e.size)),L"预览读取失败。");
  }else{
