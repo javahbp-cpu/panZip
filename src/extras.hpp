@@ -226,7 +226,8 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  }
 }
 void scan(P file){
- wchar_t pf[4096];GetEnvironmentVariableW(L"ProgramFiles",pf,4096);
+ wchar_t pf[4096]{};auto n=GetEnvironmentVariableW(L"ProgramFiles",pf,4096);
+ check(n&&n<std::size(pf),L"无法定位 Microsoft Defender。");
  P exe=P(pf)/L"Windows Defender"/L"MpCmdRun.exe";
  S cmd=quote(exe.wstring())+L" -Scan -ScanType 3 -DisableRemediation -File "+quote(file.wstring());
  STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};

@@ -27,7 +27,10 @@ void prepareEngine(const P& dir){
 #include "window.hpp"
 #endif
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
- SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32|LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
+ // 未安装 KB2533623 的 Windows 7 不导出 SetDefaultDllDirectories。
+ using SetDirs=BOOL(WINAPI*)(DWORD);
+ auto setDirs=reinterpret_cast<SetDirs>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"SetDefaultDllDirectories"));
+ if(!setDirs||!setDirs(LOAD_LIBRARY_SEARCH_SYSTEM32|LOAD_LIBRARY_SEARCH_APPLICATION_DIR))SetDllDirectoryW(L"");
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);executable=path;home=executable.parent_path();
  int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);vector<S> args(argv+1,argv+argc);LocalFree(argv);
  try{

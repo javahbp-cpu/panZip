@@ -8,13 +8,13 @@
   下载后双击即可使用，无需安装、配置环境或管理员权限。
 </p>
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/FengZip/releases/download/v1.3.0/FengZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 FengZip.exe"></a>
+  <a href="https://github.com/javahbp-cpu/FengZip/releases/download/v1.4.0/FengZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 FengZip.exe"></a>
   &nbsp;
   <a href="#quick-start"><img src="./assets/start.svg" width="156" height="50" alt="快速上手"></a>
 </p>
 <p align="center">
-  Windows 10 / 11 x64 &nbsp; · &nbsp; v1.3.0 &nbsp; · &nbsp;
-  <a href="https://github.com/javahbp-cpu/FengZip/releases/tag/v1.3.0">版本说明与校验值</a> &nbsp; · &nbsp;
+  Windows 10 / 11 x64 · Windows 7 SP1 x64 兼容版 &nbsp; · &nbsp; v1.4.0 &nbsp; · &nbsp;
+  <a href="https://github.com/javahbp-cpu/FengZip/releases/tag/v1.4.0">版本说明与校验值</a> &nbsp; · &nbsp;
   <a href="./使用说明.txt">使用手册</a>
 </p>
 
@@ -24,15 +24,21 @@
 
 ## 第一次使用
 
-1. **下载** [FengZip.exe](https://github.com/javahbp-cpu/FengZip/releases/download/v1.3.0/FengZip.exe)，放到桌面或常用文件夹。只需这一个文件。
+1. **下载** [FengZip.exe](https://github.com/javahbp-cpu/FengZip/releases/download/v1.4.0/FengZip.exe)，放到桌面或常用文件夹。只需这一个文件。
 2. **双击打开**，把压缩包拖进窗口。想先看看内容，选中文件按 `F4`。
 3. **点击「解压到」**，选择保存位置。只想拿出几个文件，选中后拖到资源管理器即可。
 
 压缩包里有多个顶层文件时，风帆会按包名建一个文件夹。遇到同名文件或文件夹，会自动加上 `(2)`、`(3)`，保留原来的内容。
 
+## Windows 7 可以用吗？
+
+1.4 版面向 **Windows 7 SP1 64 位** 增加兼容支持。下载上面的同一个 EXE 即可，无需另装运行库。32 位 Windows 不支持。
+
+主程序、右键扩展和内置 7-Zip 组件已经通过 Win7 系统接口静态检查。功能回归在 Win11 上完成，尚未在 Win7 实机验证。Win7 默认没有系统 `tar.exe`，可以读取 ISO，创建 ISO 需系统支持。扫描功能需可用的 Microsoft Defender。
+
 ## 右键压缩和解压
 
-打开 **工具 → 资源管理器右键菜单**，确认添加。已经在同一路径启用过 1.2 版菜单的用户，点「是」即可升级。
+打开 **工具 → 资源管理器右键菜单**，确认添加。如果开启过 1.3 版子菜单，或在同一路径开启过 1.2 版菜单，使用新版主程序点「是」可升级。选「否」只移除旧菜单。
 
 选中文件或文件夹后，右键展开 **风帆压缩**。Windows 11 请先点「显示更多选项」，也可以直接按 `Shift + F10`。
 
@@ -79,14 +85,14 @@
 <details>
 <summary><strong>会改默认应用或添加右键菜单吗？</strong></summary>
 
-默认不会。启用菜单后，主程序副本和扩展 DLL 保存在当前用户的 `%LOCALAPPDATA%\FengZip\Shell\1.3.0`。无需管理员权限。要移除，关闭从菜单启动的窗口，再从「工具 → 资源管理器右键菜单」注销。资源管理器仍在使用 DLL 时，文件可能暂时保留。
+默认不会。启用菜单后，主程序副本和扩展 DLL 保存在当前用户的 `%LOCALAPPDATA%\FengZip\Shell\1.4.0`。无需管理员权限。要移除，关闭从菜单启动的窗口，再从「工具 → 资源管理器右键菜单」注销。资源管理器仍在使用 DLL 时，文件可能暂时保留。
 
 </details>
 
 <details>
 <summary><strong>Windows 提示发布者未知，怎样核对下载？</strong></summary>
 
-当前版本未做发布者数字签名。在下载目录打开 PowerShell，执行以下命令，将结果和[发布页](https://github.com/javahbp-cpu/FengZip/releases/tag/v1.3.0)的 SHA-256 对照。若结果不一致，请勿运行。
+当前版本未做发布者数字签名。在下载目录打开 PowerShell，执行以下命令，将结果和[发布页](https://github.com/javahbp-cpu/FengZip/releases/tag/v1.4.0)的 SHA-256 对照。若结果不一致，请勿运行。
 
 ```powershell
 Get-FileHash ./FengZip.exe -Algorithm SHA256
@@ -112,14 +118,14 @@ Get-FileHash ./FengZip.exe -Algorithm SHA256
 
 ## 从源码构建
 
-使用 Windows x64、PowerShell 7 和系统自带的 `tar.exe`。在仓库根目录运行以下命令。
+使用 Windows 10 / 11 x64、PowerShell 7 和系统自带的 `tar.exe`。在仓库根目录运行以下命令。
 
 ```powershell
 ./src/prepare.ps1
 ./src/build.ps1
 ```
 
-准备脚本下载并校验 LLVM-MinGW、7-Zip 和四个 C 库。构建产物为仓库根目录下的 `FengZip.exe`。可在准备完成后替换 `build/7zip-26.06` 中的兼容引擎文件，再运行构建脚本重新打包。
+准备脚本下载并校验 LLVM-MinGW（MSVCRT 版）、7-Zip 和四个 C 库。构建产物为仓库根目录下的 `FengZip.exe`。可在准备完成后替换 `build/7zip-26.06` 中的兼容引擎文件，再运行构建脚本重新打包。
 
 <details>
 <summary><strong>运行回归测试</strong></summary>
@@ -127,10 +133,13 @@ Get-FileHash ./FengZip.exe -Algorithm SHA256
 使用 Python 3，在普通权限的 PowerShell 中从仓库根目录运行。测试脚本会获取指定版本的 libarchive RAR 样本，并校验其 SHA-256。
 
 ```powershell
+python src/test_win7.py
 python src/prepare_samples.py
 python src/test_portable.py
 ./src/test_pro.ps1
 ```
+
+`test_win7.py` 使用 [YY-Thunks 的 Win7 接口清单](https://github.com/Chuyu-Team/YY-Thunks/tree/6214e558dcbd9f21c78b51e45787d290701aa4b8/src/YY.Depends.Analyzer/Config)，校验下载摘要、嵌入文件、架构、系统版本和静态导入。
 
 便携测试将单个 EXE 复制到空目录，移除测试进程中的 Java 配置，并将 PATH 限定为 System32。它会调用 `test.py` 和 `test_formats.py`，再检查并发运行、临时文件清理和 LZH 兼容性。专业功能测试会尝试用 Defender 扫描临时生成的正常 ZIP。
 
@@ -149,4 +158,4 @@ python src/test_portable.py
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/FengZip/releases/download/v1.3.0/7z2606-src.tar.xz)。
+许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/FengZip/releases/download/v1.4.0/7z2606-src.tar.xz)。

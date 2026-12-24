@@ -12,8 +12,8 @@
 209 RCDATA "licenses.txt"
 210 RCDATA "FengZipShell.dll"
 1 VERSIONINFO
-FILEVERSION 1,3,0,0
-PRODUCTVERSION 1,3,0,0
+FILEVERSION 1,4,0,0
+PRODUCTVERSION 1,4,0,0
 FILETYPE 1
 BEGIN
  BLOCK "StringFileInfo"
@@ -21,7 +21,7 @@ BEGIN
   BLOCK "080404b0"
   BEGIN
    VALUE "FileDescription", "风帆压缩"
-   VALUE "FileVersion", "1.3.0"
+   VALUE "FileVersion", "1.4.0"
    VALUE "ProductName", "FengZip"
    VALUE "OriginalFilename", "FengZip.exe"
   END

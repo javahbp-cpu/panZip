@@ -56,6 +56,18 @@ void testShell(const P& root){
   integration::removeLegacy(old);
   check(integration::legacy(self).empty()&&integration::registered(app)&&integration::get(integration::verb,L"MultiSelectModel")==L"Player",L"registered");
  }
+ {
+  TestRegistry test;
+  auto prev=root/L"Shell/1.3.0",next=root/L"Shell/1.4.0";
+  integration::install(prev,self,dll);
+  check(!integration::previousFolder(next).empty(),L"1.3 registration detection");
+  bool failed=false;
+  try{integration::install(next,root/L"missing.exe",dll);}catch(const S&){failed=true;}
+  check(failed&&integration::registered(prev)&&fs::exists(prev/L"FengZip.exe"),L"keep old shell after failed upgrade");
+  check(integration::install(next,self,dll)&&integration::registered(next)&&!fs::exists(prev),L"shell upgrade");
+  check(integration::remove(next),L"remove updated menu");
+  cout<<"shell 1.3 upgrade and failure rollback PASS"<<endl;
+ }
  HMODULE mod=LoadLibraryW((app/L"FengZipShell.dll").c_str());check(mod,L"load dll");
  auto factory=(decltype(&DllGetClassObject))GetProcAddress(mod,"DllGetClassObject");
  auto unload=(decltype(&DllCanUnloadNow))GetProcAddress(mod,"DllCanUnloadNow");

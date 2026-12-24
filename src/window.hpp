@@ -2,6 +2,11 @@
 enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT};
 constexpr UINT FINISHED=WM_APP+42;
 int dpi=96;
+// 程序使用系统 DPI 感知模式，旧版 Windows 可直接从屏幕设备上下文取得缩放值。
+int screenDpi(){
+ auto dc=GetDC(nullptr);if(!dc)return 96;
+ int value=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(nullptr,dc);return value>0?value:96;
+}
 int px(int n){return MulDiv(n,dpi,96);}
 HFONT body,small,symbol,big;
 HICON logo;
@@ -234,7 +239,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"风帆压缩   1.3   x64\n\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于风帆压缩",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"风帆压缩   1.4   x64\n\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于风帆压缩",MB_OK);return;}
  if(id==SHELLMENU){shellIntegration(win);return;}
  if(id==HELPDOC||id==LICENSES){
   Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";
@@ -301,6 +306,38 @@ void command(int id){
   });
  }
 }
+// Windows 7 没有 Segoe MDL2 Assets。用 GDI 画小图标，避免按钮显示方框。
+void drawClassicIcon(HDC dc,int id,const RECT& area){
+ int x=(area.left+area.right)/2-px(12),y=(area.top+area.bottom)/2-px(12);
+ auto pen=CreatePen(PS_SOLID,max(1,px(2)),GetTextColor(dc));
+ auto oldPen=SelectObject(dc,pen),oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
+ auto stroke=[&](initializer_list<POINT> points){
+  bool first=true;
+  for(auto p:points){
+   if(first)MoveToEx(dc,x+px(p.x),y+px(p.y),nullptr);else LineTo(dc,x+px(p.x),y+px(p.y));
+   first=false;
+  }
+ };
+ switch(id){
+  case OPEN:
+   stroke({{3,18},{3,5},{10,5},{12,8},{20,8},{20,10}});
+   stroke({{3,19},{6,11},{22,11},{19,19},{3,19}});break;
+  case EXTRACT:
+   stroke({{12,3},{12,15}});stroke({{7,10},{12,15},{17,10}});stroke({{3,14},{3,20},{21,20},{21,14}});break;
+  case NEWZIP:
+   Rectangle(dc,x+px(3),y+px(4),x+px(21),y+px(21));stroke({{7,12},{17,12}});stroke({{12,7},{12,17}});break;
+  case ARCHIVE_MENU:
+   stroke({{4,20},{5,15},{17,3},{21,7},{9,19},{4,20}});stroke({{14,6},{18,10}});break;
+  case VIEW:
+   Ellipse(dc,x+px(3),y+px(3),x+px(17),y+px(17));stroke({{15,15},{21,21}});break;
+  case TEST:stroke({{3,12},{9,18},{21,5}});break;
+  case SCAN:
+   stroke({{12,3},{20,6},{19,14},{16,18},{12,21},{8,18},{5,14},{4,6},{12,3},{12,20}});break;
+  case MORE:for(int row:{6,12,18})stroke({{3,row},{21,row}});break;
+  case CANCELJOB:stroke({{5,5},{19,19}});stroke({{5,19},{19,5}});break;
+ }
+ SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(pen);
+}
 void paintButton(DRAWITEMSTRUCT* info){
  int id=info->CtlID;bool disabled=info->itemState&ODS_DISABLED,hot=info->itemState&ODS_HOTLIGHT,down=info->itemState&ODS_SELECTED;
  HDC dc=info->hDC;RECT rc=info->rcItem;
@@ -310,7 +347,11 @@ void paintButton(DRAWITEMSTRUCT* info){
  map<int,wchar_t> glyph={{OPEN,0xE8B7},{EXTRACT,0xE896},{NEWZIP,0xE8F4},{ARCHIVE_MENU,0xE70F},{VIEW,0xE7B3},{TEST,0xE9D5},{SCAN,0xEA18},{MORE,0xE712},{CANCELJOB,0xE711}};
  auto old=SelectObject(dc,symbol);
  SetTextColor(dc,disabled?RGB(166,175,184):id==EXTRACT?RGB(0,128,111):id==OPEN?RGB(184,115,13):id==CANCELJOB?RGB(187,61,41):RGB(48,85,120));
- RECT top=rc;top.top+=px(2);top.bottom=px(37);DrawTextW(dc,&glyph[id],1,&top,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+ RECT top=rc;top.top+=px(2);top.bottom=px(37);
+ WORD index=0;
+ if(GetGlyphIndicesW(dc,&glyph[id],1,&index,GGI_MARK_NONEXISTING_GLYPHS)==GDI_ERROR||!index||index==0xffff)
+  drawClassicIcon(dc,id,top);
+ else DrawTextW(dc,&glyph[id],1,&top,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
  SelectObject(dc,body);SetTextColor(dc,disabled?RGB(150,157,165):RGB(30,42,54));
  rc.top+=px(34);rc.bottom-=px(3);auto name=field(info->hwndItem);DrawTextW(dc,name.c_str(),-1,&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
  SelectObject(dc,old);
@@ -319,7 +360,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  try{
  switch(m){
  case WM_CREATE:{
-  win=w;dpi=GetDpiForWindow(w);auto font=[](int n,const wchar_t* family=L"Microsoft YaHei UI",int weight=400){return CreateFontW(-px(n),0,0,0,weight,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,family);};
+  win=w;auto font=[](int n,const wchar_t* family=L"Microsoft YaHei UI",int weight=400){return CreateFontW(-px(n),0,0,0,weight,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,family);};
   body=font(14);small=font(13);symbol=font(23,L"Segoe MDL2 Assets");big=font(18,L"Microsoft YaHei UI",500);
   auto child=[&](LPCWSTR cls,LPCWSTR text,DWORD style,int id,DWORD ex=0){
    HWND c=CreateWindowExW(ex,cls,text,WS_CHILD|WS_VISIBLE|style,0,0,1,1,w,(HMENU)(INT_PTR)id,appInst,nullptr);
@@ -457,7 +498,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
 int runApp(HINSTANCE inst,int show,const vector<S>& args){
  appInst=inst;OleInitialize(nullptr);Gdiplus::GdiplusStartupInput input;ULONG_PTR token;Gdiplus::GdiplusStartup(&token,&input,nullptr);
  INITCOMMONCONTROLSEX common{sizeof(common),ICC_LISTVIEW_CLASSES|ICC_PROGRESS_CLASS};InitCommonControlsEx(&common);
- dpi=GetDpiForSystem();logo=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(1),IMAGE_ICON,px(64),px(64),0);
+ dpi=screenDpi();logo=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(1),IMAGE_ICON,px(64),px(64),0);
  WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=proc;wc.lpszClassName=L"FengZipWindow";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=logo;wc.hbrBackground=(HBRUSH)GetStockObject(WHITE_BRUSH);RegisterClassW(&wc);
  RECT r;SystemParametersInfoW(SPI_GETWORKAREA,0,&r,0);
  int width=min<int>(px(1010),r.right-r.left-px(32)),height=min<int>(px(645),r.bottom-r.top-px(36));

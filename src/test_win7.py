@@ -1,0 +1,72 @@
+"""Compare the shipped binaries' imports against the Windows 7 export list."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import urllib.request
+
+base = Path(__file__).resolve().parents[1]
+build = base / 'build'
+tool = build / 'llvm-mingw-20261215-msvcrt-x86_64/bin/llvm-readobj.exe'
+ref = '6214e558dcbd9f21c78b51e45787d290701aa4b8'
+def read_exports(arch, digest):
+    url = f'https://raw.githubusercontent.com/Chuyu-Team/YY-Thunks/{ref}/src/YY.Depends.Analyzer/Config/{arch}/6.1.7600.txt'
+    cache = build / f'win7-{arch}-exports.txt'
+    if not cache.exists():
+        with urllib.request.urlopen(url, timeout=60) as response:
+            body = response.read()
+    else:
+        body = cache.read_bytes()
+    if hashlib.sha256(body).hexdigest() != digest:
+        raise ValueError('Win7 export list checksum mismatch')
+    if not cache.exists():
+        cache.write_bytes(body)
+
+    exports = {}
+    for line in body.decode('utf-8-sig', errors='replace').splitlines():
+        if line.startswith('['):
+            table = exports.setdefault(line.strip('[]').lower(), set())
+        elif '=' in line:
+            ordinal, name = line.split('=', 1)
+            table.update((name, '#' + ordinal))
+    return exports
+
+tables = {
+    'x86_64': read_exports('x64','f0d766c8451e1199328f902bf96bc94250bc6b042ae5556b5ddbce6685cc1fd5'),
+    'i386': read_exports('x86','0054716b398abeeeaf3a438a96c452d5a345f2f0fb96cac2af495cf753788c9a'),
+}
+
+def check(path):
+    text = subprocess.check_output([tool, '--coff-imports', '--file-headers', path], text=True)
+    # 官方 7z.sfx 为 32 位，其余为 64 位。
+    arch = 'i386' if path.name == '7z.sfx' else 'x86_64'
+    assert f'Arch: {arch}' in text
+    exports = tables[arch]
+    for field in ('OperatingSystemVersion', 'SubsystemVersion'):
+        version = tuple(int(re.search(part + field + r': (\d+)', text)[1]) for part in ('Major', 'Minor'))
+        assert version <= (6, 1), (path, field, version)
+    assert 'DelayImportDescriptorRVA: 0x0' in text
+    missing = []
+    count = 0
+    for block in re.findall(r'^Import \{(.*?)^\}', text, re.M | re.S):
+        dll = re.search(r'Name: (\S+)', block)[1].lower()
+        symbols = re.findall(r'Symbol: (.*?) \((\d+)\)', block)
+        assert symbols and len(symbols) == block.count('Symbol: '), block
+        for name, ordinal in symbols:
+            symbol = name or '#' + ordinal
+            count += 1
+            if symbol not in exports.get(dll, ()):
+                missing.append(dll + '!' + symbol)
+    assert count, path
+    print(path.name, count, 'imports, missing:', ', '.join(missing) or 'none')
+    return missing
+
+app = base / os.environ.get('FENGZIP_TEST_BIN', 'FengZip.exe')
+payloads = [build/'FengZipShell.dll'] + [build/'7zip-26.06'/f for f in ('7z.exe','7zG.exe','7z.dll','7z.sfx')]
+binary = app.read_bytes()
+for file in payloads + [base/'src/manifest.xml']:
+    assert file.read_bytes() in binary, f'Embedded bytes differ: {file.name}'
+failures = [check(file) for file in [app, *payloads]]
+if any(failures):
+    raise SystemExit('Unexpected imports on Windows 7 x64')
