@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=FengZip
+Name[zh_CN]=风帆压缩
+Comment=Open and create archives
+Comment[zh_CN]=查看、压缩和解压文件
+Icon=fengzip
+Exec=/usr/bin/fengzip %F
+Terminal=false
+Categories=Utility;Archiving;Compression;
+MimeType=application/zip;application/x-7z-compressed;application/vnd.rar;application/x-rar;application/x-rar-compressed;application/x-tar;application/x-compressed-tar;application/x-bzip-compressed-tar;application/x-xz-compressed-tar;application/java-archive;application/x-cd-image;

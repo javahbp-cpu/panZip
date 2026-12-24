@@ -20,6 +20,7 @@
 #include <functional>
 #include "libdeflate.h"
 #include "shell_actions.hpp"
+#include "parallel.hpp"
 using namespace std;
 namespace fs=std::filesystem;
 using P=fs::path;
@@ -29,6 +30,7 @@ P home,engineDir,executable;
 atomic_bool cancelTask=false;
 atomic<U> doneBytes=0, totalBytes=0;
 atomic<int> workers=0;
+unsigned requestedThreads=0;
 S lower(S x){CharLowerBuffW(x.data(),(DWORD)x.size());return x;}
 S decode(const string& x,UINT cp=CP_UTF8){
  int n=MultiByteToWideChar(cp,0,x.data(),int(x.size()),nullptr,0);
@@ -221,16 +223,16 @@ void readExact(HANDLE h,void* buffer,DWORD count){
  DWORD got=0;check(ReadFile(h,buffer,count,&got,nullptr)&&got==count,L"读取压缩包失败，文件可能不完整。");
 }
 void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing){
- vector<const Entry*> todo;set<P> dirs;U peak=1;
+ vector<const Entry*> todo;set<P> dirs;U maxIn=0,maxOut=0;
  for(auto e:entries){
   P p=root/e->name;if(!testing)dirs.insert(e->dir?p:p.parent_path());
-  if(!e->dir){todo.push_back(e);peak=max(peak,e->packed+e->size);}
+  if(!e->dir){todo.push_back(e);maxIn=max(maxIn,e->packed);if(e->method==L"Deflate")maxOut=max(maxOut,e->size);}
  }
  for(auto& dir:dirs){checkpoint();fs::create_directories(dir);}
  sort(todo.begin(),todo.end(),[](auto l,auto r){return l->offset<r->offset;});
  atomic_size_t pos=0;atomic_bool failed=false;mutex guard;exception_ptr error;
  // 同时限制并发和内存峰值。每个工作线程独立读取文件，避免共享文件指针。
- unsigned count=(unsigned)min<U>({max(1u,thread::hardware_concurrency()),8ull,max<U>(1,(2048ull<<20)/peak),todo.size()});
+ unsigned count=fengzip::workerCount(todo.size(),maxIn+maxOut+(1ull<<20),requestedThreads);
  workers=count;
  auto work=[&]{
   try{

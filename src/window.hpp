@@ -1,5 +1,6 @@
 #include "extras.hpp"
-enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT};
+enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS};
+constexpr int THREAD_BASE=600;
 constexpr UINT FINISHED=WM_APP+42;
 int dpi=96;
 // 程序使用系统 DPI 感知模式，旧版 Windows 可直接从屏幕设备上下文取得缩放值。
@@ -170,7 +171,17 @@ void recoverDialog(){
 }
 void command(int id);
 void popup(vector<pair<int,S>> items,POINT pt){
- HMENU menu=CreatePopupMenu();for(auto& [i,name]:items)AppendMenuW(menu,i?MF_STRING:MF_SEPARATOR,i,name.c_str());
+ HMENU menu=CreatePopupMenu();
+ for(auto& [i,name]:items){
+  if(i==ZIP_THREADS){
+   HMENU choices=CreatePopupMenu();
+   for(unsigned n:{0u,1u,2u,4u,8u,16u,24u,32u,48u,64u}){
+    S label=n?to_wstring(n)+L" 线程":L"自动";
+    AppendMenuW(choices,MF_STRING|(n==requestedThreads?MF_CHECKED:0),THREAD_BASE+n,label.c_str());
+   }
+   AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(choices),name.c_str());
+  }else AppendMenuW(menu,i?MF_STRING:MF_SEPARATOR,i,name.c_str());
+ }
  int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,win,nullptr);DestroyMenu(menu);if(id)command(id);
 }
 void dropped(vector<P> files){
@@ -225,13 +236,18 @@ void editArchive(int id){
 void command(int id){
  if(id==CANCELJOB&&busy){cancelTask=true;setStatus(L"正在取消…");return;}
  if(busy)return;
+ if(id>=THREAD_BASE&&id<=THREAD_BASE+int(fengzip::maxThreads)){
+  requestedThreads=id-THREAD_BASE;
+  setStatus(requestedThreads?L"ZIP 解压和测试最多使用 "+to_wstring(requestedThreads)+L" 个工作线程":L"ZIP 解压线程已设为自动");
+  return;
+ }
  if(id==110)id=OPEN; if(id==111)id=NEWZIP;
  if(id==OPEN){auto v=choose(true,false);if(!v.empty())load(v[0]);return;}
  if(id==NEWZIP||id==MORE||id==ARCHIVE_MENU){
   RECT rc;GetWindowRect(GetDlgItem(win,id==NEWZIP&&GetFocus()==welcomeNew?111:id),&rc);POINT pos={rc.left,rc.bottom};
   if(id==ARCHIVE_MENU)popup({{ARCHIVE_ADD,L"添加文件…"},{ARCHIVE_RENAME,L"重命名…\tF2"},{ARCHIVE_DELETE,L"从包中删除…\tDel"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑 UTF-8 文本…\tCtrl+Enter"},{0,L""},{COMMENT,L"查看注释"}},pos);
   else if(id==NEWZIP)popup({{ADD_DIR,L"压缩文件夹…"},{100,L"压缩文件…\tCtrl+N"},{0,L""},{SECURE_FILES,L"加密压缩文件…（AES-256）"},{SECURE_DIR,L"加密压缩文件夹…"},{0,L""},{ADV_DIR,L"高级压缩文件夹…"},{ADV,L"高级压缩文件…（加密、分卷）"}},pos);
-  else popup({{CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},{BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{0,L""},{UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},{CPAUTO,L"文件名编码    自动"},{CPGB,L"文件名编码    简体中文 GBK"},{CPUTF,L"文件名编码    UTF-8"},{CPJP,L"文件名编码    日文 Shift-JIS"},{0,L""},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{SHELLMENU,L"资源管理器右键菜单…"},{HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于风帆压缩"}},pos);return;
+  else popup({{CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},{BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{ZIP_THREADS,L"ZIP 解压线程"},{0,L""},{UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},{CPAUTO,L"文件名编码    自动"},{CPGB,L"文件名编码    简体中文 GBK"},{CPUTF,L"文件名编码    UTF-8"},{CPJP,L"文件名编码    日文 Shift-JIS"},{0,L""},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{SHELLMENU,L"资源管理器右键菜单…"},{HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于风帆压缩"}},pos);return;
  }
  if(id==SECURE_FILES){compressFiles(choose(false,true),false,true);return;}
  if(id==SECURE_DIR){auto p=pickFolder(L"选择要加密的文件夹");if(!p.empty())compressFiles({p},false,true);return;}
@@ -239,7 +255,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"风帆压缩   1.4   x64\n\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于风帆压缩",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"风帆压缩   1.5   x64\n\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于风帆压缩",MB_OK);return;}
  if(id==SHELLMENU){shellIntegration(win);return;}
  if(id==HELPDOC||id==LICENSES){
   Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";
@@ -479,7 +495,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   U n=doneBytes,t=totalBytes;double sec=(GetTickCount64()-started)/1000.;int pc=t?int(n*100.0/t):0;
   wchar_t buf[96];swprintf(buf,96,L"   %.1f 秒",sec);
   S msg=action+L"…"+buf;
-  if(workers&&t)msg+=L"      "+to_wstring(pc)+L"%    "+sizeText(n)+L" / "+sizeText(t)+L"     "+sizeText(U(n/max(sec,0.01)))+L"/s";
+  if(workers&&t)msg+=L"    "+to_wstring(workers.load())+L" 线程    "+to_wstring(pc)+L"%    "+sizeText(n)+L" / "+sizeText(t)+L"     "+sizeText(U(n/max(sec,0.01)))+L"/s";
   setStatus(cancelTask?L"正在取消…":msg);
   auto style=GetWindowLongPtrW(progress,GWL_STYLE);bool rolling=!workers||!t;
   if(bool(style&PBS_MARQUEE)!=rolling){

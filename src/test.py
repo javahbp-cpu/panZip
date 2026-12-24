@@ -50,6 +50,13 @@ with TemporaryDirectory(dir=base/'build') as tmp:
     assert (root/'flat-check/flat/大文件头.txt').read_bytes()==b'zip64'
     assert len(contents(root/'flat-check/flat'))==501
     print('501 files + ZIP64 local header PASS')
+    for n in (8,16,24,64,65):
+        check=subprocess.run([app,'--threads='+str(n),'--test',z],capture_output=True,timeout=45)
+        if n==65:
+            assert check.returncode==2
+        else:
+            assert check.returncode==0 and check.stdout.strip()==f'zip_workers={n}'.encode(),check
+    print('8/16/24/64 ZIP workers and invalid limit PASS')
     z=root/'bad.zip'
     with zipfile.ZipFile(z,'w') as f:
         f.writestr('good.txt',b'good')

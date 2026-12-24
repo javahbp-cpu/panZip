@@ -35,6 +35,13 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
  int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);vector<S> args(argv+1,argv+argc);LocalFree(argv);
  try{
   Stage runtime(fs::temp_directory_path());prepareEngine(runtime.path);
+  if(!args.empty()&&args[0].starts_with(L"--threads=")){
+   auto value=args[0].substr(10);
+   if(value.empty()||value.size()>2||value.find_first_not_of(L"0123456789")!=S::npos)return 2;
+   requestedThreads=stoul(value);
+   if(!requestedThreads||requestedThreads>fengzip::maxThreads||args.size()<3||(args[1]!=L"--test"&&args[1]!=L"--extract"))return 2;
+   args.erase(args.begin());
+  }
   if(args.size()>=2&&args[0].starts_with(L"--")){
    P file=fs::absolute(args[1]);
    if(args[0]==L"--test")unpack(inspect(file),{},true,{},false,false);
@@ -42,6 +49,10 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
    else if(args[0]==L"--repair"&&args.size()==3)repairZip(file,fs::absolute(args[2]));
    else if(args[0]==L"--pack"&&args.size()>=3){vector<P> paths;for(size_t i=2;i<args.size();i++)paths.push_back(fs::absolute(args[i]));pack(paths,file);}
    else return 2;
+   if(requestedThreads){
+    string info="zip_workers="+to_string(workers.load())+"\n";DWORD written;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),info.data(),DWORD(info.size()),&written,nullptr);
+   }
    return 0;
   }
 #ifndef CORE_TEST
