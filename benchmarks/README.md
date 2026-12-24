@@ -1,6 +1,10 @@
 # 解压实测
 
-Windows 11 x64 · Core Ultra 7 270K Plus · 31.3 GiB 可用物理内存。单位为秒，越短越快。
+Windows 11 x64 · Core Ultra 7 270K Plus · 31.3 GiB 可用物理内存。
+
+![ZIP64、ZIP 和 7Z 解压用时对比](../assets/benchmark.svg)
+
+下表统一用秒表示。
 
 | Windows x64 | ZIP · 128 MiB | 7Z · 128 MiB | ZIP64 · 20.15 GiB |
 | --- | ---: | ---: | ---: |
@@ -25,5 +29,7 @@ python benchmarks/large.py "E:/sample.zip" --bandizip "C:/Program Files/Bandizip
 ```
 
 First timed run on the same PC and archives. panZip was measured separately after optimization. Timing stops at process exit without forcing a disk flush. Output verification is separate. The large ZIP is private. Use your own trusted archive.
+
+运行 `python benchmarks/chart.py` 可根据仓库中的计时记录重新生成中英文对比图。
 
 </details>

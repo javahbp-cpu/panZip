@@ -55,16 +55,11 @@ Encrypted or split 7Z archives, PPMd, unsupported methods and archives over the 
 
 ## Extraction benchmarks
 
-The two small archives contain the same 256 files totaling 128 MiB. The 20.15 GiB ZIP64 archive contains 10,695 files. Timing stops at process exit without forcing a disk flush.
+panZip extracted the 20.15 GiB ZIP64 archive in **58.65 seconds**, finishing **82.15 seconds** ahead of Bandizip 8.03 Beta. On the small 7Z archive, panZip and 7-Zip took nearly the same time.
 
-| Windows x64 | ZIP · 128 MiB | 7Z · 128 MiB | ZIP64 · 20.15 GiB |
-| --- | ---: | ---: | ---: |
-| panZip 1.8.2 | 0.074 s | 0.407 s | 58.65 s |
-| Bandizip 8.03 Beta | 0.114 s | 0.530 s | 140.80 s |
-| 7-Zip 26.06 | 0.346 s | 0.410 s | 167.10 s |
-| WinRAR 7.30 | 0.324 s | 1.058 s | 202.95 s |
+[![Extraction times for four tools in seconds for ZIP64 and milliseconds for ZIP and 7Z](./assets/benchmark-en.svg)](./benchmarks/README.md)
 
-The table compares the first timed run of each competing tool with a separate run of the updated panZip on identical archives. The PC was in normal use. Results can vary with disk activity and cache state. [Test conditions, script and raw timings](./benchmarks/README.md)
+Each result comes from one timed run on the same Windows PC. Timing stopped at process exit without forcing a disk flush. All 10,695 files in the large archive passed verification. [Data table, test setup and scripts](./benchmarks/README.md)
 
 ## Windows compatibility and updates
 
