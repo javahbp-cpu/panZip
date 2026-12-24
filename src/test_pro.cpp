@@ -5,7 +5,7 @@
 void write(P p,string data){ofstream o(p,ios::binary);o.write(data.data(),data.size());o.close();check(o.good(),L"write");}
 string read(P p){ifstream f(p,ios::binary);return {istreambuf_iterator<char>(f),istreambuf_iterator<char>()};}
 int wmain(int argc,wchar_t** argv){
- if(argc!=2)return 1;home=fs::absolute(argv[1]);OleInitialize(nullptr);
+ if(argc!=2)return 1;home=fs::absolute(argv[1]);engineDir=home/L"build/7zip-26.06";OleInitialize(nullptr);
  Gdiplus::GdiplusStartupInput startup;ULONG_PTR token;Gdiplus::GdiplusStartup(&token,&startup,nullptr);
  try{
   Stage scratch(home/L"build");auto dir=scratch.path;auto source=dir/L"素材";fs::create_directory(source);
@@ -39,6 +39,12 @@ int wmain(int argc,wchar_t** argv){
    check(read(folder/L"说明.txt")=="replaced\n"&&read(folder/L"auxiliary.bin")=="123",L"updated contents");
    cout<<"editing, backup, conflict and roundtrip "<<utf8(ext)<<endl;
   }
+  auto uu=dir/L"sample.uu";write(uu,"begin 644 a.txt\n#86)C\nend\nbegin 644 b.txt\n#9&5F\nend\n");
+  auto coded=inspect(uu);Preview txt;preview(coded,coded.files.at(1),txt);
+  check(txt.text==L"def"&&archiveComment(coded).empty(),L"native preview");
+  auto selected=unpack(coded,dir/L"selected",false,{1});
+  check(selected.filename()==L"b.txt"&&read(selected)=="def",L"native selection");
+  cout<<"native preview and selected extraction PASS"<<endl;
   auto comment=archiveComment(inspect(home/L"build/v11/c.zip"));check(comment==L"first line\nsecond line",L"archive comment "+comment);
   cout<<"multiline ZIP comment PASS"<<endl;
   auto image=dir/L"tiny.bmp";

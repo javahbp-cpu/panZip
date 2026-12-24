@@ -66,7 +66,7 @@ with TemporaryDirectory(dir=base/'build') as tmp:
         assert not (root/'no.txt').exists()
     print('unsafe names blocked PASS')
     encrypted=root/'protected.7z'
-    subprocess.run([base/'engine/7z.exe','a','-pFengZipDummyTestOnly','-mhe=on',encrypted,src],capture_output=True,check=True)
+    subprocess.run([base/'build/7zip-26.06/7z.exe','a','-pFengZipDummyTestOnly','-mhe=on',encrypted,src],capture_output=True,check=True)
     call('--extract',encrypted,out,ok=False)
     print('encrypted directory not silently read PASS')
 
@@ -98,7 +98,7 @@ with TemporaryDirectory(dir=base/'build') as tmp:
         assert f.namelist()==['ok.txt'] and f.read('ok.txt')==b'unharmed'
     print('selective CRC repair PASS')
     multi=root/'volume.7z'
-    subprocess.run([base/'engine/7z.exe','a','-v250k',multi,src],capture_output=True,check=True)
+    subprocess.run([base/'build/7zip-26.06/7z.exe','a','-v250k',multi,src],capture_output=True,check=True)
     first=root/'volume.7z.001'
     call('--test',first)
     call('--extract',first,root/'split')

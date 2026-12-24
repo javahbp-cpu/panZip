@@ -5,14 +5,32 @@ S failure(){
  catch(const fs::filesystem_error& e){return L"文件操作失败，请检查路径、空间和权限。\n"+e.path1().wstring()+L"\n"+decode(e.code().message(),CP_ACP);}
  catch(const exception& e){return decode(e.what());}catch(...){return L"操作未完成";}
 }
+string_view resource(int id){
+ auto res=FindResourceW(nullptr,MAKEINTRESOURCEW(id),RT_RCDATA);
+ auto data=res?LockResource(LoadResource(nullptr,res)):nullptr;
+ check(data!=nullptr,L"内置资源损坏，请重新下载风帆压缩。");
+ return {(const char*)data,SizeofResource(nullptr,res)};
+}
+// 不写入 EXE 所在目录，各进程使用独立的临时目录。
+void prepareEngine(const P& dir){
+ fs::create_directory(dir/L"Lang");
+ int id=201;
+ for(auto name:{L"7z.exe",L"7z.dll",L"7zG.exe",L"7z.sfx",L"Lang/zh-cn.txt",L"Lang/zh-tw.txt",L"License.txt"}){
+  auto bytes=resource(id++);
+  ofstream out(dir/name,ios::binary);out.write(bytes.data(),bytes.size());out.close();
+  check(out.good(),L"临时目录写入失败，请检查磁盘空间和权限。");
+ }
+ engineDir=dir;
+}
 #ifndef CORE_TEST
 #include "window.hpp"
 #endif
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
  SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32|LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
- wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);home=P(path).parent_path();
+ wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);executable=path;home=executable.parent_path();
  int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);vector<S> args(argv+1,argv+argc);LocalFree(argv);
  try{
+  Stage runtime(fs::temp_directory_path());prepareEngine(runtime.path);
   if(args.size()>=2&&args[0].starts_with(L"--")){
    P file=fs::absolute(args[1]);
    if(args[0]==L"--test")unpack(inspect(file),{},true,{},false,false);

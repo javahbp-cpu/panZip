@@ -2,17 +2,31 @@ param([string]$OutputName="FengZip.exe")
 $ErrorActionPreference="Stop"
 Set-Location (Join-Path $PSScriptRoot '../build')
 $bin=(Get-Item -Path 'llvm-mingw-*/bin').FullName
-$lib='libdeflate-1.25'
-& javac -encoding UTF-8 --release 11 -cp '../engine/*' -d ../engine ../src/FengLha.java ../src/FengRead.java
-if($LASTEXITCODE){throw "Extra formats build failed"}
-if(!(Test-Path 'deflate_decompress.o')){
- & "$bin/clang.exe" -O3 -c "$lib/lib/crc32.c" "$lib/lib/deflate_decompress.c" "$lib/lib/utils.c" "$lib/lib/x86/cpu_features.c"
- if($LASTEXITCODE){throw "libdeflate build failed"}
+$includes=@('-Ilibdeflate-1.25','-Ibrotli-1.2.0/c/include','-Ilz4-1.10.0/lib','-Iyyjson-0.12.0/src')
+$sources=@('libdeflate-1.25/lib/crc32.c','libdeflate-1.25/lib/deflate_decompress.c',
+ 'libdeflate-1.25/lib/utils.c','libdeflate-1.25/lib/x86/cpu_features.c','yyjson-0.12.0/src/yyjson.c')
+$sources+=Get-ChildItem 'brotli-1.2.0/c/common/*.c','brotli-1.2.0/c/dec/*.c' -File | Select-Object -ExpandProperty FullName
+$sources+=@('lz4','lz4frame','lz4hc','xxhash') | ForEach-Object {"lz4-1.10.0/lib/$_.c"}
+$objects=foreach($source in $sources){
+ $obj=[IO.Path]::GetFileNameWithoutExtension($source)+'.o'
+ if(!(Test-Path $obj) -or (Get-Item $source).LastWriteTime -gt (Get-Item $obj).LastWriteTime){
+  & "$bin/clang.exe" -O3 @includes -c $source -o $obj
+  if($LASTEXITCODE){throw "Cannot compile $source"}
+ }
+ $obj
 }
+& "$bin/llvm-ar.exe" rcs codecs.a @objects
+if($LASTEXITCODE){throw "Cannot archive codecs"}
+$licenses=foreach($file in '7zip-26.06/License.txt','libdeflate-1.25/COPYING','brotli-1.2.0/LICENSE','lz4-1.10.0/lib/LICENSE','yyjson-0.12.0/LICENSE'){
+ "----- $file -----"
+ Get-Content -LiteralPath $file -Raw -Encoding utf8
+}
+Set-Content -LiteralPath 'licenses.txt' -Value $licenses -Encoding utf8NoBOM
+Copy-Item -LiteralPath '../使用说明.txt' -Destination 'help.txt'
 if(Test-Path '../src/app.rc'){
  & "$bin/windres.exe" -c 65001 -I ../src ../src/app.rc -O coff -o app.res
  if($LASTEXITCODE){throw "resource build failed"}
  $res='app.res'
 }
-& "$bin/clang++.exe" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -municode -mwindows -static -D_WIN32_WINNT=0x0A00 -DNOMINMAX -DUNICODE -D_UNICODE "-I$lib" ../src/main.cpp deflate_decompress.o crc32.o utils.o cpu_features.o $res -o "../$OutputName" -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi '-Wl,--strip-all'
+& "$bin/clang++.exe" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -municode -mwindows -static -D_WIN32_WINNT=0x0A00 -DNOMINMAX -DUNICODE -D_UNICODE @includes ../src/main.cpp codecs.a $res -o "../$OutputName" -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi '-Wl,--strip-all'
 if($LASTEXITCODE){throw "FengZip build failed"}

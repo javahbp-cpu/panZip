@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(dir=base/'build') as tmp:
     data=b'FengZip test payload!!'
     for name in ['test_read_format_rar_noeof','test_read_format_rar5_stored','test_read_format_rar5_compressed']:
         a=samples/(name+'.rar')
-        expected=subprocess.run([base/'engine/7z.exe','x','-so',a],capture_output=True,check=True).stdout
+        expected=subprocess.run([base/'build/7zip-26.06/7z.exe','x','-so',a],capture_output=True,check=True).stdout
         assert check(a,root/name)==expected and expected
         print(name,'PASS',flush=True)
     for name in ['test_read_format_rar','test_read_format_rar_compress_normal']:
@@ -30,14 +30,21 @@ with tempfile.TemporaryDirectory(dir=base/'build') as tmp:
             alphabet=b'+-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
             payload=bytes(alphabet[(v-32)&63] for v in line)
         (root/('demo.'+ext)).write_bytes(b'begin 644 file.txt\n'+payload+b'\nend\n')
-    subprocess.run(['node','-e',"require('node:fs').writeFileSync('demo.br',require('node:zlib').brotliCompressSync(Buffer.from('FengZip test payload!!')))"],cwd=root,check=True)
-    java=root/'Sample.java'
-    java.write_text('import java.io.*;import net.jpountz.lz4.*;class Sample {public static void main(String[] a)throws Exception {try(OutputStream out=new LZ4FrameOutputStream(new FileOutputStream("demo.lz4"))){out.write("FengZip test payload!!".getBytes());}}}')
-    subprocess.run(['java','-cp',str(base/'engine/*'),str(java)],cwd=root,check=True)
+    (root/'demo.br').write_bytes(bytes.fromhex('8b0a8046656e675a69702074657374207061796c6f6164212103'))
+    (root/'demo.lz4').write_bytes(bytes.fromhex('04224d186070731600008046656e675a69702074657374207061796c6f6164212100000000'))
     for ext in ['asar','br','lz4','uu','uue','xxe']:
         assert check(root/('demo.'+ext),root/ext)==data
         print(ext,'roundtrip PASS',flush=True)
-    # 临时目录中间层转换失败时不发布结果
+    for ext in ['br','lz4','uu','uue','xxe']:
+        bad=root/('bad.'+ext)
+        bad.write_bytes((root/('demo.'+ext)).read_bytes()[:-4])
+        check(bad, root/('invalid-'+ext), False)
+        assert not (root/('invalid-'+ext)).exists()
+    frame=(root/'demo.lz4').read_bytes()
+    (root/'multiple.lz4').write_bytes(frame*3)
+    assert check(root/'multiple.lz4',root/'frames')==data*3
+    print('Truncated inputs rejected and concatenated LZ4 frames decoded PASS')
+    # 目录解析失败时不发布结果
     (root/'bad.asar').write_bytes(b'broken')
     check(root/'bad.asar',root/'invalid',False)
     assert not (root/'invalid').exists()

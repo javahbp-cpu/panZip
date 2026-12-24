@@ -1,8 +1,8 @@
-风帆压缩 1.1 · Windows x64
+风帆压缩 1.2 · Windows x64
 
 启动
-双击 FengZip.exe。复制软件时请一并带上 engine 目录和本说明。
-ZIP、7Z 等常用格式无需安装 Java。LZH 写入及 ASAR、BR、LZ4、UU、UUE、XXE 读取需要 Java 11 或以上，使用 JAVA_HOME 指定的运行环境。ISO 创建需要系统 tar.exe 支持 iso9660。
+只下载 FengZip.exe，双击即可使用。无需安装、配置环境变量或授予管理员权限。建议将文件放在固定位置，解压时选择自己能写入的文件夹。
+内置 7-Zip 组件启动时解出到当前用户的临时目录，正常退出时清理。请保留足够临时空间。无需单独安装 7-Zip、Java 或其他运行库。
 程序不会自动改变文件关联。在“工具 → 资源管理器右键菜单”中可添加或移除当前用户的传统菜单。Windows 11 在“显示更多选项”中查看。
 
 打开、预览与解压
@@ -13,10 +13,10 @@ ZIP、7Z 等常用格式无需安装 Java。LZH 写入及 ASAR、BR、LZ4、UU�
 • F4 预览常见图片或文本。图片上限 32 MB、6400 万像素，滚轮缩放、单击复位、右键旋转。文本上限 2 MB。查看注释可从编辑菜单进入，支持读取引擎返回的压缩包及所选项目注释。
 • 普通 Store、Deflate ZIP 自动并行解压和 CRC 校验。加密、特殊压缩方式或单项超过 256 MiB 时使用通用引擎。遇到不兼容的 ZIP 可使用“工具 → 兼容模式解压”。分卷请放在一起，选择第一卷。
 • 可选择自动、简体中文 GBK、UTF-8 和日文 Shift-JIS 进行文件名解码。默认由引擎判断。
-• TGZ、TBZ2、TXZ 等先读取中间 TAR，直接显示内部目录。ASAR、BR、LZ4、UU、UUE、XXE 在本机临时转换，输出上限 32 GiB，并预留 512 MiB 空间。外部 ASAR 数据、符号链接和危险路径会被拒绝。
+• TGZ、TBZ2、TXZ 等先读取中间 TAR，直接显示内部目录。ASAR 从原文件读取。BR、LZ4、UU、UUE、XXE 使用临时文件缓存解码数据，上限 32 GiB，并预留 512 MiB 空间。外部 ASAR 数据、符号链接和危险路径会被拒绝。
 
 压缩与加密
-• Ctrl+N 选择文件，也可点“新建 → 压缩文件夹”。保存时在格式列表选择 ZIP、7Z、ZIPX（LZMA）、TAR、TGZ、TBZ2、TXZ、GZ、BZ2、XZ、ISO、自解压 EXE 或 LZH（LH7）。GZ、BZ2、XZ 单独使用时只接受单个文件。LZH 受本机传统代码页和单文件 4 GiB 限制。
+• Ctrl+N 选择文件，也可点“新建 → 压缩文件夹”。保存时在格式列表选择 ZIP、7Z、ZIPX（LZMA）、TAR、TGZ、TBZ2、TXZ、GZ、BZ2、XZ、ISO、自解压 EXE 或 LZH（LH7）。GZ、BZ2、XZ 单独使用时只接受单个文件。LZH 受本机传统代码页和单文件 4 GiB 限制。ISO 创建需要系统自带的 tar.exe 支持 ISO 9660。
 • 选择“新建 → 加密压缩文件”或“加密压缩文件夹”，可输入密码或选择已保存条目。ZIP 使用 AES-256，密码限可打印 ASCII。7Z 支持中文密码并加密文件名。
 • “高级压缩”使用 7-Zip 对话框选择分卷、压缩等级等设置，保存位置以该对话框为准。不要选择已有压缩包作为新建文件的目标。
 • “工具 → 使用密码打开”可验证输入或选择已有密码。关闭当前包后释放本次密码。密码仅在主动保存时写入当前用户的 Windows 凭据管理器。同账户程序可能访问这些凭据。点击复制会写入剪贴板，请及时清除。没有密码破解功能。
@@ -36,9 +36,8 @@ FengZip.exe --repair "D:\受损.zip" "D:\恢复"
 请等待进程结束并检查退出码，0 表示成功。加密包请在窗口中处理。
 
 组件和许可证
-7-Zip 26.06 © Igor Pavlov。按 GNU LGPL、unRAR 限制与各组件适用的 BSD 许可证使用，详见 engine\License.txt。对应源码 https://github.com/ip7z/7zip/releases/tag/26.06 。
-libdeflate 1.25 使用 MIT 许可证，见 engine\libdeflate-LICENSE.txt 。源码 https://github.com/ebiggers/libdeflate/releases/tag/v1.25 。
-LZH 写入使用 OrangeSignal CSV 2.2.1 中的 jlha 类，原始版权声明与许可见 engine\jlha-LICENSE.txt。
-Brotli dec 0.1.2 © Google 和 Brotli Authors，见 engine\Brotli-LICENSE.txt。
-Gson 2.15.0、lz4-java 1.16.0 和 OrangeSignal 组件适用的 Apache 2.0 许可证见 engine\Apache-2.0.txt。以上 Java 组件取自 Maven Central。
+在“工具 → 第三方许可”中可查看随程序提供的完整组件声明。
+7-Zip 26.06 © Igor Pavlov。按 GNU LGPL、unRAR 限制与各组件适用的 BSD 许可证使用。
+对应源码 https://github.com/javahbp-cpu/FengZip/releases/download/v1.2.0/7z2606-src.tar.xz
+libdeflate 1.25、Brotli 1.2.0、yyjson 0.12.0 采用 MIT 许可证。LZ4 1.10.0 库采用 BSD 2-Clause 许可证。
 本软件为独立工具，与 Bandisoft 无隶属关系。未包含 Bandizip 程序、密钥或授权文件。

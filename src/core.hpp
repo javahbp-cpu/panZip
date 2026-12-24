@@ -24,7 +24,7 @@ namespace fs=std::filesystem;
 using P=fs::path;
 using S=wstring;
 using U=uint64_t;
-P home;
+P home,engineDir,executable;
 atomic_bool cancelTask=false;
 atomic<U> doneBytes=0, totalBytes=0;
 atomic<int> workers=0;
@@ -64,13 +64,8 @@ string utf8(const S& s){
 }
 struct Reply{DWORD code;string data;};
 // 参数直接传给引擎，不经过 shell。密码由引擎的图形对话框接收。
-Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key key={},bool tar=false,bool lha=false){
- P app=home/L"engine"/(gui?L"7zG.exe":L"7z.exe");
- if(lha){
-  wchar_t java[32768];DWORD n=GetEnvironmentVariableW(L"JAVA_HOME",java,32768);
-  check(n&&n<32768&&P(java).is_absolute()&&fs::exists(P(java)/L"bin"/L"java.exe"),L"处理此扩展格式需要 Java 11 或更高版本，请配置 JAVA_HOME。");
-  app=P(java)/L"bin"/L"java.exe";
- }
+Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key key={},bool tar=false){
+ P app=engineDir/(gui?L"7zG.exe":L"7z.exe");
  if(tar){wchar_t sys[MAX_PATH];GetSystemDirectoryW(sys,MAX_PATH);app=P(sys)/L"tar.exe";}
  if(key){
   check(!gui&&!tar&&!key->value.empty()&&key->value.size()<=512&&key->value.find_first_of(L"\r\n")==S::npos,L"密码为空或包含不支持的字符。");
@@ -88,7 +83,7 @@ Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key k
   }else in.h=CreateFileW(L"NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr);
   si.dwFlags=STARTF_USESTDHANDLES;si.hStdInput=in;si.hStdOutput=wr;si.hStdError=wr;
  }
- check(CreateProcessW(app.c_str(),cmd.data(),nullptr,nullptr,!gui,gui?0:CREATE_NO_WINDOW,nullptr,dir.empty()?home.c_str():dir.c_str(),&si,&pi),L"无法启动 7-Zip 引擎，请检查 engine 文件夹。");
+ check(CreateProcessW(app.c_str(),cmd.data(),nullptr,nullptr,!gui,gui?0:CREATE_NO_WINDOW,nullptr,dir.empty()?home.c_str():dir.c_str(),&si,&pi),L"无法启动压缩组件，请检查临时目录权限或系统策略。");
  Handle proc(pi.hProcess),th(pi.hThread);wr.close();in.close();
  // 密码仅通过当前子进程的输入管道传递，不写入命令行或配置文件。
  if(key){
@@ -120,7 +115,7 @@ struct Entry{
 };
 struct Stage;
 struct Archive{
- P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false;int cp=0;
+ P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false;int cp=0;
  U diskSize=0;fs::file_time_type modified;
  shared_ptr<Stage> inner;P tarFile;Key key;P src() const{return inner?tarFile:file;}
 };
@@ -199,6 +194,8 @@ struct Stage{
  }
  ~Stage(){if(!path.empty()){error_code ec;fs::remove_all(path,ec);}}
 };
+#include "native_read.hpp"
+#include "lha_writer.hpp"
 bool layered(const P& path){
  S n=lower(path.filename().wstring());
  for(auto suffix:{L".tgz",L".tbz",L".tbz2",L".txz",L".tlz",L".tar.gz",L".tar.bz2",L".tar.xz",L".tar.zst",L".tar.lzma"})if(n.ends_with(suffix))return true;
@@ -206,14 +203,8 @@ bool layered(const P& path){
 }
 Archive inspect(P file,int cp=0,Key key={}){
  static const set<S> extra={L".asar",L".br",L".lz4",L".uu",L".uue",L".xxe"};
- if(extra.contains(lower(file.extension().wstring()))){
-  auto stage=make_shared<Stage>(fs::temp_directory_path());auto temp=stage->path/L"contents.zip";
-  S base=(home/L"engine").wstring();
-  S classpath=base+L";"+base+L"\\gson-2.15.0.jar;"+base+L"\\dec-0.1.2.jar;"+base+L"\\lz4-java-1.16.0.jar";
-  success(engine({L"-Xmx384m",L"-cp",classpath,L"FengRead",file.wstring(),temp.wstring()},false,home,1<<20,{},false,true));
-  auto a=inspectRaw(temp);a.inner=stage;a.tarFile=temp;a.file=file;a.fast=false;
-  a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);return a;
- }
+ auto ext=lower(file.extension().wstring());
+ if(extra.contains(ext))return nativeRead::inspect(file,ext);
  if(!layered(file))return inspectRaw(file,cp,key);
  auto scratch=make_shared<Stage>(fs::temp_directory_path());
  success(engine({L"e",L"-aou",L"-o"+scratch->path.wstring(),L"--",file.wstring()}));
@@ -285,7 +276,8 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  totalBytes=sum;doneBytes=0;workers=0;
  unique_ptr<Stage> stage;P temp;
  if(!test){fs::create_directories(parent);check(sum<=fs::space(parent).available,L"目标磁盘空间不足。");stage=make_unique<Stage>(parent);temp=stage->path;}
- if(a.fast&&!compat)fastExtract(a,list,temp,test);
+ if(a.native)nativeRead::extract(a,list,temp,test);
+ else if(a.fast&&!compat)fastExtract(a,list,temp,test);
  else{
   vector<S> args={test?L"t":L"x",L"-aou",L"-spd"};
   if(!test)args.push_back(L"-o"+temp.wstring());
@@ -344,12 +336,9 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={}){
 
   if(key){args.insert(args.begin()+2,{L"-p",seven?L"-mhe=on":L"-mem=AES256"});}
   else if(ext==L".zipx")args.insert(args.begin()+2,L"-mm=LZMA");
-  else if(ext==L".exe")args.insert(args.begin()+2,L"-sfx"+(home/L"engine"/L"7z.sfx").wstring());
+  else if(ext==L".exe")args.insert(args.begin()+2,L"-sfx"+(engineDir/L"7z.sfx").wstring());
   else if(ext==L".lzh"||ext==L".lha"){
-   S cp=(home/L"engine").wstring()+L";"+(home/L"engine"/L"jlha.jar").wstring();
-   vector<S> job={L"-cp",cp,L"FengLha",tmp.wstring(),GetACP()==65001?S(L"UTF-8"):L"cp"+to_wstring(GetACP())};
-   for(auto& p:files)job.push_back(p.wstring());
-   success(engine(job,false,dir,96ull<<20,{},false,true));args.clear();
+   lha::create(files,tmp);args.clear();
    success(engine({L"t",L"-bso0",L"--",tmp.wstring()}));
   }
   else if(ext==L".iso"){

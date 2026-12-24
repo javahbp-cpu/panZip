@@ -1,5 +1,5 @@
 #include "extras.hpp"
-enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT};
+enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT};
 constexpr UINT FINISHED=WM_APP+42;
 int dpi=96;
 int px(int n){return MulDiv(n,dpi,96);}
@@ -227,7 +227,7 @@ void command(int id){
   RECT rc;GetWindowRect(GetDlgItem(win,id==NEWZIP&&GetFocus()==welcomeNew?111:id),&rc);POINT pos={rc.left,rc.bottom};
   if(id==ARCHIVE_MENU)popup({{ARCHIVE_ADD,L"添加文件…"},{ARCHIVE_RENAME,L"重命名…\tF2"},{ARCHIVE_DELETE,L"从包中删除…\tDel"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑 UTF-8 文本…\tCtrl+Enter"},{0,L""},{COMMENT,L"查看注释"}},pos);
   else if(id==NEWZIP)popup({{ADD_DIR,L"压缩文件夹…"},{100,L"压缩文件…\tCtrl+N"},{0,L""},{SECURE_FILES,L"加密压缩文件…（AES-256）"},{SECURE_DIR,L"加密压缩文件夹…"},{0,L""},{ADV_DIR,L"高级压缩文件夹…"},{ADV,L"高级压缩文件…（加密、分卷）"}},pos);
-  else popup({{CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},{BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{0,L""},{UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},{CPAUTO,L"文件名编码    自动"},{CPGB,L"文件名编码    简体中文 GBK"},{CPUTF,L"文件名编码    UTF-8"},{CPJP,L"文件名编码    日文 Shift-JIS"},{0,L""},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{SHELLMENU,L"资源管理器右键菜单…"},{HELPDOC,L"使用说明"},{ABOUT,L"关于风帆压缩"}},pos);return;
+  else popup({{CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},{BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{0,L""},{UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},{CPAUTO,L"文件名编码    自动"},{CPGB,L"文件名编码    简体中文 GBK"},{CPUTF,L"文件名编码    UTF-8"},{CPJP,L"文件名编码    日文 Shift-JIS"},{0,L""},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{SHELLMENU,L"资源管理器右键菜单…"},{HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于风帆压缩"}},pos);return;
  }
  if(id==SECURE_FILES){compressFiles(choose(false,true),false,true);return;}
  if(id==SECURE_DIR){auto p=pickFolder(L"选择要加密的文件夹");if(!p.empty())compressFiles({p},false,true);return;}
@@ -235,9 +235,14 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"风帆压缩   1.1   x64\n\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可证见 engine 文件夹。",L"关于风帆压缩",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"风帆压缩   1.2   x64\n\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于风帆压缩",MB_OK);return;}
  if(id==SHELLMENU){shellIntegration();return;}
- if(id==HELPDOC){ShellExecuteW(win,L"open",(home/L"使用说明.txt").c_str(),nullptr,nullptr,SW_SHOW);return;}
+ if(id==HELPDOC||id==LICENSES){
+  Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";
+  auto text=decode(string(resource(id==HELPDOC?208:209)));
+  for(auto c:text){if(c=='\n'&&!p.text.ends_with(L"\r"))p.text+=L'\r';p.text+=c;}
+  DialogBoxParamW(appInst,MAKEINTRESOURCEW(101),win,viewDlg,(LPARAM)&p);return;
+ }
  if(id==REVEAL){
   P p=lastResult;if(p.empty()&&current)p=current->file;if(p.empty()){warning(L"还没有生成文件。");return;}
   if(!fs::is_directory(p))p=p.parent_path();

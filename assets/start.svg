@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="156" height="50" viewBox="0 0 156 50">
+  <rect x=".5" y=".5" width="155" height="49" rx="10" stroke="#9bcac6" fill="#eff9f7"/>
+  <text x="25" y="31" font-family="Microsoft YaHei,PingFang SC,sans-serif" font-size="17" font-weight="600" fill="#135c60">快速上手</text>
+  <path d="M111 22l6 6 6-6" stroke="#135c60" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

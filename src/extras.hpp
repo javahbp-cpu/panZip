@@ -198,10 +198,17 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  bool pic=images.contains(ext);
  check(!e.dir&&(!e.enc||ar.key)&&(pic||texts.contains(ext)),L"请选择图片或文本。加密内容请先通过工具菜单输入密码。");
  check(e.size<=(pic?32ull:2ull)*1024*1024,L"文件过大，请解压后查看。");
- vector<S> args={L"x",L"-so",L"-spd",L"-bse0",L"-bsp0"};
- if(ar.cp)args.push_back(codePage(ar.cp));
- args.insert(args.end(),{L"--",ar.src().wstring(),e.name});
- auto r=engine(args,false,{},e.size+1,ar.key);check(!r.code&&r.data.size()==e.size,L"预览读取失败。");
+ Reply r{};
+ if(ar.native){
+  ifstream in(ar.src(),ios::binary);r.data.resize(e.size);
+  check(bool(in.seekg(streamoff(e.offset)).read(r.data.data(),e.size)),L"预览读取失败。");
+ }else{
+  vector<S> args={L"x",L"-so",L"-spd",L"-bse0",L"-bsp0"};
+  if(ar.cp)args.push_back(codePage(ar.cp));
+  args.insert(args.end(),{L"--",ar.src().wstring(),e.name});
+  r=engine(args,false,{},e.size+1,ar.key);
+ }
+ check(!r.code&&r.data.size()==e.size,L"预览读取失败。");
  p.title=L"预览 · "+e.name;
  if(pic){
   check(!p.editing,L"仅可编辑文本。");p.stream=SHCreateMemStream((BYTE*)r.data.data(),(UINT)r.data.size());check(p.stream,L"图像加载失败");
@@ -221,8 +228,8 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
 // 仅在用户从工具菜单主动选择后，写入当前账户的传统右键菜单。
 void shellIntegration(){
  const S root=L"Software\\Classes\\";
- const S app=quote((home/L"FengZip.exe").wstring());
- const S icon=(home/L"FengZip.exe").wstring()+L",0";
+ const S app=quote(executable.wstring());
+ const S icon=executable.wstring()+L",0";
  struct Verb{S path,title,cmd;};
  vector<Verb> verbs;
  for(S ext:{L".zip",L".7z",L".rar",L".gz",L".tar",L".xz",L".bz2",L".tgz",L".zipx",L".001"}){
