@@ -4,13 +4,13 @@ HWND win,listBox,query,progress;
 HINSTANCE appInst;
 S field(HWND w){int n=GetWindowTextLengthW(w);S s(n+1,0);GetWindowTextW(w,s.data(),n+1);s.resize(n);return s;}
 void warning(S s,HWND w=nullptr){MessageBoxW(w?w:win,s.c_str(),L"panZip",MB_OK|MB_ICONWARNING);}
-P pickFolder(S title,P initial={}){
+P pickFolder(S title,P initial={},HWND owner=win){
  IFileOpenDialog* dialog=nullptr;P path;
  if(SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog)))){
   dialog->SetOptions(FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST);dialog->SetTitle(title.c_str());
   IShellItem* item=nullptr;
   if(!initial.empty()&&SUCCEEDED(SHCreateItemFromParsingName(initial.c_str(),nullptr,IID_PPV_ARGS(&item)))){dialog->SetFolder(item);item->Release();}
-  if(SUCCEEDED(dialog->Show(win))&&SUCCEEDED(dialog->GetResult(&item))){
+  if(SUCCEEDED(dialog->Show(owner))&&SUCCEEDED(dialog->GetResult(&item))){
    PWSTR p=nullptr;if(SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH,&p))){path=p;CoTaskMemFree(p);}item->Release();
   }
   dialog->Release();

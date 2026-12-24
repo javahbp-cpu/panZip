@@ -1,0 +1,180 @@
+#pragma once
+#include "archive_search.hpp"
+
+namespace archiveSearch {
+enum {Folder=1200,Browse,Term,Recursive,Rows,Status,Show,Extract,Open,Stop,PathLabel,NameLabel};
+constexpr UINT Finished=WM_APP+61;
+struct Dialog{
+ HWND w=nullptr,list=nullptr;
+ Stats stats;
+ vector<Hit> rows,incoming;
+ mutex guard;
+ S error;
+ P saved,base;
+ shared_ptr<Preview> view;
+ shared_ptr<Archive> opened;
+ int target=-1,operation=0;
+ bool closing=false;
+ jthread worker;
+
+ int selected()const{return ListView_GetNextItem(list,-1,LVNI_SELECTED);}
+ void status(const S& text){SetDlgItemTextW(w,Status,text.c_str());}
+ void enable(){
+  for(int id:initializer_list<int>{Folder,Browse,Term,Recursive,IDOK})EnableWindow(GetDlgItem(w,id),!operation);
+  for(int id:{Show,Extract,Open})EnableWindow(GetDlgItem(w,id),!operation&&selected()>=0);
+  EnableWindow(GetDlgItem(w,Stop),operation!=0);
+ }
+ void layout(){
+  RECT r;GetClientRect(w,&r);
+  auto move=[&](int id,int x,int y,int dx,int dy){MoveWindow(GetDlgItem(w,id),x,y,dx,dy,TRUE);};
+  int m=px(14),width=r.right-2*m,bottom=r.bottom-m-px(30),left=m+px(64);
+  move(PathLabel,m,m+px(5),px(62),px(22));
+  move(Folder,left,m,width-px(164),px(28));
+  move(Browse,r.right-m-px(90),m,px(90),px(28));
+  move(NameLabel,m,m+px(42),px(62),px(22));
+  move(Term,left,m+px(37),width-px(300),px(28));
+  move(Recursive,r.right-m-px(226),m+px(37),px(130),px(28));
+  move(IDOK,r.right-m-px(90),m+px(37),px(90),px(28));
+  move(Rows,m,px(92),width,bottom-px(137));
+  move(Status,m,bottom-px(34),width,px(24));
+  move(Show,m,bottom,px(86),px(30));
+  move(Extract,m+px(94),bottom,px(100),px(30));
+  move(Open,m+px(202),bottom,px(104),px(30));
+  move(Stop,r.right-m-px(178),bottom,px(84),px(30));
+  move(IDCANCEL,r.right-m-px(84),bottom,px(84),px(30));
+  int space=width-GetSystemMetrics(SM_CXVSCROLL)-px(10);
+  int sizes[]={space*24/100,space*33/100,space*43/100-px(92),px(92)};
+  for(int i=0;i<4;i++)ListView_SetColumnWidth(list,i,sizes[i]);
+ }
+ void init(HWND dialog){
+  w=dialog;list=GetDlgItem(w,Rows);
+  SetWindowTheme(list,L"Explorer",nullptr);
+  ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
+  int col=0;
+  for(auto name:{L"文件名",L"所在压缩包",L"包内目录",L"大小"}){
+   LVCOLUMNW c{};c.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;c.pszText=(LPWSTR)name;c.cx=px(120);
+   c.fmt=col==3?LVCFMT_RIGHT:LVCFMT_LEFT;ListView_InsertColumn(list,col,&c);col++;
+  }
+  SendDlgItemMessageW(w,Term,EM_SETCUEBANNER,TRUE,(LPARAM)L"输入文件名的一部分，例如 合同 或 .xlsx");
+  SendDlgItemMessageW(w,Folder,EM_SETCUEBANNER,TRUE,(LPARAM)L"选择或输入要搜索的文件夹");
+  if(current)SetDlgItemTextW(w,Folder,current->file.parent_path().c_str());
+  CheckDlgButton(w,Recursive,BST_CHECKED);
+  layout();enable();
+  status(L"按文件名搜索 ZIP、7Z、RAR、ZIPX、TAR、JAR 和 APK。双击结果预览图片或文本。");
+ }
+ void display(LVITEMW& item){
+  if(size_t(item.iItem)>=rows.size()||!(item.mask&LVIF_TEXT)||!item.pszText)return;
+  const auto& h=rows[item.iItem];S text;
+  switch(item.iSubItem){
+   case 0:text=P(h.name).filename().wstring()+(h.encrypted?L"（加密）":L"");break;
+   case 1:text=h.source->file.lexically_relative(base).wstring();break;
+   case 2:text=P(h.name).parent_path().wstring();break;
+   case 3:text=sizeText(h.size);break;
+  }
+  lstrcpynW(item.pszText,text.c_str(),item.cchTextMax);
+ }
+ void flush(){
+  // 仅在界面线程更新虚拟列表。工作线程不碰控件。
+  vector<Hit> batch;
+  {lock_guard lock(guard);batch.swap(incoming);}
+  if(!batch.empty()){
+   for(auto& hit:batch)rows.push_back(std::move(hit));
+   ListView_SetItemCountEx(list,(int)rows.size(),LVSICF_NOSCROLL|LVSICF_NOINVALIDATEALL);
+  }
+ }
+ void report(S label){
+  flush();
+  status(label+L"    已检查 "+to_wstring(stats.scanned.load())+L" 个包    找到 "+to_wstring(rows.size())+
+   L" 个文件    跳过 "+to_wstring(stats.skipped.load())+L" 项    目录加密 "+to_wstring(stats.locked.load())+L" 个包");
+ }
+ void start(int op){
+  if(operation)return;
+  function<void()> work;
+  if(op==IDOK){
+   P root=field(GetDlgItem(w,Folder));S key=field(GetDlgItem(w,Term));
+   check(!root.empty()&&root.is_absolute(),L"请先选择搜索文件夹。");
+   check(key.find_first_not_of(L" \t")!=S::npos,L"请输入文件名或扩展名。");
+   bool deep=IsDlgButtonChecked(w,Recursive)==BST_CHECKED;
+   work=[this,root,key,deep]{
+    scan(root,key,deep,stats,[this](Hit h){lock_guard lock(guard);incoming.push_back(std::move(h));});
+   };
+   base=root;rows.clear();ListView_SetItemCountEx(list,0,0);
+   stats.scanned=0;stats.skipped=0;stats.locked=0;stats.limited=false;
+   status(L"正在搜索…");
+  }else{
+   int i=selected();if(size_t(i)>=rows.size())return;
+   auto h=rows[i];P dest;
+   if(op==Extract){dest=pickFolder(L"将选中文件提取到（保留包内目录）",h.source->file.parent_path(),w);if(dest.empty())return;}
+   work=[this,h,op,dest]{
+    auto a=reopen(h);checkpoint();
+    if(op==Open){target=h.index;opened=make_shared<Archive>(std::move(a));return;}
+    uniqueEntry(a,h);
+    if(op==Show){
+     check(!h.encrypted,L"请打开原包，在工具菜单中选择“使用密码打开”。");
+     view=make_shared<Preview>();preview(a,a.files[h.index],*view);
+    }else saved=unpack(a,dest,false,{h.index});
+   };
+   status(op==Extract?L"正在提取…":L"正在读取…");
+  }
+  error.clear();view.reset();saved.clear();opened.reset();cancelTask=false;
+  worker=jthread([this,work=std::move(work)]{
+   try{work();}catch(...){error=failure();}
+   PostMessageW(w,Finished,0,0);
+  });
+  operation=op;enable();
+  if(op==IDOK)SetTimer(w,1,150,nullptr);
+ }
+ void finish(){
+  if(!operation)return;
+  worker.join();KillTimer(w,1);
+  bool stopped=cancelTask.exchange(false);
+  int op=exchange(operation,0);
+  if(closing){opened.reset();EndDialog(w,0);return;}
+  if(op==IDOK)report(stopped?L"已停止":stats.limited?L"结果过多，请缩小范围":L"搜索完成");
+  else status(stopped?L"已停止":L"就绪");
+  enable();
+  if(!error.empty()){
+   if(!stopped){status(L"操作未完成");warning(error,w);}
+   return;
+  }
+  if(!saved.empty()){lastResult=saved;status(L"已提取到 "+saved.wstring());}
+  if(stopped)return;
+  if(opened){EndDialog(w,IDOK);return;}
+  if(view){DialogBoxParamW(appInst,MAKEINTRESOURCEW(101),w,viewDlg,(LPARAM)view.get());view.reset();}
+ }
+ void command(int id){
+  if(id==IDCANCEL||id==Stop){
+   if(operation){closing|=id==IDCANCEL;cancelTask=true;status(L"正在停止…");}
+   else if(id==IDCANCEL)EndDialog(w,0);
+  }else if(id==IDOK&&GetFocus()==list&&selected()>=0)start(Open);
+  else if(id==Browse&&!operation){
+   auto path=pickFolder(L"选择要搜索的文件夹",field(GetDlgItem(w,Folder)),w);
+   if(!path.empty()){SetDlgItemTextW(w,Folder,path.c_str());SetFocus(GetDlgItem(w,Term));}
+  }else if(id==IDOK||id==Show||id==Extract||id==Open)start(id);
+ }
+};
+inline INT_PTR CALLBACK dialogProc(HWND w,UINT msg,WPARAM a,LPARAM b){
+ auto d=(Dialog*)GetWindowLongPtrW(w,GWLP_USERDATA);
+ try{
+  if(msg==WM_INITDIALOG){
+   d=(Dialog*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);d->init(w);
+   SetFocus(GetDlgItem(w,current?Term:Folder));return FALSE;
+  }
+  if(!d)return FALSE;
+  if(msg==WM_GETMINMAXINFO){((MINMAXINFO*)b)->ptMinTrackSize={px(630),px(360)};return TRUE;}
+  if(msg==WM_SIZE&&d->list&&a!=SIZE_MINIMIZED){d->layout();return TRUE;}
+  if(msg==WM_CLOSE){d->command(IDCANCEL);return TRUE;}
+  if(msg==WM_COMMAND&&HIWORD(a)==BN_CLICKED){d->command(LOWORD(a));return TRUE;}
+  if(msg==WM_TIMER&&a==1&&d->operation==IDOK){d->report(cancelTask?L"正在停止…":L"正在搜索…");return TRUE;}
+  if(msg==Finished){d->finish();return TRUE;}
+  if(msg==WM_NOTIFY){
+   auto hdr=(NMHDR*)b;if(hdr->hwndFrom!=d->list)return FALSE;
+   if(hdr->code==LVN_GETDISPINFOW)d->display(((NMLVDISPINFOW*)b)->item);
+   if(hdr->code==LVN_ITEMCHANGED||hdr->code==LVN_ODSTATECHANGED)d->enable();
+   if(hdr->code==NM_DBLCLK&&((NMITEMACTIVATE*)b)->iItem>=0)d->start(Show);
+   if(hdr->code==LVN_KEYDOWN&&((NMLVKEYDOWN*)b)->wVKey==VK_F4)d->start(Show);
+  }
+ }catch(...){warning(failure(),w);}
+ return FALSE;
+}
+} // namespace archiveSearch

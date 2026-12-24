@@ -8,7 +8,7 @@
 </h1>
 
 <p align="center">
-  免费解压 ZIP、7Z 和 RAR，预览后按需提取。<br>单个 EXE，免安装，无需管理员权限。
+  一次搜索多个 ZIP、7Z 和 RAR，只提取需要的文件。<br>免费使用，单个 EXE，免安装，无需管理员权限。
 </p>
 
 <p align="center">
@@ -18,8 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
-  Windows x64 · 5.7 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.2">版本说明与校验值</a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
+  Windows x64 · 5.7 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.9.0">版本说明与校验值</a>
 </p>
 
 <p align="center">
@@ -29,13 +29,26 @@
   <a href="https://github.com/javahbp-cpu/panZip/issues">反馈</a>
 </p>
 
-![panZip 1.7.1 在 Windows 11 上打开项目源码包，底栏显示 panZip 7Z 解码](./assets/panzip-7z.png)
+## 跨压缩包搜索
+
+只记得文件名里有「合同」，忘了它在哪个压缩包里？按 **Ctrl + Shift + F**，选文件夹，输入 `合同`，点「搜索」。也可以搜 `.xlsx`，列出所有匹配的表格。
+
+![panZip 1.9.0 在三个压缩包里找到六个文件名包含“合同”的文件](./assets/panzip-search.png)
+
+双击图片或文本就能预览。点「提取到」只取选中的文件，保留包内目录。点「打开原包」会定位到它在包里的位置。
+
+<details>
+<summary>能搜哪些压缩包？</summary>
+
+Windows 版支持 ZIP、7Z、RAR、ZIPX、TAR、JAR 和 APK，默认包含子文件夹。搜索只读文件名，不查正文，也不继续打开包里的压缩包。文件名加密或无法读取的包会跳过。停止后仍可查看已有结果。最多显示 10,000 项，路径过长时可能提前停止。
+
+</details>
 
 <a id="benchmark"></a>
 
 ## 解压实测
 
-解压同一个 **20.15 GiB** 的 ZIP64 包，panZip 用了 **58.65 秒**，比 Bandizip 8.03 Beta 少用 82.15 秒。换成 128 MiB 的 7Z 样本，panZip 和 7-Zip 用时接近。
+解压同一个 **20.15 GiB** 的 ZIP64 包，panZip 1.8.2 用了 **58.65 秒**，比 Bandizip 8.03 Beta 少用 82.15 秒。换成 128 MiB 的 7Z 样本，panZip 和 7-Zip 用时接近。
 
 [![四款软件解压用时对比，大包以秒计，小包以毫秒计](./assets/benchmark.svg)](./benchmarks/README.md)
 
@@ -45,7 +58,7 @@
 
 ## RAR、7Z 和 ZIP 文件怎么打开？
 
-Windows 7 SP1、10 和 11 的 64 位系统都可以用。下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe)，双击运行，把压缩包拖进窗口。也可以按 `Ctrl + O` 选文件，不用另装解压软件。
+Windows 7 SP1、10 和 11 的 64 位系统都可以用。下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip.exe)，双击运行，把压缩包拖进窗口。也可以按 `Ctrl + O` 选文件，不用另装解压软件。
 
 | 想做什么 | 怎么操作 |
 | --- | --- |
@@ -53,6 +66,8 @@ Windows 7 SP1、10 和 11 的 64 位系统都可以用。下载 [panZip.exe](htt
 | 解开整个包 | 点「解压到」，选择保存位置。搜索只筛选列表，解压范围仍是整个包。 |
 | 批量解压多个压缩包 | 一次拖入多个包，选好保存位置，panZip 会自动整理。 |
 | 新建 ZIP 或 7Z | 点「新建」，添加文件或文件夹。需要密码时选「加密压缩」。 |
+
+![panZip 1.7.1 打开 7Z 源码包](./assets/panzip-7z.png)
 
 **智能解压**会根据包里的内容决定是否新建文件夹。如果 `照片.zip` 里只有一张 `封面.jpg`，它会直接解出这张图。如果包里散着几十张照片，它会新建 `照片` 文件夹。遇到同名文件夹，就另建 `照片 (2)`，原来的照片不会被覆盖。
 
@@ -140,7 +155,7 @@ ZIP 包里有多个文件时，可以并行解压，最多能设 64 个线程。
 <details>
 <summary>Windows 提示“未知发布者”，怎么核对文件？</summary>
 
-目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.2)的 SHA-256 对照。两边不一致就不要运行。
+目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v1.9.0)的 SHA-256 对照。两边不一致就不要运行。
 
 ```powershell
 Get-FileHash ./panZip.exe -Algorithm SHA256
@@ -203,9 +218,9 @@ Windows 7 SP1、10 和 11 的 x64 版本共用一个 EXE。32 位 Windows 不支
 
 | CPU | DEB 安装包 | RPM 安装包 | 免安装压缩包 |
 | --- | --- | --- | --- |
-| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-amd64.tar.gz) |
-| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-arm64.tar.gz) |
-| 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-loong64.tar.gz) |
+| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-amd64.tar.gz) |
+| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-arm64.tar.gz) |
+| 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-loong64.tar.gz) |
 
 DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要管理员授权。没有管理员权限，可以下载 tar.gz，解开后运行 `panzip`。系统需要有 Qt 5 Widgets、libarchive 和对应版本的 libzip。
 
@@ -289,4 +304,4 @@ python src/test_seven.py
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/7z2606-src.tar.xz)。
+许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/7z2606-src.tar.xz)。

@@ -1,4 +1,5 @@
 #include "core.hpp"
+#include "archive_search.hpp"
 #include "archive_ops.hpp"
 #include "extras.hpp"
 #include <iostream>
@@ -6,6 +7,50 @@ void write(P p,string data){ofstream o(p,ios::binary);o.write(data.data(),data.s
 string read(P p){ifstream f(p,ios::binary);return {istreambuf_iterator<char>(f),istreambuf_iterator<char>()};}
 string_view resource(int){throw S(L"unexpected resource");}
 #include "test_shell.hpp"
+void testSearch(const P& dir,const P& source){
+ namespace search=archiveSearch;
+ auto root=dir/L"搜索 样本",sub=root/L"子目录";
+ fs::create_directories(sub);
+ auto zip=pack({source},root/L"说明.ZIP");
+ pack({source},sub/L"资料.7z");
+ fs::copy_file(home/L"build/v11/test_read_format_rar5_stored.rar",root/L"资料.rar");
+ write(root/L"broken.zip","broken");
+ write(root/L"说明.txt","not an archive");
+ auto key=make_shared<Secret>();key->value=L"Fixture-Only";
+ pack({source},sub/L"locked.7z",false,key);
+ vector<search::Hit> hits;
+ auto collect=[&](search::Hit h){hits.push_back(std::move(h));};
+ search::Stats shallow;
+ search::scan(root,L" 说明.TXT ",false,shallow,collect);
+ check(shallow.scanned==3&&shallow.skipped==1&&hits.size()==1&&hits[0].source->file==zip,L"shallow search");
+ auto stale=hits.front();
+ hits.clear();search::Stats deep;
+ search::scan(root,L".TxT",true,deep,collect);
+ check(deep.scanned==5&&deep.skipped==1&&deep.locked==1&&hits.size()==3,L"recursive search");
+ for(const auto& h:hits){
+  auto a=search::reopen(h);search::uniqueEntry(a,h);
+  Preview p;preview(a,a.files[h.index],p);
+  auto path=unpack(a,dir/L"结果",false,{h.index},false,false);
+  if(h.name==L"helloworld.txt"){
+   check(p.text==L"hello libarchive test suite!\r\n"&&read(path)=="hello libarchive test suite!\n",L"RAR selection");
+  }else{
+   check(p.text==L"original\r\n"&&read(path/L"说明.txt")=="original\n"&&!fs::exists(path/L"auxiliary.bin"),L"search selection");
+  }
+ }
+ check(fs::exists(dir/L"结果/素材 (2)/说明.txt"),L"preserve both hits");
+ search::Stats noMatch;
+ search::scan(root,L"素材",true,noMatch,[](auto){throw S(L"directory matched");});
+ bool stopped=false;
+ try{
+  search::Stats progress;
+  search::scan(root,L".txt",true,progress,[](auto){cancelTask=true;});
+ }catch(const S& e){stopped=e==L"操作已取消";}
+ cancelTask=false;check(stopped,L"cancel search");
+ write(zip,"replaced");
+ bool rejected=false;try{search::reopen(stale);}catch(const S&){rejected=true;}
+ check(rejected,L"stale search hit");
+ cout<<"archive search: ZIP/7Z/RAR, preview, extraction, collisions, recursion, locked, corrupt, cancel, stale PASS"<<endl;
+}
 int wmain(int argc,wchar_t** argv){
  if(argc==4&&S(argv[1])==L"/zip"&&P(argv[2]).filename()==L"A & B.txt"&&P(argv[3]).filename()==L"说明.txt"){
   auto work=P(argv[2]).parent_path();
@@ -31,6 +76,7 @@ int wmain(int argc,wchar_t** argv){
    cout<<"mapped ZIP output, exact length, write-only fallback PASS"<<endl;
   }
   write(source/L"说明.txt","original\n");write(source/L"auxiliary.bin","123");write(dir/L"added.txt","new");
+  testSearch(dir,source);
   auto key=make_shared<Secret>();key->value=L"TestOnly-中文-AES-42";
   for(S ext:{L".zip",L".7z"}){
    key->value=ext==L".zip"?L"TestOnly-AES-42":L"TestOnly-中文-AES-42";
