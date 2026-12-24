@@ -1,0 +1,191 @@
+{
+  "windows": "10.0.26300",
+  "python": "3.13.15",
+  "logical_cpus": 24,
+  "exe_sha256": {
+    "panZip": "37523aee2611d87cffd5ecaca28002f47dbcf1b9a1f8e65236192044d96598b4",
+    "Bandizip": "ae2bd96054bf5fef26f183cc7b2b531f1549ea1e8acf4f197f70a0a6b5234a2b",
+    "7-Zip": "dc0493429fe28136fcb177a0e77c9875cbb3b0bff5f2f8eeba4df302e98cef76",
+    "WinRAR": "3e0be90e34480de197968bd02b014c924bcb1b0a67a2a69ef9bef25e0db09ae1"
+  },
+  "winrar_background": false,
+  "file_count": 256,
+  "bytes": 134217728,
+  "manifest_sha256": "a7fc2f1c7543766a4192c3657c7ee4035ef344fd299a47d3e53f63f24c65e09d",
+  "archives": {
+    "zip": {
+      "bytes": 45303201,
+      "sha256": "172d927170922c1cc73f8056a25fa8d429479224d76d9394b7ee8b274b4c3268",
+      "rounds": [
+        {
+          "warmup": true,
+          "order": [
+            "WinRAR",
+            "panZip",
+            "Bandizip",
+            "7-Zip"
+          ],
+          "seconds": {
+            "WinRAR": 0.316659,
+            "panZip": 0.268995,
+            "Bandizip": 0.090357,
+            "7-Zip": 0.223409
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip",
+            "Bandizip",
+            "7-Zip",
+            "WinRAR"
+          ],
+          "seconds": {
+            "panZip": 0.206228,
+            "Bandizip": 0.113632,
+            "7-Zip": 0.345707,
+            "WinRAR": 0.323903
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "Bandizip",
+            "7-Zip",
+            "WinRAR",
+            "panZip"
+          ],
+          "seconds": {
+            "Bandizip": 0.113141,
+            "7-Zip": 0.217306,
+            "WinRAR": 0.354212,
+            "panZip": 0.074192
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "7-Zip",
+            "WinRAR",
+            "panZip",
+            "Bandizip"
+          ],
+          "seconds": {
+            "7-Zip": 0.214236,
+            "WinRAR": 0.371352,
+            "panZip": 0.07907,
+            "Bandizip": 0.083498
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "WinRAR",
+            "panZip",
+            "Bandizip",
+            "7-Zip"
+          ],
+          "seconds": {
+            "WinRAR": 0.322225,
+            "panZip": 0.074222,
+            "Bandizip": 0.085146,
+            "7-Zip": 0.236451
+          }
+        }
+      ],
+      "median_seconds": {
+        "panZip": 0.076646,
+        "Bandizip": 0.099143,
+        "7-Zip": 0.226878,
+        "WinRAR": 0.339058
+      }
+    },
+    "7z": {
+      "bytes": 36175553,
+      "sha256": "826a78bf76f503aae1a3689f112f434f6808a60dba5a5f8b016fd316bc9c5558",
+      "rounds": [
+        {
+          "warmup": true,
+          "order": [
+            "WinRAR",
+            "panZip",
+            "Bandizip",
+            "7-Zip"
+          ],
+          "seconds": {
+            "WinRAR": 1.136865,
+            "panZip": 0.406906,
+            "Bandizip": 0.405342,
+            "7-Zip": 0.410575
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip",
+            "Bandizip",
+            "7-Zip",
+            "WinRAR"
+          ],
+          "seconds": {
+            "panZip": 0.413804,
+            "Bandizip": 0.529869,
+            "7-Zip": 0.40953,
+            "WinRAR": 1.057763
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "Bandizip",
+            "7-Zip",
+            "WinRAR",
+            "panZip"
+          ],
+          "seconds": {
+            "Bandizip": 0.411284,
+            "7-Zip": 0.415986,
+            "WinRAR": 0.949336,
+            "panZip": 0.399141
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "7-Zip",
+            "WinRAR",
+            "panZip",
+            "Bandizip"
+          ],
+          "seconds": {
+            "7-Zip": 0.437719,
+            "WinRAR": 0.9125,
+            "panZip": 0.414001,
+            "Bandizip": 0.402487
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "WinRAR",
+            "panZip",
+            "Bandizip",
+            "7-Zip"
+          ],
+          "seconds": {
+            "WinRAR": 1.147845,
+            "panZip": 0.409939,
+            "Bandizip": 0.433542,
+            "7-Zip": 0.410331
+          }
+        }
+      ],
+      "median_seconds": {
+        "panZip": 0.411872,
+        "Bandizip": 0.422413,
+        "7-Zip": 0.413158,
+        "WinRAR": 1.00355
+      }
+    }
+  }
+}

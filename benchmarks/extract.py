@@ -43,32 +43,44 @@ def command(name, exe, archive, output):
     if name == 'Bandizip':
         return [exe, 'x', '-y', f'-o:{output}', archive]
     if name == 'WinRAR':
-        return [exe, 'x', '-y', '-ibck', archive, str(output) + os.sep]
+        return [exe, 'x', '-y', '-inul', archive, str(output) + os.sep]
     return [exe, 'x', '-y', f'-o{output}', archive]
 
 
-def measure(cmd, work, output, expected):
+def timed_run(cmd, work, timeout=180):
+    # 隐藏进度窗口，避免 WinRAR 的 -ibck 把进程调到空闲优先级。
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = subprocess.SW_HIDE
     start = time.perf_counter_ns()
     subprocess.run(cmd, cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                   check=True, timeout=180)
-    elapsed = (time.perf_counter_ns() - start) / 1e9
+                   check=True, timeout=timeout, startupinfo=startup)
+    return round((time.perf_counter_ns() - start) / 1e9, 6)
+
+
+def measure(cmd, work, output, expected):
+    elapsed = timed_run(cmd, work)
     if manifest(output) != expected:
         raise RuntimeError(f'{cmd[0].name} output differs from source')
-    return round(elapsed, 6)
+    return elapsed
 
 
-def benchmark(work, tools):
+def benchmark(work, tools, only=False):
     source = work / 'input'
     generate(source / 'sample')
     expected = manifest(source)
     result = {
         'windows': platform.version(), 'python': platform.python_version(),
         'logical_cpus': os.cpu_count(), 'exe_sha256': {k: sha(v) for k, v in tools.items()},
+        'winrar_background': False,
         'file_count': len(expected), 'bytes': sum(v[0] for v in expected.values()),
         'manifest_sha256': hashlib.sha256(json.dumps(expected, sort_keys=True).encode()).hexdigest(),
         'archives': {},
     }
-    names = list(tools)
+    names = ['panZip'] if only else list(tools)
+    if only:
+        result['packager_sha256'] = result['exe_sha256']['7-Zip']
+        result['exe_sha256'] = {'panZip': result['exe_sha256']['panZip']}
     for fmt, options in FORMATS.items():
         arc = work / ('sample.' + fmt)
         subprocess.run([tools['7-Zip'], 'a', '-bso0', '-mx5', '-mmt=1', '-mtc=off',
@@ -101,6 +113,7 @@ if __name__ == '__main__':
     parser.add_argument('--seven', type=Path, default=Path('build/7zip-26.06/7z.exe'))
     parser.add_argument('--bandizip', type=Path)
     parser.add_argument('--winrar', type=Path)
+    parser.add_argument('--panzip-only', action='store_true', help='Use 7-Zip only to create the archives')
     parser.add_argument('--output', type=Path, default=Path('build/benchmark.json'))
     args = parser.parse_args()
     paths = {'panZip': args.panzip, 'Bandizip': args.bandizip,
@@ -108,5 +121,5 @@ if __name__ == '__main__':
     tools = {name: path.resolve(strict=True) for name, path in paths.items() if path}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.output.parent.resolve()) as tmp:
-        report = benchmark(Path(tmp), tools)
+        report = benchmark(Path(tmp), tools, args.panzip_only)
     args.output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')

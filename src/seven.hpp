@@ -201,7 +201,7 @@ inline Size dictionarySize(const Codec& codec){
  return 0;
 }
 inline void decodeStream(std::istream& file,const Stream& f,const Limits& limits,const Sink& sink){
- Input input(file,f.offset,f.packed);
+ Input input(file,f.offset,f.packed,f.packedCrc.has_value());
  if(f.codec.id==Copy)input.copy(sink);
  else{
   Size capacity=std::min(f.raw,dictionarySize(f.codec));
@@ -255,7 +255,7 @@ inline void decodeFolder(std::istream& file,const Folder& f,const Limits& limits
                          const std::function<void()>& poll={}){
  Size left=f.raw;
  Crc crc;
- Sink output=[&](const Byte* p,size_t n){require(n<=left);left-=n;crc.add(p,n);write(p,n);};
+ Sink output=[&](const Byte* p,size_t n){require(n<=left);left-=n;if(f.crc)crc.add(p,n);write(p,n);};
  Filter filter(f.filter,output);
  Sink decoded=[&](const Byte* p,size_t n){filter.push(p,n);};
  if(f.codec.id==Bcj2)decodeBcj2(file,f,limits,decoded,poll);
@@ -530,29 +530,36 @@ inline Archive inspect(std::istream& source,Limits limits={}){
 // 每个固实块仅解码一次。write 收到的是单个文件的连续片段，校验通过后才可发布。
 // 目录和零长度文件由上层按 files 创建。未选中的文件也要参与同一块的 CRC 计算。
 using Writer=std::function<void(size_t,const Byte*,size_t)>;
+using Producer=std::function<void(const Sink&)>;
+using Pipeline=std::function<void(const Producer&,const Sink&)>;
 inline void extract(std::istream& source,const Archive& archive,const std::vector<bool>& selected,
-                    const Writer& write,const std::function<void()>& poll={}){
+                    const Writer& write,const std::function<void()>& poll={},const Pipeline& pipe={}){
  require(selected.size()==archive.files.size());
  for(const auto& f:archive.folders){
   if(poll)poll();
   if(std::none_of(f.parts.begin(),f.parts.end(),[&](const Part& p){return selected[p.file];}))continue;
+  const bool sharedCrc=f.parts.size()==1&&f.crc&&f.parts[0].crc==f.crc;
   size_t index=0;Size offset=0;Crc fileCrc;
   auto finish=[&]{
    while(index<f.parts.size()&&offset==f.parts[index].size){
-    verify(f.parts[index].crc,fileCrc);++index;offset=0;fileCrc={};
+    if(!sharedCrc)verify(f.parts[index].crc,fileCrc);
+    ++index;offset=0;fileCrc={};
    }
   };
-  decodeFolder(source,f,archive.limits,[&](const Byte* data,size_t n){
+  Sink consume=[&](const Byte* data,size_t n){
    if(poll)poll();
    while(n){
     finish();require(index<f.parts.size());
     auto& part=f.parts[index];
     size_t count=size_t(std::min<Size>(n,part.size-offset));
-    fileCrc.add(data,count);
+    if(part.crc&&!sharedCrc)fileCrc.add(data,count);
     if(selected[part.file])write(part.file,data,count);
     offset+=count;data+=count;n-=count;
    }
-  },poll);
+  };
+  if(pipe&&f.raw>=(4u<<20)){
+   pipe([&](const Sink& send){decodeFolder(source,f,archive.limits,send,poll);},consume);
+  }else decodeFolder(source,f,archive.limits,consume,poll);
   finish();require(index==f.parts.size());
  }
 }

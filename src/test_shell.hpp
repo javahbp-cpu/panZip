@@ -45,7 +45,7 @@ void testShell(const P& root){
  }
  for(auto version:{"1.3.0","1.4.0","1.5.0","1.6.0","1.7.0"}){
   TestRegistry test;
-  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/1.7.1";
+  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/1.8.0";
   auto setupLegacy=[&]{
    fs::create_directories(prev);
    write(prev/L"FengZip.exe","old");write(prev/L"FengZipShell.dll","old");
@@ -65,6 +65,15 @@ void testShell(const P& root){
   setupLegacy();
   check(integration::remove(prev)&&!fs::exists(prev),L"remove legacy menu");
   cout<<"shell "<<version<<" upgrade and failure rollback PASS"<<endl;
+ }
+ {
+  TestRegistry test;
+  auto prev=root/L"panZip/Shell/1.7.1",next=root/L"panZip/Shell/1.8.0";
+  integration::install(prev,self,dll);
+  check(integration::previousFolder(next)==prev,L"detect panZip menu");
+  check(integration::install(next,self,dll)&&!fs::exists(prev)&&integration::registered(next),L"upgrade panZip menu");
+  check(integration::remove(next),L"remove panZip menu");
+  cout<<"shell 1.7.1 upgrade PASS"<<endl;
  }
  HMODULE mod=LoadLibraryW((app/L"panZipShell.dll").c_str());check(mod,L"load dll");
  auto factory=(decltype(&DllGetClassObject))GetProcAddress(mod,"DllGetClassObject");
@@ -92,6 +101,11 @@ void testShell(const P& root){
  check(unload()==S_OK,L"unload");FreeLibrary(mod);
  for(int i=0;i<100&&!fs::exists(work/L"received");i++)Sleep(30);
  check(read(work/L"received")==utf8(a.wstring()+L"\n"+b.wstring()),L"argv");
+ // 参数文件就绪时，测试子进程可能仍在退出，等它释放 EXE 后再验证移除。
+ auto pid=stoul(read(work/L"child.pid"));
+ Handle child(OpenProcess(SYNCHRONIZE,FALSE,pid));
+ if(child.h)check(WaitForSingleObject(child,5000)==WAIT_OBJECT_0,L"shell child exit");
+ else check(GetLastError()==ERROR_INVALID_PARAMETER,L"shell child handle");
  cout<<"COM icon, 8 commands, selection states, command line PASS"<<endl;
  {
   TestRegistry test;

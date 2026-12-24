@@ -44,6 +44,7 @@ S sizeText(U n){
  wchar_t buf[48];swprintf(buf,48,L"%.1f %ls",x,(const wchar_t*[]){L"B",L"KB",L"MB",L"GB",L"TB"}[k]);return buf;
 }
 void check(bool ok,S reason){if(!ok)throw reason;}
+void check(bool ok,const wchar_t* reason){if(!ok)throw S(reason);}
 void checkpoint(){check(!cancelTask,L"操作已取消");}
 struct Handle {
  HANDLE h=nullptr;
@@ -205,6 +206,7 @@ struct Stage{
 };
 #include "native_read.hpp"
 #include "seven_win.hpp"
+#include "zip_directory.hpp"
 #include "lha_writer.hpp"
 bool layered(const P& path){
  S n=lower(path.filename().wstring());
@@ -214,6 +216,9 @@ bool layered(const P& path){
 Archive inspect(P file,int cp=0,Key key={}){
  static const set<S> extra={L".asar",L".br",L".lz4",L".uu",L".uue",L".xxe"};
  auto ext=lower(file.extension().wstring());
+ if(ext==L".zip"&&!key&&!cp){
+  if(auto zip=zipDirectory::read(file))return std::move(*zip);
+ }
  if(ext==L".7z"&&!key&&!cp){
   try{return sevenWin::inspect(file);}
   catch(const fengzip::seven::Unsupported&){/* 加密包和未实现的编码保留兼容引擎。 */}
@@ -242,6 +247,8 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
  atomic_size_t pos=0;atomic_bool failed=false;mutex guard;exception_ptr error;
  // 同时限制并发和内存峰值。每个工作线程独立读取文件，避免共享文件指针。
  unsigned count=fengzip::workerCount(todo.size(),maxIn+maxOut+(1ull<<20),requestedThreads);
+ // 小文件写盘时，太多线程会争用同一目录。只限制自动模式，手动上限仍为 64。
+ if(!testing&&!requestedThreads&&max(maxIn,maxOut)<=(1u<<20))count=min(count,12u);
  workers=count;
  auto work=[&]{
   try{
@@ -265,14 +272,16 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
      check(libdeflate_deflate_decompress_ex(dec.get(),in.get(),e.packed,out.get(),e.size,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==e.packed,L"解码失败\n"+e.name);
      data=out.get();
     }else check(e.size==e.packed,L"ZIP 数据长度不符");
-    check(libdeflate_crc32(0,data,e.size)==e.crc,L"CRC 校验失败\n"+e.name);
+    if(libdeflate_crc32(0,data,e.size)!=e.crc)throw S(L"CRC 校验失败\n")+e.name;
     if(!testing){
      P path=root/e.name;
-     Handle dest(CreateFileW(path.c_str(),GENERIC_WRITE|FILE_WRITE_ATTRIBUTES,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
-     check(dest.h!=INVALID_HANDLE_VALUE,L"无法新建文件，可能有重名或权限限制。\n"+e.name);
+     // 大文件只顺序写入一次，提示系统及时回收已写回的缓存页。
+     DWORD attrs=e.size>=(1u<<20)?FILE_FLAG_SEQUENTIAL_SCAN:FILE_ATTRIBUTE_NORMAL;
+     Handle dest(CreateFileW(path.c_str(),GENERIC_WRITE|FILE_WRITE_ATTRIBUTES,0,nullptr,CREATE_NEW,attrs,nullptr));
+     if(dest.h==INVALID_HANDLE_VALUE)throw S(L"无法新建文件，可能有重名或权限限制。\n")+e.name;
      DWORD written;check(WriteFile(dest,data,DWORD(e.size),&written,nullptr)&&written==e.size,L"文件写入失败，请检查磁盘空间。");
      SYSTEMTIME st{};FILETIME ft,utc;
-     if(swscanf(e.stamp.c_str(),L"%hu-%hu-%hu %hu:%hu:%hu",&st.wYear,&st.wMonth,&st.wDay,&st.wHour,&st.wMinute,&st.wSecond)==6&&SystemTimeToFileTime(&st,&ft)&&LocalFileTimeToFileTime(&ft,&utc))SetFileTime(dest,nullptr,nullptr,&utc);
+     if(!e.stamp.empty()&&swscanf(e.stamp.c_str(),L"%hu-%hu-%hu %hu:%hu:%hu",&st.wYear,&st.wMonth,&st.wDay,&st.wHour,&st.wMinute,&st.wSecond)==6&&SystemTimeToFileTime(&st,&ft)&&LocalFileTimeToFileTime(&ft,&utc))SetFileTime(dest,nullptr,nullptr,&utc);
     }
     doneBytes+=e.size;
    }

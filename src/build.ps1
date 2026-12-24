@@ -30,5 +30,5 @@ if(Test-Path '../src/app.rc'){
  if($LASTEXITCODE){throw "resource build failed"}
  $res='app.res'
 }
-& "$bin/clang++.exe" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -municode -mwindows -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE @includes ../src/main.cpp codecs-msvcrt.a $res -o "../$OutputName" -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lwinhttp -lbcrypt -lversion '-Wl,--strip-all'
+& "$bin/clang++.exe" -std=c++20 -O3 -Wall -Wextra -Wno-missing-field-initializers -municode -mwindows -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE @includes ../src/main.cpp codecs-msvcrt.a $res -o "../$OutputName" -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lwinhttp -lbcrypt -lversion '-Wl,--strip-all'
 if($LASTEXITCODE){throw "panZip build failed"}

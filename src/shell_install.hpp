@@ -37,12 +37,15 @@ void removeLegacy(const vector<S>& keys){
 P folder(){
  PWSTR raw=nullptr;
  check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)),L"无法获取本地应用目录。");
- P base(raw);CoTaskMemFree(raw);return base/L"panZip/Shell/1.7.1";
+ P base(raw);CoTaskMemFree(raw);return base/L"panZip/Shell/1.8.0";
 }
 P previousFolder(const P& dir){
+ if(get(verb,L"ExplorerCommandHandler")!=guid)return {};
+ auto dll=P(get(handler)),last=dir.parent_path()/L"1.7.1";
+ if(last!=dir&&dll==last/L"panZipShell.dll")return last;
  for(auto name:{L"1.3.0",L"1.4.0",L"1.5.0",L"1.6.0",L"1.7.0"}){
   auto prev=dir.parent_path().parent_path().parent_path()/L"FengZip/Shell"/name;
-  if(prev!=dir&&get(verb,L"ExplorerCommandHandler")==guid&&P(get(handler))==prev/L"FengZipShell.dll")return prev;
+  if(prev!=dir&&dll==prev/L"FengZipShell.dll")return prev;
  }
  return {};
 }
@@ -112,7 +115,7 @@ inline void shellIntegration(HWND parent){
  bool upgrade=!active&&(!prev.empty()||!old.empty());
  auto title=L"资源管理器右键菜单";
  auto prompt=active?L"移除当前用户的 panZip 右键菜单？":
-  upgrade?L"将资源管理器右键菜单升级至 panZip 1.7.1？\n\n是：将程序和组件复制到本地应用目录，替换旧菜单\n否：只移除旧菜单\n取消：保持原样":
+  upgrade?L"将资源管理器右键菜单升级至 panZip 1.8.0？\n\n是：将程序和组件复制到本地应用目录，替换旧菜单\n否：只移除旧菜单\n取消：保持原样":
   L"为当前用户添加 panZip 子菜单？\n会将主程序和菜单组件复制到本地应用目录，不修改默认应用。\nWindows 11 请在「显示更多选项」中使用。";
  int answer=MessageBoxW(parent,prompt,title,(upgrade?MB_YESNOCANCEL:MB_YESNO)|MB_ICONQUESTION);
  if(answer!=IDYES&&!(upgrade&&answer==IDNO))return;

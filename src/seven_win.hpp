@@ -1,4 +1,5 @@
 #pragma once
+#include <condition_variable>
 namespace sevenWin {
 namespace sz=fengzip::seven;
 Archive inspect(const P& path){
@@ -27,13 +28,64 @@ Archive inspect(const P& path){
  }
  return a;
 }
+// 大块按原顺序解码，另一线程同时做逐文件 CRC 和写盘。队列固定 2 MiB。
+void pipeline(const sz::Producer& produce,const sz::Sink& consume){
+ constexpr size_t chunk=256u<<10,slots=8;
+ auto buffer=make_unique_for_overwrite<sz::Byte[]>(chunk*slots);
+ array<size_t,slots> sizes{};
+ mutex guard;condition_variable ready,space;
+ size_t sent=0,taken=0;bool finished=false;exception_ptr error;
+ jthread writer([&]{
+  try{
+   for(;;){
+    unique_lock lock(guard);
+    ready.wait(lock,[&]{return finished||taken!=sent;});
+    if(taken==sent)return;
+    size_t slot=taken%slots;
+    lock.unlock();
+    consume(buffer.get()+slot*chunk,sizes[slot]);
+    lock.lock();++taken;lock.unlock();space.notify_one();
+   }
+  }catch(...){
+   lock_guard lock(guard);error=current_exception();space.notify_one();
+  }
+ });
+ size_t used=0;
+ auto publish=[&]{
+  {lock_guard lock(guard);sizes[sent%slots]=used;++sent;used=0;}
+  ready.notify_one();
+ };
+ auto stop=[&]{
+  {lock_guard lock(guard);finished=true;}
+  ready.notify_one();writer.join();
+ };
+ try{
+  produce([&](const sz::Byte* data,size_t n){
+   checkpoint();
+   while(n){
+    if(!used){
+     unique_lock lock(guard);space.wait(lock,[&]{return error||sent-taken<slots;});
+     if(error)rethrow_exception(error);
+    }
+    size_t len=min(n,chunk-used);
+    memcpy(buffer.get()+sent%slots*chunk+used,data,len);
+    used+=len;data+=len;n-=len;
+    if(used==chunk)publish();
+   }
+  });
+  if(used)publish();
+ }catch(...){stop();throw;}
+ stop();if(error)rethrow_exception(error);
+}
 void extract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,string* preview=nullptr){
  ifstream in(a.file,ios::binary);check(bool(in),L"无法打开 7Z 文件。");
  vector<bool> selected(a.files.size());
+ set<P> dirs;
  for(auto e:entries){
   checkpoint();selected[size_t(e-a.files.data())]=true;
-  if(!testing)fs::create_directories(e->dir?root/e->name:(root/e->name).parent_path());
+  if(!testing)dirs.insert(e->dir?root/e->name:(root/e->name).parent_path());
  }
+ for(const auto& dir:dirs){checkpoint();fs::create_directories(dir);}
  Handle dest;size_t active=SIZE_MAX;
  auto close=[&]{
   if(dest.h&&dest.h!=INVALID_HANDLE_VALUE){
@@ -58,7 +110,7 @@ void extract(const Archive& a,const vector<const Entry*>& entries,const P& root,
    check(WriteFile(dest,data,DWORD(n),&count,nullptr)&&count==n,L"无法写入解压文件，请检查剩余空间。");
   }
   if(!preview)doneBytes+=n;
- },checkpoint);
+ },checkpoint,preview?sz::Pipeline{}:pipeline);
  close();
 }
 } // namespace sevenWin

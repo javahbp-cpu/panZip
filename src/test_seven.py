@@ -3,6 +3,7 @@ import os
 import random
 import struct
 import zlib
+import zipfile
 import subprocess
 import tempfile
 from pathlib import Path
@@ -54,6 +55,70 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
         check(['--extract',arc,target], native=not fallback)
         assert tree(target/src.name) == expected, tag
         print('7Z',tag,'PASS')
+    # 跨越多个写入缓冲区和字典回卷边界，混合原始块、重叠引用和多个子流。
+    large = root/'large'
+    large.mkdir()
+    rng = random.Random(73)
+    for i in range(6):
+        (large/f'{i}.bin').write_bytes(rng.randbytes(157001) + bytes([i])*242111
+                                      + (b'abcd123'*80001) + rng.randbytes(93007))
+    for idx, mode in enumerate(('-m0=LZMA2:d=64k', '-m0=LZMA:d=1m', '-mx0')):
+        arc = root/('large'+str(idx)+'.7z')
+        target = root/('out'+str(idx))
+        subprocess.run([encoder, 'a', '-bso0', '-ms=on', mode, arc, 'large'],
+                       cwd=root, check=True, timeout=90)
+        check(['--extract', arc, target])
+        assert tree(target/'large') == tree(large)
+        if mode == '-mx0':
+            damaged = bytearray(arc.read_bytes())
+            damaged[4500000] ^= 1
+            arc.write_bytes(damaged)
+            check(['--extract', arc, root/'crc-out'], ok=False)
+            assert not tree(root/'crc-out')
+    print('large solid blocks, dictionary wrap and late CRC failure PASS')
+    # 没有可用的释放目录，普通 ZIP 仍能列目录、提取并校验。
+    simple = root/'simple.zip'
+    with zipfile.ZipFile(simple, 'w') as f:
+        f.writestr('归档/', b'')
+        f.writestr('归档/data.txt', b'abcd'*90000, zipfile.ZIP_DEFLATED)
+        f.writestr('归档/raw.bin', b'stored')
+    check(['--extract', simple, root/'zip-out'])
+    assert tree(root/'zip-out'/'归档') == {Path('data.txt'): b'abcd'*90000, Path('raw.bin'): b'stored'}
+    with zipfile.ZipFile(simple, 'w') as f:
+        item = zipfile.ZipInfo('link')
+        item.create_system = 3
+        item.external_attr = 0o120777 << 16
+        f.writestr(item, 'target')
+    check(['--extract', simple, root/'links'], ok=False)
+    assert not (root/'links').exists()
+    print('native ZIP directory, stored, deflate and symlink rejection PASS')
+    # 构造带 ZIP64 偏移量和 NTFS 时间的单卷包，无需写入数 GiB 的测试数据。
+    wide = root/'wide.zip'
+    with zipfile.ZipFile(wide, 'w') as f:
+        item = zipfile.ZipInfo('sample.txt')
+        item.extra = struct.pack('<HHIHHQQQ',10,32,0,1,24,133500000000000000,0,0)
+        f.writestr(item, b'zip64')
+    raw = wide.read_bytes()
+    end = bytearray(raw[-22:])
+    start = struct.unpack_from('<I', end, 16)[0]
+    header = bytearray(raw[start:-22])
+    name_size, extra_size = struct.unpack_from('<HH', header, 28)
+    struct.pack_into('<I', header, 42, 0xffffffff)
+    struct.pack_into('<H', header, 30, extra_size + 12)
+    header[46+name_size:46+name_size] = struct.pack('<HHQ', 1, 8, 0)
+    struct.pack_into('<II', end, 12, len(header), 0xffffffff)
+    record = struct.pack('<IQHHIIQQQQ', 0x06064b50,44,45,45,0,0,1,1,len(header),start)
+    locator = struct.pack('<IIQI', 0x07064b50,0,start+len(header),1)
+    wide.write_bytes(raw[:start]+header+record+locator+end)
+    check(['--extract',wide,root/'wide-out'])
+    assert (root/'wide-out'/'sample.txt').read_bytes() == b'zip64'
+    for at in (start+46+name_size+4, len(raw[:start]+header)+48, wide.stat().st_size-34):
+        damaged = bytearray(raw[:start]+header+record+locator+end)
+        struct.pack_into('<Q', damaged, at, 0xffffffffffffffff)
+        wide.write_bytes(damaged)
+        check(['--extract',wide,root/'wide-bad'],ok=False)
+        assert not tree(root/'wide-bad')
+    print('ZIP64 central offsets, NTFS and invalid positions PASS')
     data = (root/'copy.7z').read_bytes()
     for i in [9, 32, len(data)-3]:
         bad = bytearray(data)

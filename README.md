@@ -18,12 +18,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.7.1/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 panZip.exe"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 panZip.exe"></a>
   &nbsp; <a href="#quick-start"><img src="./assets/start.svg" width="156" height="50" alt="快速上手"></a>
 </p>
 
 <p align="center">
-  Windows x64 · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.7.1">v1.7.1 版本说明与校验值</a>
+  Windows x64 · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.0">v1.8.0 版本说明与校验值</a>
   &nbsp; · &nbsp; <a href="#linux">Linux 预览版</a>
   &nbsp; · &nbsp; <a href="#benchmark">解压实测</a>
   &nbsp; · &nbsp; <a href="./使用说明.txt">使用手册</a>
@@ -35,7 +35,7 @@
 
 ## 第一次用
 
-下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.7.1/panZip.exe)，放到你常用的文件夹。发布页还有更新清单和兼容旧版的附件，只下载 `panZip.exe` 就够了。
+下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip.exe)，放到你常用的文件夹。发布页还有更新清单和兼容旧版的附件，只下载 `panZip.exe` 就够了。
 
 双击打开 panZip，把压缩包拖进窗口。选中图片或文本按 `F4` 预览。只要其中几份文件，选中后拖到资源管理器就能取出来。想整包解开，点「解压到」。
 
@@ -71,13 +71,13 @@
 
 ### 7Z
 
-从 Windows 版 1.7 起，panZip 能直接读取常见的未加密 7Z。打开这类压缩包时，窗口底部会显示「panZip 7Z 解码」。这时读目录、预览、测试和解压都由 panZip 自己的 C++ 解码器完成，无需启动 `7z.exe`。如果几个文件一起压成了固实块，即使只取最后一个文件，也可能要先解码前面的数据。
+从 Windows 版 1.7 起，panZip 能直接读取常见的未加密 7Z。打开这类压缩包时，窗口底部会显示「panZip 7Z 解码」。这时读目录、预览、测试和解压都由 panZip 自己的 C++ 解码器完成，无需启动 `7z.exe`。从 1.8 起，解压 4 MiB 及以上的数据块时，一个线程解码，另一个线程校验文件并写入磁盘。如果几个文件一起压成了固实块，即使只取最后一个文件，也可能要先解码前面的数据。
 
 加密包、分卷包、PPMd 等特殊编码，以及超出自带解码器资源限制的包，仍由内置的 7-Zip 处理。创建和编辑 7Z 也会用到它。兼容组件只在需要时解到用户临时目录，正常退出后清理。电脑上不用另装 7-Zip 或 Java。
 
 ### ZIP
 
-常见的 Store 和 Deflate ZIP 可以同时解压多个文件，逐个核对 CRC。默认让程序根据 CPU、文件数量和内存预算决定开多少线程。在「工具 → ZIP 解压线程」里可以手动选到 64。
+从 1.8 起，panZip 直接读取常规 ZIP 的文件列表。单卷 ZIP64 如果只是文件位置超过了 4 GiB，也可以直接读取。遇到其他 ZIP64 结构、未支持的扩展字段或特殊编码时，会调用内置 7-Zip 识别目录。Store 和 Deflate ZIP 可以同时解压多个文件，逐个核对 CRC。默认让程序根据 CPU、文件数量和内存预算决定开多少线程。如果每项压缩前后都不超过 1 MiB，自动解压最多用 12 个线程，减少写盘时的争用。在「工具 → ZIP 解压线程」里可以手动选到 64。
 
 如果包里只有一个大文件，多开线程也不会把它拆开。加密 ZIP、单项超过 256 MiB 的 ZIP 和部分特殊压缩方式会使用兼容引擎。[查看测试数据和格式限制](./功能对照与实测.txt)
 
@@ -85,16 +85,16 @@
 
 ## 解压实测
 
-在同一台 Windows 11 电脑上，把 256 个文件（共 128 MiB）分别打成 ZIP 和固实 7Z。每款工具预热一次，再轮换顺序解压四次。下表取中位数，时间越短越快。
+两份小包来自同一组 256 个文件，共 128 MiB。大包是一个 20.15 GiB 的 ZIP64 文件。表里是从启动程序到解压完成的单次用时，越短越快。
 
-| Windows x64 | ZIP · Deflate | 7Z · LZMA2 |
-| --- | ---: | ---: |
-| panZip 1.7.1 | 0.267 s | 1.433 s |
-| Bandizip 8.03 Beta | 0.101 s | 0.438 s |
-| 7-Zip 26.06 | 0.228 s | 0.415 s |
-| WinRAR 7.30 | 0.374 s | 1.833 s |
+| Windows x64 | ZIP · 128 MiB | 7Z · 128 MiB | ZIP64 · 20.15 GiB |
+| --- | ---: | ---: | ---: |
+| panZip 1.8.0 | 0.104 s | 0.397 s | 152.78 s |
+| Bandizip 8.03 Beta | 0.114 s | 0.530 s | 140.80 s |
+| 7-Zip 26.06 | 0.346 s | 0.410 s | 167.10 s |
+| WinRAR 7.30 | 0.324 s | 1.058 s | 202.95 s |
 
-这两个样本上，panZip 都慢于 Bandizip 和 7-Zip，快于 WinRAR。40 次解压都逐个文件核对了 SHA-256。[查看测试环境、复测脚本和每轮用时](./benchmarks/README.md)
+其他三款取首轮计时，panZip 更新后单独复测。20.15 GiB ZIP64 包解压后有 10,695 个文件，panZip 用了 152.78 秒，比 Bandizip 慢 11.98 秒。电脑正常使用，磁盘负载和缓存会影响排名。[查看测试环境、复测脚本和每轮用时](./benchmarks/README.md)
 
 ## 更新与下载安全
 
@@ -105,7 +105,7 @@
 <details>
 <summary>Windows 提示“未知发布者”，怎么核对文件？</summary>
 
-目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v1.7.1)的 SHA-256 对照。两边不一致就不要运行。
+目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.0)的 SHA-256 对照。两边不一致就不要运行。
 
 ```powershell
 Get-FileHash ./panZip.exe -Algorithm SHA256
@@ -157,9 +157,9 @@ Windows 7 SP1、10 和 11 的 x64 版本共用一个 EXE。32 位 Windows 不支
 
 | CPU | DEB 安装包 | RPM 安装包 | 免安装压缩包 |
 | --- | --- | --- | --- |
-| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.7.1/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.7.1/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.7.1/panZip-1.5.1-linux-amd64.tar.gz) |
-| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.7.1/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.7.1/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.7.1/panZip-1.5.1-linux-arm64.tar.gz) |
-| 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.7.1/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.7.1/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.7.1/panZip-1.5.1-linux-loong64.tar.gz) |
+| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-amd64.tar.gz) |
+| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-arm64.tar.gz) |
+| 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-loong64.tar.gz) |
 
 DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要管理员授权。没有管理员权限，可以下载 tar.gz，解开后运行 `panzip`。系统需要有 Qt 5 Widgets、libarchive 和对应版本的 libzip。
 
@@ -243,4 +243,4 @@ python src/test_seven.py
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/panZip/releases/download/v1.7.1/7z2606-src.tar.xz)。
+许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/7z2606-src.tar.xz)。

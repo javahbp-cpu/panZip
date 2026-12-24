@@ -1,0 +1,87 @@
+#pragma once
+// 普通 ZIP 直接读中央目录。支持单卷 ZIP64 偏移量。未知额外字段、特殊编码等仍交给原有兼容路径。
+namespace zipDirectory {
+inline unsigned word(const unsigned char* p){return unsigned(p[0])|(unsigned(p[1])<<8);}
+inline DWORD dword(const unsigned char* p){return word(p)|(DWORD(word(p+2))<<16);}
+inline U qword(const unsigned char* p){return dword(p)|(U(dword(p+4))<<32);}
+inline optional<Archive> read(const P& file){
+ Archive a;a.file=file;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);
+ if(a.diskSize<22||a.diskSize>INT64_MAX)return {};
+ ifstream in(file,ios::binary);
+ unsigned char end[22];
+ if(!in.seekg(streamoff(a.diskSize-22)).read(reinterpret_cast<char*>(end),22)||
+    dword(end)!=0x06054b50||dword(end+4)||word(end+20))return {};
+ unsigned count=word(end+10);
+ U offset=dword(end+16),bytes=dword(end+12);
+ U limit=a.diskSize-22;
+ if(!count||count>=65535||word(end+8)!=count||bytes>32u<<20||bytes<46u*count)return {};
+ if(offset==UINT32_MAX){
+  // 只处理单卷、仅目录位置超过 32 位的情况，其余保留兼容引擎。
+  unsigned char record[76];
+  if(limit<sizeof(record))return {};
+  limit-=sizeof(record);
+  if(!in.seekg(streamoff(limit)).read(reinterpret_cast<char*>(record),sizeof(record))||
+     dword(record)!=0x06064b50||qword(record+4)!=44||qword(record+16)||
+     qword(record+24)!=count||qword(record+32)!=count||qword(record+40)!=bytes||
+     dword(record+56)!=0x07064b50||dword(record+60)||qword(record+64)!=limit||dword(record+72)!=1)return {};
+  offset=qword(record+48);
+ }
+ if(bytes>limit||offset!=limit-bytes)return {};
+ vector<unsigned char> buf(size_t(bytes),0);
+ if(!in.seekg(streamoff(offset)).read(reinterpret_cast<char*>(buf.data()),streamsize(bytes)))return {};
+ a.files.reserve(count);set<S> names;size_t pos=0;
+ for(unsigned i=0;i<count;++i){
+  checkpoint();
+  if(buf.size()-pos<46)return {};
+  auto p=buf.data()+pos;
+  unsigned flags=word(p+8),method=word(p+10),n=word(p+28),extra=word(p+30);
+  if(dword(p)!=0x02014b50||(flags&~0x80eu)||(method!=0&&method!=8)||!n||
+     n+extra>buf.size()-pos-46||word(p+32)||word(p+34))return {};
+  Entry e;e.offset=dword(p+42);e.packed=dword(p+20);e.size=dword(p+24);
+  bool needsOffset=e.offset==UINT32_MAX;
+  for(unsigned j=0;j<extra;){
+   if(extra-j<4)return {};
+   auto field=p+46+n+j;
+   unsigned id=word(field),len=word(field+2);
+   if(len>extra-j-4)return {};
+   if(id==1&&needsOffset&&len==8){
+    e.offset=qword(field+4);needsOffset=false;
+   }else if(id==10&&len==32&&dword(field+8)==0x00180001&&e.stamp.empty()){
+    FILETIME ft{dword(field+12),dword(field+16)},local;SYSTEMTIME t{};
+    if(!FileTimeToLocalFileTime(&ft,&local)||!FileTimeToSystemTime(&local,&t))return {};
+    wchar_t stamp[32];
+    swprintf(stamp,32,L"%04u-%02u-%02u %02u:%02u:%02u",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
+    e.stamp=stamp;
+   }else return {};
+   j+=4+len;
+  }
+  if(needsOffset||e.size>(256u<<20)||e.packed>(256u<<20)||e.offset>offset||30+n+e.packed>offset-e.offset)return {};
+  DWORD attr=dword(p+38);
+  auto kind=(attr>>16)&0170000;
+  check(!(attr&FILE_ATTRIBUTE_REPARSE_POINT)&&(!kind||kind==0100000||kind==0040000),L"ZIP 中包含链接或特殊文件。");
+  auto text=reinterpret_cast<const char*>(p+46);
+  if(!(flags&0x800)&&any_of(text,text+n,[](unsigned char c){return c>=128;}))return {};
+  int length=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text,n,nullptr,0);
+  if(!length)return {};
+  e.name.resize(length);
+  check(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text,n,e.name.data(),length)==length,L"ZIP 文件名无效。");
+  replace(e.name.begin(),e.name.end(),L'/',L'\\');
+  e.dir=e.name.ends_with(L"\\");
+  if(e.dir)e.name.pop_back();
+  if((e.dir&&(e.size||e.packed))||(!e.dir&&((attr&FILE_ATTRIBUTE_DIRECTORY)||kind==0040000)))return {};
+  if(e.name.starts_with(L".\\"))return {};
+  check(safePath(e.name),L"发现不安全的 ZIP 路径。");
+  if(!names.insert(lower(e.name)).second)return {};
+  e.hasCrc=true;e.crc=dword(p+16);e.method=method?L"Deflate":L"Store";
+  unsigned date=word(p+14),time=word(p+12);
+  if(date&&e.stamp.empty()){
+   wchar_t stamp[32];
+   swprintf(stamp,32,L"%04u-%02u-%02u %02u:%02u:%02u",1980+(date>>9),(date>>5)&15,date&31,time>>11,(time>>5)&63,(time&31)*2);
+   e.stamp=stamp;
+  }
+  a.bytes+=e.size;a.files.push_back(std::move(e));pos+=46+n+extra;
+ }
+ if(pos!=buf.size())return {};
+ a.fast=true;return a;
+}
+}

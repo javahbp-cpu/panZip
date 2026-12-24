@@ -9,6 +9,7 @@ string_view resource(int){throw S(L"unexpected resource");}
 int wmain(int argc,wchar_t** argv){
  if(argc==4&&S(argv[1])==L"/zip"&&P(argv[2]).filename()==L"A & B.txt"&&P(argv[3]).filename()==L"说明.txt"){
   auto work=P(argv[2]).parent_path();
+  write(work/L"child.pid",to_string(GetCurrentProcessId()));
   write(work/L"args.tmp",utf8(S(argv[2])+L"\n"+argv[3]));fs::rename(work/L"args.tmp",work/L"received");return 0;
  }
  if(argc!=2)return 1;home=fs::absolute(argv[1]);engineDir=home/L"build/7zip-26.06";OleInitialize(nullptr);
@@ -46,6 +47,15 @@ int wmain(int argc,wchar_t** argv){
    check(read(folder/L"说明.txt")=="replaced\n"&&read(folder/L"auxiliary.bin")=="123",L"updated contents");
    cout<<"editing, backup, conflict and roundtrip "<<utf8(ext)<<endl;
   }
+  bool stoppedWriter=false;
+  try{
+   sevenWin::pipeline([](const auto& send){
+    vector<unsigned char> data(1u<<20);
+    for(int i=0;i<8;i++)send(data.data(),data.size());
+   },[](const auto*,size_t){throw S(L"write failure");});
+  }catch(const S& msg){stoppedWriter=msg==L"write failure";}
+  check(stoppedWriter,L"writer error propagation");
+  cout<<"7z pipeline stops on writer failure PASS"<<endl;
   auto solid=inspect(pack({source},dir/L"solid.7z"));
   check(bool(solid.seven),L"7z native route");
   auto found=find_if(solid.files.begin(),solid.files.end(),[](auto& e){return e.name.ends_with(L"说明.txt");});
