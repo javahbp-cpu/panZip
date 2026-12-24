@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # 从同一对预编译文件生成便携包和系统包，不执行安装。
 set -euo pipefail
-version=1.5.0
+version=1.5.1
 arch=${1:?usage: package.sh arch binary menu.so output_dir}
 bin=$(realpath "$2")
 menu=$(realpath "$3")
 mkdir -p "$4"
-out=$(realpath "$4")/FengZip-$version-linux-$arch
+out=$(realpath "$4")/panZip-$version-linux-$arch
 cd "$(dirname "$0")"
 case "$arch" in
     amd64) cpu=x86_64; machine='X86-64' ;;
@@ -24,25 +24,25 @@ if [[ $arch == loong64 ]]; then
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-mkdir "$tmp/FengZip"
-install -m755 "$bin" "$tmp/FengZip/fengzip"
-install -m644 README.md "$tmp/FengZip/"
-tar --owner=0 --group=0 -C "$tmp" -czf "$out.tar.gz" FengZip
+mkdir "$tmp/panZip"
+install -m755 "$bin" "$tmp/panZip/panzip"
+install -m644 README.md "$tmp/panZip/"
+tar --owner=0 --group=0 -C "$tmp" -czf "$out.tar.gz" panZip
 stage(){
     make -s install BIN="$bin" MENU="$menu" DESTDIR="$tmp/$1" PLUGIN_DIR="$2"
 }
 stage deb "/usr/lib/$cpu-linux-gnu/peony-extensions"
 mkdir "$tmp/deb/DEBIAN"
 cat >"$tmp/deb/DEBIAN/control" <<EOF
-Package: fengzip
+Package: panzip
 Version: $version
 Architecture: $arch
-Maintainer: FengZip <javahbp-cpu@users.noreply.github.com>
+Maintainer: panZip <javahbp-cpu@users.noreply.github.com>
 Section: utils
 Priority: optional
 Depends: $deps
-Homepage: https://github.com/javahbp-cpu/FengZip
-Description: FengZip desktop archive manager
+Homepage: https://github.com/javahbp-cpu/panZip
+Description: panZip desktop archive manager
  Native Qt archive manager with parallel ZIP extraction.
 EOF
 dpkg-deb --root-owner-group -Zxz --build "$tmp/deb" "$out.deb"
@@ -54,15 +54,15 @@ requires=$(readelf -d "$bin" "$menu" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/Requires
 if [[ $arch == loong64 ]]; then
     requires+=$'\nRequires: libc.so.6(GLIBC_2.36)(64bit)\nRequires: libstdc++.so.6(GLIBCXX_3.4.32)(64bit)'
 fi
-cat >"$tmp/fengzip.spec" <<EOF
+cat >"$tmp/panzip.spec" <<EOF
 %global __os_install_post %{nil}
 %global debug_package %{nil}
-Name: fengzip
+Name: panzip
 Version: $version
 Release: 1
-Summary: FengZip desktop archive manager
+Summary: panZip desktop archive manager
 License: LicenseRef-FengZip
-URL: https://github.com/javahbp-cpu/FengZip
+URL: https://github.com/javahbp-cpu/panZip
 AutoReqProv: no
 $requires
 %description
@@ -72,11 +72,11 @@ mkdir -p "%{buildroot}"
 cp -a "$tmp/rpm/usr" "%{buildroot}/"
 %files
 %defattr(-,root,root,-)
-/usr/bin/fengzip
-/usr/lib64/peony-extensions/libfengzip-menu.so
-/usr/share/applications/fengzip.desktop
-/usr/share/applications/context-menus/fengzip.conf
-/usr/share/icons/hicolor/256x256/apps/fengzip.png
+/usr/bin/panzip
+/usr/lib64/peony-extensions/libpanzip-menu.so
+/usr/share/applications/panzip.desktop
+/usr/share/applications/context-menus/panzip.conf
+/usr/share/icons/hicolor/256x256/apps/panzip.png
 EOF
-rpmbuild -bb --quiet --target "$cpu" --define "_topdir $tmp" "$tmp/fengzip.spec"
-cp "$tmp/RPMS/$cpu/fengzip-$version-1.$cpu.rpm" "$out.rpm"
+rpmbuild -bb --quiet --target "$cpu" --define "_topdir $tmp" "$tmp/panzip.spec"
+cp "$tmp/RPMS/$cpu/panzip-$version-1.$cpu.rpm" "$out.rpm"

@@ -8,7 +8,7 @@ inline constexpr GUID clsid={0x2A103E05,0xFC47,0x4BF1,{0x84,0x07,0xA8,0xFB,0x47,
 enum Action {Root,Open,Here,Folder,Smart,Pack,Zip,Seven,Secure,Count};
 struct Item{const wchar_t* title;const wchar_t* arg;};
 inline constexpr Item items[]={
- {L"风帆压缩",L""},{L"打开压缩包",L"/view"},{L"解压到当前文件夹",L"/here"},
+ {L"panZip",L""},{L"打开压缩包",L"/view"},{L"解压到当前文件夹",L"/here"},
  {L"解压到同名文件夹",L"/folder"},{L"智能解压",L"/unpack"},
  {L"添加到压缩包…",L"/pack"},{L"压缩为 ZIP",L"/zip"},{L"压缩为 7Z",L"/7z"},{L"加密压缩…",L"/secure"}
 };

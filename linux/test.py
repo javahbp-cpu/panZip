@@ -9,7 +9,7 @@ import tarfile
 import io
 import stat
 
-exe = sys.argv[1:] or ['./fengzip']
+exe = sys.argv[1:] or ['./panzip']
 def run(*args, password=None, ok=True):
     cmd = exe + (['--password-stdin'] if password is not None else []) + list(args)
     p = subprocess.run(cmd, input=password, capture_output=True, timeout=90)
@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as d:
     root = Path(d)
     src = root/'目录 & Linux'
     (src/'empty').mkdir(parents=True)
-    (src/'测试.txt').write_text('风帆 Linux\n', encoding='utf-8')
+    (src/'测试.txt').write_text('panZip Linux\n', encoding='utf-8')
     (src/'random').write_bytes(os.urandom(275000))
     (src/'zero').touch()
     (src/'repeat').write_bytes(b'0123456789'*85000)

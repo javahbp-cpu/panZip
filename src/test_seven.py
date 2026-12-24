@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 base = Path(__file__).resolve().parents[1]
-app = base / os.environ.get('FENGZIP_TEST_BIN', 'FengZip.exe')
+app = base / os.environ.get('FENGZIP_TEST_BIN', 'panZip.exe')
 encoder = base / 'build/7zip-26.06/7z.exe'
 
 def tree(folder):
@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
     src = root/'素材 & 🌿'
     (src/'空目录').mkdir(parents=True)
     (src/'zero').touch()
-    (src/'中文.txt').write_bytes('风帆压缩\n'.encode()*205000)
+    (src/'中文.txt').write_bytes('panZip\n'.encode()*205000)
     (src/'binary.exe').write_bytes(app.read_bytes()[:310000])
     (src/'data.bin').write_bytes(random.Random(42).randbytes(140000))
     (src/'repeat.bin').write_bytes(bytes(range(251))*700)

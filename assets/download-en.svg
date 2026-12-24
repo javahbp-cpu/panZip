@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="224" height="50" viewBox="0 0 224 50">
+  <rect width="224" height="50" rx="10" fill="#0b726c"/>
+  <path d="M30 14v15m-6-6 6 6 6-6m-15 7v5h18v-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="46" y="31" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="15" font-weight="600" fill="#fff">Download panZip.exe</text>
+</svg>

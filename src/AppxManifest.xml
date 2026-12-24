@@ -7,30 +7,30 @@
  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
  IgnorableNamespaces="uap uap10 com desktop4 desktop5 rescap">
- <Identity Name="FengZip.Explorer" Publisher="CN=FengZip" Version="1.7.0.0" ProcessorArchitecture="x64"/>
+ <Identity Name="panZip.Explorer" Publisher="CN=panZip" Version="1.7.1.0" ProcessorArchitecture="x64"/>
  <Properties>
-  <DisplayName>风帆压缩</DisplayName>
-  <PublisherDisplayName>FengZip</PublisherDisplayName>
+  <DisplayName>panZip</DisplayName>
+  <PublisherDisplayName>panZip</PublisherDisplayName>
   <Logo>sail.png</Logo>
   <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
  </Properties>
  <Resources><Resource Language="zh-cn"/></Resources>
  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26300.0"/></Dependencies>
  <Applications>
-  <Application Id="FengZip" Executable="FengZip.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
-   <uap:VisualElements AppListEntry="none" DisplayName="风帆压缩" Description="风帆压缩右键菜单" BackgroundColor="transparent" Square150x150Logo="sail.png" Square44x44Logo="sail.png"/>
+  <Application Id="panZip" Executable="panZip.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+   <uap:VisualElements AppListEntry="none" DisplayName="panZip" Description="panZip右键菜单" BackgroundColor="transparent" Square150x150Logo="sail.png" Square44x44Logo="sail.png"/>
    <Extensions>
     <com:Extension Category="windows.comServer">
      <com:ComServer>
-      <com:SurrogateServer DisplayName="风帆压缩">
-       <com:Class Id="2A103E05-FC47-4BF1-8407-A8FB47D08BC9" Path="FengZipShell.dll" ThreadingModel="STA"/>
+      <com:SurrogateServer DisplayName="panZip">
+       <com:Class Id="2A103E05-FC47-4BF1-8407-A8FB47D08BC9" Path="panZipShell.dll" ThreadingModel="STA"/>
       </com:SurrogateServer>
      </com:ComServer>
     </com:Extension>
     <desktop4:Extension Category="windows.fileExplorerContextMenus">
      <desktop4:FileExplorerContextMenus>
-      <desktop5:ItemType Type="*"><desktop5:Verb Id="FengZip" Clsid="2A103E05-FC47-4BF1-8407-A8FB47D08BC9"/></desktop5:ItemType>
-      <desktop5:ItemType Type="Directory"><desktop5:Verb Id="FengZip" Clsid="2A103E05-FC47-4BF1-8407-A8FB47D08BC9"/></desktop5:ItemType>
+      <desktop5:ItemType Type="*"><desktop5:Verb Id="panZip" Clsid="2A103E05-FC47-4BF1-8407-A8FB47D08BC9"/></desktop5:ItemType>
+      <desktop5:ItemType Type="Directory"><desktop5:Verb Id="panZip" Clsid="2A103E05-FC47-4BF1-8407-A8FB47D08BC9"/></desktop5:ItemType>
      </desktop4:FileExplorerContextMenus>
     </desktop4:Extension>
    </Extensions>

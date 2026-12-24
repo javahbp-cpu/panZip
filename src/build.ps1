@@ -1,4 +1,4 @@
-param([string]$OutputName="FengZip.exe")
+param([string]$OutputName="panZip.exe")
 $ErrorActionPreference="Stop"
 Set-Location (Join-Path $PSScriptRoot '../build')
 $bin=(Get-Item -Path 'llvm-mingw-20261215-msvcrt-x86_64/bin').FullName
@@ -23,7 +23,7 @@ $licenses=foreach($file in '7zip-26.06/License.txt','libdeflate-1.25/COPYING','b
 }
 Set-Content -LiteralPath 'licenses.txt' -Value $licenses -Encoding utf8NoBOM
 Copy-Item -LiteralPath '../使用说明.txt' -Destination 'help.txt'
-& "$bin/clang++.exe" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -shared -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE ../src/shell.cpp ../src/shell.def -o FengZipShell.dll -lole32 -luuid -lshlwapi '-Wl,--strip-all'
+& "$bin/clang++.exe" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -shared -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE ../src/shell.cpp ../src/shell.def -o panZipShell.dll -lole32 -luuid -lshlwapi '-Wl,--strip-all'
 if($LASTEXITCODE){throw "Explorer extension build failed"}
 if(Test-Path '../src/app.rc'){
  & "$bin/windres.exe" -c 65001 -I ../src ../src/app.rc -O coff -o app.res
@@ -31,4 +31,4 @@ if(Test-Path '../src/app.rc'){
  $res='app.res'
 }
 & "$bin/clang++.exe" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -municode -mwindows -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE @includes ../src/main.cpp codecs-msvcrt.a $res -o "../$OutputName" -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lwinhttp -lbcrypt -lversion '-Wl,--strip-all'
-if($LASTEXITCODE){throw "FengZip build failed"}
+if($LASTEXITCODE){throw "panZip build failed"}

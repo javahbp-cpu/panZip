@@ -3,16 +3,16 @@
 #include <QFileInfo>
 #include <QUrl>
 
-class FengZipMenu final:public QObject,public Peony::MenuPluginInterface {
+class panZipMenu final:public QObject,public Peony::MenuPluginInterface {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID MenuPluginInterface_iid)
     Q_INTERFACES(Peony::MenuPluginInterface)
     bool enabled=true;
 public:
     PluginType pluginType() override{return Peony::PluginInterface::MenuPlugin;}
-    const QString name() override{return "FengZip";}
-    const QString description() override{return "风帆压缩右键菜单";}
-    const QIcon icon() override{return QIcon::fromTheme("fengzip");}
+    const QString name() override{return "panZip";}
+    const QString description() override{return "panZip右键菜单";}
+    const QIcon icon() override{return QIcon::fromTheme("panzip");}
     void setEnable(bool flag) override{enabled=flag;}
     bool isEnable() override{return enabled;}
     QString testPlugin() override{return name();}
@@ -35,13 +35,13 @@ public:
             connect(action,&QAction::triggered,action,[paths,option]{
                 QStringList args=paths;
                 if(!option.isEmpty())args.prepend(option);
-                QProcess::startDetached("/usr/bin/fengzip",args);
+                QProcess::startDetached("/usr/bin/panzip",args);
             });
             result<<action;
         };
-        if(archives&&paths.size()==1)add("用风帆压缩打开",{});
-        if(archives)add("风帆压缩 · 智能解压","--here");
-        add("风帆压缩 · 添加到压缩包…","--add");
+        if(archives&&paths.size()==1)add("用 panZip 打开",{});
+        if(archives)add("panZip · 智能解压","--here");
+        add("panZip · 添加到压缩包…","--add");
         return result;
     }
 };

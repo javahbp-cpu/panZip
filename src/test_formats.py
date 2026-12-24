@@ -1,6 +1,6 @@
 import os,pathlib,subprocess,tempfile,struct,json,binascii
 base=pathlib.Path(__file__).resolve().parents[1]
-app=base/os.environ.get("FENGZIP_TEST_BIN","FengZip.exe")
+app=base/os.environ.get("FENGZIP_TEST_BIN","panZip.exe")
 samples=base/'build/v11'
 def check(a,d,ok=True):
     p=subprocess.run([app,'--extract',a,d],capture_output=True,timeout=40)

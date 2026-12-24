@@ -8,7 +8,7 @@ S failure(){
 string_view resource(int id){
  auto res=FindResourceW(nullptr,MAKEINTRESOURCEW(id),RT_RCDATA);
  auto data=res?LockResource(LoadResource(nullptr,res)):nullptr;
- check(data!=nullptr,L"内置资源损坏，请重新下载风帆压缩。");
+ check(data!=nullptr,L"内置资源损坏，请重新下载 panZip。");
  return {(const char*)data,SizeofResource(nullptr,res)};
 }
 // 不写入 EXE 所在目录，各进程使用独立的临时目录。
@@ -67,7 +67,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
   return runApp(inst,show,args);
 #endif
  }catch(...){
-  S msg=failure();if(args.empty()||!args[0].starts_with(L"--"))MessageBoxW(nullptr,msg.c_str(),L"风帆压缩",MB_ICONWARNING);
+  S msg=failure();if(args.empty()||!args[0].starts_with(L"--"))MessageBoxW(nullptr,msg.c_str(),L"panZip",MB_ICONWARNING);
   else {DWORD len;WriteFile(GetStdHandle(STD_ERROR_HANDLE),msg.data(),DWORD(msg.size()*2),&len,nullptr);}
   return 1;
  }

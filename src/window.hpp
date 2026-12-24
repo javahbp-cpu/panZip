@@ -62,7 +62,7 @@ void refresh(){
  ListView_SetItemState(listBox,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
  ListView_SetItemCountEx(listBox,(int)visible.size(),0);InvalidateRect(listBox,nullptr,TRUE);
  SetWindowTextW(pathBar,current?current->file.c_str():L"");
- if(!busy)setStatus(!current?L"就绪":current->locked?L"文件名已加密，点击解压后输入密码":to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes)+(current->seven?L"     风帆 7Z 解码":current->fast?L"     ZIP 并行解压":L"     兼容模式"));
+ if(!busy)setStatus(!current?L"就绪":current->locked?L"文件名已加密，点击解压后输入密码":to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes)+(current->seven?L"     panZip 7Z 解码":current->fast?L"     ZIP 并行解压":L"     兼容模式"));
 }
 void controls(){
  for(auto b:buttons){
@@ -87,7 +87,7 @@ void finish(Result* item){
  unique_ptr<Result> r(item);task.join();KillTimer(win,1);SendMessageW(progress,PBM_SETMARQUEE,FALSE,0);
  SetWindowLongPtrW(progress,GWL_STYLE,GetWindowLongPtrW(progress,GWL_STYLE)&~PBS_MARQUEE);busy=false;
  if(r->opened&&!r->error.size()){
-  current=r->opened;SetWindowTextW(win,(current->file.filename().wstring()+L"  -  风帆压缩").c_str());
+  current=r->opened;SetWindowTextW(win,(current->file.filename().wstring()+L"  -  panZip").c_str());
   sortKey=-1;SetWindowTextW(query,L"");refresh();
  }
  controls();
@@ -259,7 +259,7 @@ void command(int id){
   RECT rc;GetWindowRect(GetDlgItem(win,id==NEWZIP&&GetFocus()==welcomeNew?111:id),&rc);POINT pos={rc.left,rc.bottom};
   if(id==ARCHIVE_MENU)popup({{ARCHIVE_ADD,L"添加文件…"},{ARCHIVE_RENAME,L"重命名…\tF2"},{ARCHIVE_DELETE,L"从包中删除…\tDel"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑 UTF-8 文本…\tCtrl+Enter"},{0,L""},{COMMENT,L"查看注释"}},pos);
   else if(id==NEWZIP)popup({{ADD_DIR,L"压缩文件夹…"},{100,L"压缩文件…\tCtrl+N"},{0,L""},{SECURE_FILES,L"加密压缩文件…（AES-256）"},{SECURE_DIR,L"加密压缩文件夹…"},{0,L""},{ADV_DIR,L"高级压缩文件夹…"},{ADV,L"高级压缩文件…（加密、分卷）"}},pos);
-  else popup({{CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},{BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{ZIP_THREADS,L"ZIP 解压线程"},{0,L""},{UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},{CPAUTO,L"文件名编码    自动"},{CPGB,L"文件名编码    简体中文 GBK"},{CPUTF,L"文件名编码    UTF-8"},{CPJP,L"文件名编码    日文 Shift-JIS"},{0,L""},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{SHELLMENU,L"资源管理器右键菜单…"},{AUTO_UPDATE,L"自动更新"},{CHECK_UPDATE,L"检查更新"},{HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于风帆压缩"}},pos);return;
+  else popup({{CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},{BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{ZIP_THREADS,L"ZIP 解压线程"},{0,L""},{UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},{CPAUTO,L"文件名编码    自动"},{CPGB,L"文件名编码    简体中文 GBK"},{CPUTF,L"文件名编码    UTF-8"},{CPJP,L"文件名编码    日文 Shift-JIS"},{0,L""},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{SHELLMENU,L"资源管理器右键菜单…"},{AUTO_UPDATE,L"自动更新"},{CHECK_UPDATE,L"检查更新"},{HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于 panZip"}},pos);return;
  }
  if(id==SECURE_FILES){compressFiles(choose(false,true),false,true);return;}
  if(id==SECURE_DIR){auto p=pickFolder(L"选择要加密的文件夹");if(!p.empty())compressFiles({p},false,true);return;}
@@ -267,7 +267,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"风帆压缩   1.7   x64\n\n常用 7Z 使用风帆解码器\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于风帆压缩",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   1.7.1   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
  if(id==SHELLMENU){shellIntegration(win);return;}
  if(id==HELPDOC||id==LICENSES){
   Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";
@@ -280,7 +280,7 @@ void command(int id){
   if(!fs::is_directory(p))p=p.parent_path();
   if(fs::is_directory(p))ShellExecuteW(win,L"open",p.c_str(),nullptr,nullptr,SW_SHOW);return;
  }
- if(id==CLEAR){current.reset();SetWindowTextW(query,L"");SetWindowTextW(win,L"风帆压缩");refresh();controls();return;}
+ if(id==CLEAR){current.reset();SetWindowTextW(query,L"");SetWindowTextW(win,L"panZip");refresh();controls();return;}
  if(id==RECOVER){recoverDialog();return;}
  if(!current){if(id)command(OPEN);return;}
  auto a=current;
@@ -536,10 +536,10 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
  appInst=inst;OleInitialize(nullptr);Gdiplus::GdiplusStartupInput input;ULONG_PTR token;Gdiplus::GdiplusStartup(&token,&input,nullptr);
  INITCOMMONCONTROLSEX common{sizeof(common),ICC_LISTVIEW_CLASSES|ICC_PROGRESS_CLASS};InitCommonControlsEx(&common);
  dpi=screenDpi();logo=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(1),IMAGE_ICON,px(64),px(64),0);
- WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=proc;wc.lpszClassName=L"FengZipWindow";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=logo;wc.hbrBackground=(HBRUSH)GetStockObject(WHITE_BRUSH);RegisterClassW(&wc);
+ WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=proc;wc.lpszClassName=L"panZipWindow";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=logo;wc.hbrBackground=(HBRUSH)GetStockObject(WHITE_BRUSH);RegisterClassW(&wc);
  RECT r;SystemParametersInfoW(SPI_GETWORKAREA,0,&r,0);
  int width=min<int>(px(1010),r.right-r.left-px(32)),height=min<int>(px(645),r.bottom-r.top-px(36));
- auto w=CreateWindowExW(0,wc.lpszClassName,L"风帆压缩",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,(r.right+r.left-width)/2,(r.bottom+r.top-height)/2,width,height,nullptr,nullptr,inst,nullptr);
+ auto w=CreateWindowExW(0,wc.lpszClassName,L"panZip",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,(r.right+r.left-width)/2,(r.bottom+r.top-height)/2,width,height,nullptr,nullptr,inst,nullptr);
  check(w,L"无法打开主窗口。");ShowWindow(w,show);UpdateWindow(w);SetTimer(w,updates::timer,1000,nullptr);
  auto action=args.empty()?menu::Root:menu::parse(args.front());
  if(action!=menu::Root){

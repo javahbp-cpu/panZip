@@ -9,7 +9,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 base = Path(__file__).resolve().parents[1]
-binary = base / os.environ.get('FENGZIP_TEST_BIN', 'FengZip.exe')
+binary = base / os.environ.get('FENGZIP_TEST_BIN', 'panZip.exe')
 if ctypes.windll.shell32.IsUserAnAdmin():
     raise SystemExit('Run the portability check from a non-elevated terminal.')
 
@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as work:
     scratch = root / '临时 目录'
     app_dir.mkdir()
     scratch.mkdir()
-    app = app_dir / '风帆 压缩.exe'
+    app = app_dir / '便携 压缩.exe'
     shutil.copyfile(binary, app)
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(('JAVA', 'JDK', 'JRE', 'CLASSPATH', '_JAVA'))}

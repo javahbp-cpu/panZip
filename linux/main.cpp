@@ -19,7 +19,7 @@ static int cli(QStringList args){
         else break;
     }
     if(args.size()<2){
-        std::cout<<"fengzip [--threads=1..64] [--password-stdin] --list FILE | --test FILE | --extract FILE DIR | --pack ARCHIVE FILE...\n";
+        std::cout<<"panzip [--threads=1..64] [--password-stdin] --list FILE | --test FILE | --extract FILE DIR | --pack ARCHIVE FILE...\n";
         return args.contains("--help")?0:2;
     }
     if(password){
@@ -83,7 +83,7 @@ class Window final:public QMainWindow {
         auto callback=std::move(complete);
         if(!error.isEmpty()){
             status->setText(error=="已取消"?error:"操作未完成");
-            if(error!="已取消")QMessageBox::warning(this,"风帆压缩",error.left(1500));
+            if(error!="已取消")QMessageBox::warning(this,"panZip",error.left(1500));
         }else{
             status->setText(result);
             if(callback)callback();
@@ -92,7 +92,7 @@ class Window final:public QMainWindow {
     void open(QString path){
         start("正在读取目录",{},[this,path](Task &t){contents=inspect(path,t);},[this,path]{
             current=path;encrypted=false;
-            setWindowTitle(QFileInfo(path).fileName()+" — 风帆压缩");
+            setWindowTitle(QFileInfo(path).fileName()+" — panZip");
             tree->clear();search->clear();tree->setUpdatesEnabled(false);U sum=0;
             for(auto &m:contents){
                 if(m.path.isEmpty())continue;
@@ -105,11 +105,11 @@ class Window final:public QMainWindow {
         });
     }
     QByteArray ask(bool &ok,bool confirm){
-        auto key=QInputDialog::getText(this,"风帆压缩","压缩包密码",QLineEdit::Password,{},&ok);
+        auto key=QInputDialog::getText(this,"panZip","压缩包密码",QLineEdit::Password,{},&ok);
         if(!ok||key.isEmpty()){ok=false;return {};}
         if(confirm){
             auto again=QInputDialog::getText(this,"加密 ZIP","再次输入密码",QLineEdit::Password,{},&ok);
-            if(ok&&again!=key){ok=false;QMessageBox::warning(this,"风帆压缩","两次输入的密码不一致。");}
+            if(ok&&again!=key){ok=false;QMessageBox::warning(this,"panZip","两次输入的密码不一致。");}
         }
         return key.toUtf8();
     }
@@ -177,7 +177,7 @@ class Window final:public QMainWindow {
     }
 public:
     Window(){
-        setWindowTitle("风帆压缩");resize(920,560);setMinimumSize(700,380);setAcceptDrops(true);
+        setWindowTitle("panZip");resize(920,560);setMinimumSize(700,380);setAcceptDrops(true);
         auto bar=addToolBar("常用操作");bar->setMovable(false);bar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         bar->setIconSize(QSize(24,24));
         auto button=[&](QString name,QStyle::StandardPixmap icon,const QKeySequence &key,auto fn){
@@ -233,7 +233,7 @@ int main(int argc,char **argv){
             QCoreApplication app(argc,argv);return cli(app.arguments().mid(1));
         }
         QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
-        QApplication app(argc,argv);app.setApplicationName("FengZip");app.setWindowIcon(QIcon::fromTheme("fengzip"));
+        QApplication app(argc,argv);app.setApplicationName("panZip");app.setWindowIcon(QIcon::fromTheme("panzip"));
         Window w;w.show();
         auto args=app.arguments().mid(1);
         if(args==QStringList{"--ui-test"}){

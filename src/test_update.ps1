@@ -1,7 +1,8 @@
 param(
- [string]$Exe=(Join-Path $PSScriptRoot '../FengZip.exe'),
- [string]$Manifest=(Join-Path $PSScriptRoot '../build/FengZip.update'),
- [switch]$Live
+ [string]$Exe=(Join-Path $PSScriptRoot '../panZip.exe'),
+ [string]$Manifest=(Join-Path $PSScriptRoot '../build/panZip.update'),
+ [switch]$Live,
+ [switch]$Legacy
 )
 $ErrorActionPreference='Stop'
 $exePath=(Resolve-Path -LiteralPath $Exe).Path
@@ -16,6 +17,10 @@ try {
  $rc=Join-Path $dir 'old.rc'
  $res=Join-Path $dir 'old.res'
  $meta=(Get-Content ../src/app.rc -Raw) -replace '(?s)^.*?1 VERSIONINFO','1 VERSIONINFO' -replace '(?m)VERSION [0-9,]+','VERSION 1,5,0,0' -replace 'FileVersion", "[0-9.]+','FileVersion", "1.5.0'
+ # 旧版只有中文版本资源，升级时必须能识别它。
+ if($Legacy) {
+  $meta=$meta -replace '(?s)  BLOCK "040904b0".*?  BLOCK "080404b0"', '  BLOCK "080404b0"' -replace '0x409,1200','0x804,1200'
+ }
  [IO.File]::WriteAllText($rc,$meta,[Text.UTF8Encoding]::new($false))
  & "$bin/windres.exe" -c 65001 $rc -O coff -o $res
  if($LASTEXITCODE){throw 'fixture rc'}

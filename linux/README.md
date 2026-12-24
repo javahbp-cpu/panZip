@@ -1,4 +1,4 @@
-# 风帆压缩 1.5 · Linux 预览版
+# panZip 1.5.1 · Linux 预览版
 
 面向统信 UOS、银河麒麟等 Linux 桌面。请先确认 CPU 架构、系统库及桌面版本。Windows 的单文件 EXE 只适用于 Windows。
 
@@ -8,7 +8,7 @@
 | aarch64 | arm64 | 同上 |
 | loongarch64 | loong64 | 龙芯新 ABI LP64D，glibc 2.36、Qt 5.15 Widgets、libarchive.so.13、libzip.so.5、GLIBCXX_3.4.32 |
 
-- 已有对应运行库时，解开 tar.gz，在 FengZip 文件夹双击 `fengzip`，也可在终端执行 `./fengzip`。无需管理员权限，不修改系统菜单。可用 `ldd ./fengzip` 检查缺少的库。
+- 已有对应运行库时，解开 tar.gz，在 panZip 文件夹双击 `panzip`，也可在终端执行 `./panzip`。无需管理员权限，不修改系统菜单。可用 `ldd ./panzip` 检查缺少的库。
 - 使用系统包管理器打开与系统匹配的 DEB 或 RPM 安装包，可安装应用图标、打开方式、DDE 文件管理器右键配置和 Peony 3 菜单插件。系统安装通常需要管理员授权。安装后可重新登录桌面。菜单能否显示取决于文件管理器的版本、插件路径及配置。
 - 若提示缺少依赖，请使用发行版提供的兼容软件包或从源码构建。不要强行忽略依赖。龙芯旧 ABI 和 MIPS 未适配。
 
@@ -19,10 +19,10 @@
 ZIP 按文件并行读取。工具栏默认自动选择线程数，也可手动选到 64。实际工作线程数受条目数量和内存预算限制。7Z 等格式使用系统 libarchive 顺序读取，支持的格式和加密方式以系统库为准。请勿依赖本版处理加密 7Z、分卷包、链接或特殊文件。旧版 libzip 写入 ZIP 时，取消操作可能需要等当前写入结束。
 
 ```sh
-./fengzip --list 资料.7z
-./fengzip --test 资料.7z
-./fengzip --threads=64 --extract 资料.zip 输出目录
-./fengzip --pack 资料.tar.gz 资料目录
+./panzip --list 资料.7z
+./panzip --test 资料.7z
+./panzip --threads=64 --extract 资料.zip 输出目录
+./panzip --pack 资料.tar.gz 资料目录
 ```
 
 脚本可在命令前加 `--password-stdin` 从标准输入读一行密码。命令行无需图形会话。Windows 版的预览编辑、修复、Defender 扫描和凭据管理未移植。
@@ -38,7 +38,7 @@ make check-menu PEONY_INCLUDE=/usr/include/peony-qt
 make install DESTDIR="$PWD/stage"
 ```
 
-发布脚本使用 readelf、dpkg-deb 和 rpmbuild。以 x86_64 为例，已编译主程序和菜单插件后执行 `bash package.sh amd64 ./fengzip ./libfengzip-menu.so ../build/release`。脚本以发布版的系统库版本为基准，改用其他发行版构建时应同步核对依赖。
+发布脚本使用 readelf、dpkg-deb 和 rpmbuild。以 x86_64 为例，已编译主程序和菜单插件后执行 `bash package.sh amd64 ./panzip ./libpanzip-menu.so ../build/release`。脚本以发布版的系统库版本为基准，改用其他发行版构建时应同步核对依赖。
 
 ## 验证范围
 

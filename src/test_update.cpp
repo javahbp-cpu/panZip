@@ -25,7 +25,7 @@ int wmain(int argc,wchar_t** argv){
   reject([]{split(L"https://github.com:8443/x");});
   if(S(argv[1])==L"--check-asset"){
    auto rel=verify(loadFile(argv[2]));
-   Package sample{rel,download(S(releases)+L"v"+decode(rel.tag)+L"/FengZip.exe",rel.size,{})};
+   Package sample{rel,download(S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe",rel.size,{})};
    sample.validate();cout<<"GitHub asset PASS"<<endl;return 0;
   }
   auto text=loadFile(argv[1]),app=loadFile(argv[2]);auto rel=verify(text);
@@ -35,7 +35,7 @@ int wmain(int argc,wchar_t** argv){
   int calls=0;
   auto mock=[&](S url,size_t cap){
    ++calls;if(url==manifestUrl)return text;
-   check(cap==app.size()&&url==S(releases)+L"v"+decode(rel.tag)+L"/FengZip.exe",L"download route");return app;
+   check(cap==app.size()&&url==S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe",L"download route");return app;
   };
   check(fetch(parse(rel.tag),mock).data.empty()&&fetch({99,0,0},mock).data.empty()&&calls==2,L"downgrade");
   auto pkg=fetch({1,5,0},mock);pkg.validate();

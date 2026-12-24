@@ -33,7 +33,7 @@ void testShell(const P& root){
  check(read(work/L"说明 (2).txt")=="B"&&read(a)=="A",L"no overwrite");
  cout<<"quick pack ZIP/7Z, 3 extraction modes, collisions PASS"<<endl;
  wchar_t self[32768];GetModuleFileNameW(nullptr,self,32768);
- auto dll=read(home/L"build/FengZipShell.dll");
+ auto dll=read(home/L"build/panZipShell.dll");
  auto previous=integration::classes+L"*\\shell\\FengZip.Pack";
  {
   TestRegistry test;
@@ -43,19 +43,30 @@ void testShell(const P& root){
   integration::removeLegacy(old);
   check(integration::legacy(self).empty()&&integration::registered(app)&&integration::get(integration::verb,L"MultiSelectModel")==L"Player",L"registered");
  }
- for(auto version:{"1.3.0","1.4.0","1.5.0","1.6.0"}){
+ for(auto version:{"1.3.0","1.4.0","1.5.0","1.6.0","1.7.0"}){
   TestRegistry test;
-  auto prev=root/L"Shell"/version,next=root/L"Shell/1.7.0";
-  integration::install(prev,self,dll);
+  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/1.7.1";
+  auto setupLegacy=[&]{
+   fs::create_directories(prev);
+   write(prev/L"FengZip.exe","old");write(prev/L"FengZipShell.dll","old");
+   integration::put(integration::verb,L"ExplorerCommandHandler",integration::guid);
+   integration::put(integration::verb,L"MUIVerb",L"FengZip");
+   integration::put(integration::handler,nullptr,(prev/L"FengZipShell.dll").wstring());
+  };
+  setupLegacy();
   check(integration::previousFolder(next)==prev,L"previous registration detection");
   bool failed=false;
   try{integration::install(next,root/L"missing.exe",dll);}catch(const S&){failed=true;}
   check(failed&&integration::registered(prev)&&fs::exists(prev/L"FengZip.exe"),L"keep old shell after failed upgrade");
+  check(integration::get(integration::verb,L"MUIVerb")==L"FengZip",L"keep old title after failure");
   check(integration::install(next,self,dll)&&integration::registered(next)&&!fs::exists(prev),L"shell upgrade");
+  check(integration::get(integration::verb,L"MUIVerb")==L"panZip",L"updated menu title");
   check(integration::remove(next),L"remove updated menu");
+  setupLegacy();
+  check(integration::remove(prev)&&!fs::exists(prev),L"remove legacy menu");
   cout<<"shell "<<version<<" upgrade and failure rollback PASS"<<endl;
  }
- HMODULE mod=LoadLibraryW((app/L"FengZipShell.dll").c_str());check(mod,L"load dll");
+ HMODULE mod=LoadLibraryW((app/L"panZipShell.dll").c_str());check(mod,L"load dll");
  auto factory=(decltype(&DllGetClassObject))GetProcAddress(mod,"DllGetClassObject");
  auto unload=(decltype(&DllCanUnloadNow))GetProcAddress(mod,"DllCanUnloadNow");
  IClassFactory* f=nullptr;
@@ -64,7 +75,8 @@ void testShell(const P& root){
  f->Release();check(unload()==S_FALSE,L"lifetime");
  EXPCMDFLAGS flags;cmd->GetFlags(&flags);check(flags==ECF_HASSUBCOMMANDS,L"submenu");
  auto plain=selectionOf({a,b}),archives=selectionOf({zip,seven}),only=selectionOf({zip});
- PWSTR icon=nullptr;check(SUCCEEDED(cmd->GetIcon(plain,&icon))&&S(icon)==(app/L"FengZip.exe").wstring()+L",0",L"icon");CoTaskMemFree(icon);
+ PWSTR label=nullptr;check(SUCCEEDED(cmd->GetTitle(plain,&label))&&S(label)==L"panZip",L"menu title");CoTaskMemFree(label);
+ PWSTR icon=nullptr;check(SUCCEEDED(cmd->GetIcon(plain,&icon))&&S(icon)==(app/L"panZip.exe").wstring()+L",0",L"icon");CoTaskMemFree(icon);
  IEnumExplorerCommand* commands=nullptr;check(SUCCEEDED(cmd->EnumSubCommands(&commands)),L"enum");
  for(int i=1;i<menu::Count;i++){
   IExplorerCommand* item=nullptr;check(commands->Next(1,&item,nullptr)==S_OK,L"next");
@@ -83,7 +95,7 @@ void testShell(const P& root){
  cout<<"COM icon, 8 commands, selection states, command line PASS"<<endl;
  {
   TestRegistry test;
-  integration::put(integration::handler,nullptr,(app/L"FengZipShell.dll").wstring());
+  integration::put(integration::handler,nullptr,(app/L"panZipShell.dll").wstring());
   integration::put(integration::verb,L"ExplorerCommandHandler",integration::guid);
   check(integration::remove(app)&&!integration::registered(app)&&integration::remove(app),L"remove");
   integration::put(integration::handler,nullptr,L"other.dll");

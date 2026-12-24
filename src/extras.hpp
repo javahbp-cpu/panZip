@@ -3,7 +3,7 @@
 HWND win,listBox,query,progress;
 HINSTANCE appInst;
 S field(HWND w){int n=GetWindowTextLengthW(w);S s(n+1,0);GetWindowTextW(w,s.data(),n+1);s.resize(n);return s;}
-void warning(S s,HWND w=nullptr){MessageBoxW(w?w:win,s.c_str(),L"风帆压缩",MB_OK|MB_ICONWARNING);}
+void warning(S s,HWND w=nullptr){MessageBoxW(w?w:win,s.c_str(),L"panZip",MB_OK|MB_ICONWARNING);}
 P pickFolder(S title,P initial={}){
  IFileOpenDialog* dialog=nullptr;P path;
  if(SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog)))){

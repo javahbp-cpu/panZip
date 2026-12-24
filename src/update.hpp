@@ -5,11 +5,11 @@
 #include "update_key.hpp"
 
 namespace updates {
-constexpr char version[]="1.7.0";
+constexpr char version[]="1.7.1";
 constexpr size_t limit=64u<<20;
 constexpr wchar_t settings[]=L"Software\\FengZip";
-constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/FengZip/releases/download/";
-constexpr wchar_t manifestUrl[]=L"https://github.com/javahbp-cpu/FengZip/releases/latest/download/FengZip.update";
+constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/panZip/releases/download/";
+constexpr wchar_t manifestUrl[]=L"https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.update";
 using Version=array<unsigned,3>;
 bool enabled(){
  DWORD v=1,n=sizeof(v);
@@ -92,7 +92,7 @@ Url split(const S& url){
 }
 string download(S url,size_t cap,stop_token stop){
  const S error=L"无法连接 GitHub，请检查网络和系统 TLS 支持。";
- Http session(WinHttpOpen(L"FengZip/1.7",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
+ Http session(WinHttpOpen(L"panZip/1.7.1",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
  check(session&&WinHttpSetTimeouts(session.get(),3500,4000,5000,5000),error);
  DWORD tls=WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
  check(WinHttpSetOption(session.get(),WINHTTP_OPTION_SECURE_PROTOCOLS,&tls,sizeof(tls)),error);
@@ -128,8 +128,10 @@ Version fileVersion(const P& file){
  check(n&&n<1024*1024,L"无法读取版本。");
  vector<char> buf(n);void* value=nullptr;UINT size=0;
  check(GetFileVersionInfoW(file.c_str(),0,n,buf.data())&&
-       VerQueryValueW(buf.data(),L"\\StringFileInfo\\080404b0\\ProductName",&value,&size)&&
-       size==8&&wstring_view((wchar_t*)value,7)==L"FengZip"&&
+       ((VerQueryValueW(buf.data(),L"\\StringFileInfo\\040904b0\\ProductName",&value,&size)&&
+         size==7&&wstring_view((wchar_t*)value,6)==L"panZip")||
+        (VerQueryValueW(buf.data(),L"\\StringFileInfo\\080404b0\\ProductName",&value,&size)&&
+         size==8&&wstring_view((wchar_t*)value,7)==L"FengZip"))&&
        VerQueryValueW(buf.data(),L"\\",&value,&size)&&size>=sizeof(VS_FIXEDFILEINFO),L"程序版本信息不匹配。");
  auto info=(VS_FIXEDFILEINFO*)value;
  return {HIWORD(info->dwFileVersionMS),LOWORD(info->dwFileVersionMS),HIWORD(info->dwFileVersionLS)};
@@ -144,7 +146,7 @@ struct Package{
 template<class Get> Package fetch(Version installed,Get get){
  auto rel=verify(get(manifestUrl,512));
  if(parse(rel.tag)<=installed)return {};
- Package pkg{rel,get(S(releases)+L"v"+decode(rel.tag)+L"/FengZip.exe",rel.size)};
+ Package pkg{rel,get(S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe",rel.size)};
  pkg.validate();return pkg;
 }
 S hex(string_view data){

@@ -223,7 +223,7 @@ inline QString unpack(const QString &file,const QString &parent,bool test,Task &
         require(QDir().mkpath(parent),"无法创建目标目录。");
         QStorageInfo disk(parent);
         require(disk.bytesAvailable()<0||bytes<=U(disk.bytesAvailable()),"可用磁盘空间不足。");
-        temp.reset(new QTemporaryDir(parent+"/.fengzip-XXXXXX"));
+        temp.reset(new QTemporaryDir(parent+"/.panzip-XXXXXX"));
         require(temp->isValid(),"无法创建暂存目录。");root=temp->path();
         for(const auto &dir:dirs)require(QDir(root).mkpath(dir),"无法创建目录："+dir);
     }

@@ -62,8 +62,8 @@ def check(path):
     print(path.name, count, 'imports, missing:', ', '.join(missing) or 'none')
     return missing
 
-app = base / os.environ.get('FENGZIP_TEST_BIN', 'FengZip.exe')
-payloads = [build/'FengZipShell.dll'] + [build/'7zip-26.06'/f for f in ('7z.exe','7zG.exe','7z.dll','7z.sfx')]
+app = base / os.environ.get('FENGZIP_TEST_BIN', 'panZip.exe')
+payloads = [build/'panZipShell.dll'] + [build/'7zip-26.06'/f for f in ('7z.exe','7zG.exe','7z.dll','7z.sfx')]
 binary = app.read_bytes()
 for file in payloads + [base/'src/manifest.xml']:
     assert file.read_bytes() in binary, f'Embedded bytes differ: {file.name}'

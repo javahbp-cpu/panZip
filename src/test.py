@@ -1,9 +1,9 @@
-"""FengZip Windows smoke and integrity tests. Uses only a disposable directory."""
+"""panZip Windows smoke and integrity tests. Uses only a disposable directory."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import os, subprocess, zipfile
 base=Path(__file__).resolve().parents[1]
-app=base/os.environ.get('FENGZIP_TEST_BIN','FengZip.exe')
+app=base/os.environ.get('FENGZIP_TEST_BIN','panZip.exe')
 def call(*args,ok=True):
     p=subprocess.run([app,*args],capture_output=True,timeout=90)
     assert (p.returncode==0 if ok else p.returncode==1),(args,p.returncode,p.stderr.decode('utf-16le',errors='replace'))
@@ -73,7 +73,7 @@ with TemporaryDirectory(dir=base/'build') as tmp:
         assert not (root/'no.txt').exists()
     print('unsafe names blocked PASS')
     encrypted=root/'protected.7z'
-    subprocess.run([base/'build/7zip-26.06/7z.exe','a','-pFengZipDummyTestOnly','-mhe=on',encrypted,src],capture_output=True,check=True)
+    subprocess.run([base/'build/7zip-26.06/7z.exe','a','-ppanZipDummyTestOnly','-mhe=on',encrypted,src],capture_output=True,check=True)
     call('--extract',encrypted,out,ok=False)
     print('encrypted directory not silently read PASS')
 

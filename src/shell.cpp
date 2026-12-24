@@ -16,7 +16,7 @@ path application(){
  wchar_t file[32768];
  DWORD n=GetModuleFileNameW(module,file,std::size(file));
  if(!n||n==std::size(file))throw E_FAIL;
- return path(file).parent_path()/L"FengZip.exe";
+ return path(file).parent_path()/L"panZip.exe";
 }
 template<class Interface> class ComObject:public Interface{
  std::atomic<ULONG> refs{1};
