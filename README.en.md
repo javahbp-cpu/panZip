@@ -8,7 +8,7 @@
 </h1>
 
 <p align="center">
-  Preview ZIP, 7Z and RAR archives and drag out just the files you need.<br>One portable EXE. No installation or admin rights required.
+  A free, portable file archiver for Windows. Preview ZIP, 7Z and RAR files before extracting.<br>One EXE. No installation or admin rights required.
 </p>
 
 <p align="center">
@@ -43,20 +43,20 @@ Each result comes from one timed run on the same Windows PC. Timing stopped at p
 
 <a id="quick-start"></a>
 
-## Quick start
+## How to open RAR, 7Z and ZIP files
 
-On Windows 7 SP1, 10 or 11 (x64), download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe) and run it from a folder you can write to. The interface is in Simplified Chinese.
+On Windows 7 SP1, 10 or 11 (x64), download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe) and run it from a folder you can write to. Drag an archive into the window or press `Ctrl + O` to open it. The interface is in Simplified Chinese.
 
 | Task | How |
 | --- | --- |
 | Extract a few files | Search with `Ctrl + F`, preview images or text with `F4` and drag files into Explorer. |
 | Extract everything | Click **解压到** and choose a folder. This extracts the whole archive even when the list is filtered. |
-| Extract several archives | Drag them in together. Choose separate folders or **智能解压** for automatic sorting. |
+| Extract several archives | Drag them in together and pick a destination. panZip sorts the files automatically. |
 | Create a ZIP or 7Z archive | Click **新建**, add files or folders and choose the format. Use **加密压缩** to set a password. |
 
 ### File Explorer integration
 
-To add the Explorer submenu, open **工具 → 资源管理器右键菜单** and confirm. On Windows 11, choose **Show more options** or press `Shift + F10`. The menu is optional, applies to the current user and leaves file associations alone. Use the same setting to upgrade an older menu or remove it.
+To add the Explorer submenu, open **工具 → 资源管理器右键菜单** and confirm. On Windows 11, choose **Show more options** or press `Shift + F10`. The menu is optional, applies to the current user and leaves file associations alone. To put each archive in its own folder, select the archives in Explorer and choose **panZip → 解压到同名文件夹**.
 
 ## Archive support
 
@@ -76,6 +76,36 @@ The status bar reads **panZip 7Z 解码** when the built-in C++17 decoder handle
 Encrypted or split 7Z archives, PPMd, unsupported methods and archives over the decoder's resource limits use the bundled 7-Zip engine. Creating or editing 7Z files also uses that engine. panZip unpacks it to a temporary directory on demand and cleans up on normal exit.
 
 Version 1.8.2 uses memory-mapped output for large ZIP entries on fixed drives and prioritizes small files on fast random-access storage.
+
+</details>
+
+## Extraction questions
+
+<details>
+<summary>Which part of a split archive should I open?</summary>
+
+Keep all parts together under their original names. For a set like `photos.7z.001` and `photos.7z.002`, open only the first part (`.001`).
+
+</details>
+
+<details>
+<summary>How do I fix garbled ZIP filenames?</summary>
+
+Under **工具 → 文件名编码**, try GBK or UTF-8 for Chinese names and Shift-JIS for Japanese names. Check the names in the file list before extracting.
+
+</details>
+
+<details>
+<summary>Will 64 threads speed up extraction?</summary>
+
+The ZIP extractor can process multiple files in parallel. It cannot split a single large file across workers. The ZIP thread limit does not affect 7Z decoding. [Compare extraction times](#benchmark)
+
+</details>
+
+<details>
+<summary>What if a ZIP file fails to extract?</summary>
+
+Press `F5` to check the archive. Try **工具 → 兼容模式解压** for compatibility issues. If the ZIP is damaged, download it again if possible. Otherwise, **工具 → 修复 ZIP** can save entries that pass verification to a new archive.
 
 </details>
 
