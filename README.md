@@ -18,12 +18,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 panZip.exe"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 panZip.exe"></a>
   &nbsp; <a href="#quick-start"><img src="./assets/start.svg" width="156" height="50" alt="快速上手"></a>
 </p>
 
 <p align="center">
-  Windows x64 · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.0">v1.8.0 版本说明与校验值</a>
+  Windows x64 · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.1">v1.8.1 版本说明与校验值</a>
   &nbsp; · &nbsp; <a href="#linux">Linux 预览版</a>
   &nbsp; · &nbsp; <a href="#benchmark">解压实测</a>
   &nbsp; · &nbsp; <a href="./使用说明.txt">使用手册</a>
@@ -35,7 +35,7 @@
 
 ## 第一次用
 
-下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip.exe)，放到你常用的文件夹。发布页还有更新清单和兼容旧版的附件，只下载 `panZip.exe` 就够了。
+下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip.exe)，放到你常用的文件夹。发布页还有更新清单和兼容旧版的附件，只下载 `panZip.exe` 就够了。
 
 双击打开 panZip，把压缩包拖进窗口。选中图片或文本按 `F4` 预览。只要其中几份文件，选中后拖到资源管理器就能取出来。想整包解开，点「解压到」。
 
@@ -94,18 +94,20 @@
 | 7-Zip 26.06 | 0.346 s | 0.410 s | 167.10 s |
 | WinRAR 7.30 | 0.324 s | 1.058 s | 202.95 s |
 
-其他三款取首轮计时，panZip 更新后单独复测。20.15 GiB ZIP64 包解压后有 10,695 个文件，panZip 用了 152.78 秒，比 Bandizip 慢 11.98 秒。电脑正常使用，磁盘负载和缓存会影响排名。[查看测试环境、复测脚本和每轮用时](./benchmarks/README.md)
+表中使用三款对照工具的首轮计时和 panZip 1.8.0 的单独复测结果。1.8.1 修复了更新连接，解压代码没变。20.15 GiB ZIP64 包解压后有 10,695 个文件，panZip 用了 152.78 秒，比 Bandizip 慢 11.98 秒。电脑正常使用，磁盘负载和缓存会影响排名。[查看测试环境、复测脚本和每轮用时](./benchmarks/README.md)
 
 ## 更新与下载安全
 
 从 1.6 起，panZip 打开窗口后会检查 GitHub 正式版，之后每 30 分钟检查一次。新版在后台下载，签名和 SHA-256 都通过后，等你正常退出再替换，下次打开就能用。命令行任务不检查更新。程序不会安装常驻服务，也不会向 GitHub 发送压缩包信息。
+
+1.8.1 会读取当前 Windows 用户已启用的手动代理和例外列表。若旧版本直连 GitHub 超时，先手动下载一次新版。
 
 在「工具 → 自动更新」里可以关掉自动检查。想立即检查，点「工具 → 检查更新」。如果你还在用 1.5 或更早的版本，需要先手动下载一次。
 
 <details>
 <summary>Windows 提示“未知发布者”，怎么核对文件？</summary>
 
-目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.0)的 SHA-256 对照。两边不一致就不要运行。
+目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.1)的 SHA-256 对照。两边不一致就不要运行。
 
 ```powershell
 Get-FileHash ./panZip.exe -Algorithm SHA256
@@ -157,9 +159,9 @@ Windows 7 SP1、10 和 11 的 x64 版本共用一个 EXE。32 位 Windows 不支
 
 | CPU | DEB 安装包 | RPM 安装包 | 免安装压缩包 |
 | --- | --- | --- | --- |
-| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-amd64.tar.gz) |
-| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-arm64.tar.gz) |
-| 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/panZip-1.5.1-linux-loong64.tar.gz) |
+| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-amd64.tar.gz) |
+| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-arm64.tar.gz) |
+| 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-loong64.tar.gz) |
 
 DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要管理员授权。没有管理员权限，可以下载 tar.gz，解开后运行 `panzip`。系统需要有 Qt 5 Widgets、libarchive 和对应版本的 libzip。
 
@@ -243,4 +245,4 @@ python src/test_seven.py
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.0/7z2606-src.tar.xz)。
+许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/7z2606-src.tar.xz)。

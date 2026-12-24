@@ -16,6 +16,11 @@ int wmain(int argc,wchar_t** argv){
  try{
   if(argc!=3)return 2;
   executable=fs::absolute(argv[0]);home=executable.parent_path();
+  // 只读网络测试在隔离 HKCU 之前运行，保留系统中实际的用户代理设置。
+  if(S(argv[1]).find(L"live.update")!=S::npos){
+   auto live=fetch({1,5,0},[](S url,size_t cap){return download(url,cap,{});});
+   check(live.data==loadFile(argv[2]),L"live download mismatch");cout<<"GitHub update PASS"<<endl;
+  }
   TestRegistry isolated;
   check(enabled(),L"default disabled");enable(false);check(!enabled(),L"disable");enable(true);
   check(parse("1.10.0")>parse("1.9.9"),L"version order");
@@ -41,10 +46,6 @@ int wmain(int argc,wchar_t** argv){
   auto pkg=fetch({1,5,0},mock);pkg.validate();
   pkg.data.back()^=1;reject([&]{pkg.validate();});pkg.data.pop_back();reject([&]{pkg.validate();});
   cout<<"version, settings, HTTPS, signature, hash, truncation and no downgrade PASS"<<endl;
-  if(S(argv[1]).find(L"live.update")!=S::npos){
-   auto live=fetch({1,5,0},[](S url,size_t cap){return download(url,cap,{});});
-   check(live.data==app,L"live download mismatch");cout<<"GitHub update PASS"<<endl;
-  }
   checker.manual=false;checker.pkg=fetch({1,5,0},mock);
   enable(false);checker.close();check(!fs::exists(pending(home,rel.sha)),L"disabled update");
   enable(true);checker.close();
