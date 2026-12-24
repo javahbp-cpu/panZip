@@ -9,13 +9,13 @@
   <a href="#linux">统信 UOS / 银河麒麟等 Linux 桌面预览版</a>
 </p>
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 FengZip.exe"></a>
+  <a href="https://github.com/javahbp-cpu/FengZip/releases/download/v1.6.0/FengZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 FengZip.exe"></a>
   &nbsp;
   <a href="#quick-start"><img src="./assets/start.svg" width="156" height="50" alt="快速上手"></a>
 </p>
 <p align="center">
-  Windows 10 / 11 x64 · Windows 7 SP1 x64 兼容版 &nbsp; · &nbsp; v1.5.0 &nbsp; · &nbsp;
-  <a href="https://github.com/javahbp-cpu/FengZip/releases/tag/v1.5.0">版本说明与校验值</a> &nbsp; · &nbsp;
+  Windows 10 / 11 x64 · Windows 7 SP1 x64 兼容版 &nbsp; · &nbsp; v1.6.0 &nbsp; · &nbsp;
+  <a href="https://github.com/javahbp-cpu/FengZip/releases/tag/v1.6.0">版本说明与校验值</a> &nbsp; · &nbsp;
   <a href="./使用说明.txt">使用手册</a>
 </p>
 
@@ -25,7 +25,7 @@
 
 ## Windows 第一次使用
 
-1. **下载** [FengZip.exe](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip.exe)，放到桌面或常用文件夹。只需这一个文件。
+1. **下载** [FengZip.exe](https://github.com/javahbp-cpu/FengZip/releases/download/v1.6.0/FengZip.exe)，放到桌面或常用文件夹。只需这一个文件。
 2. **双击打开**，把压缩包拖进窗口。想先看看内容，选中文件按 `F4`。
 3. **点击「解压到」**，选择保存位置。只想拿出几个文件，选中后拖到资源管理器即可。
 
@@ -35,13 +35,22 @@
 
 可以。Windows 版把 7-Zip 引擎打包在 EXE 中，第一次使用也无需联网下载。启动时会把组件写入用户临时目录，正常退出后自动清理。
 
+### Windows 自动更新
+
+**1.6 起默认开启。** 打开窗口约 1 秒后检查一次，之后每 30 分钟检查 GitHub 最新正式版。发现新版后后台下载，校验签名与 SHA-256，等正常退出时替换当前程序。下次打开就是新版。不会强制重启、添加常驻服务或上传压缩包信息。命令行任务不会检查更新。
+
+- **工具 → 自动更新** 可关闭或重新开启，设置保存在当前用户下。**工具 → 检查更新** 可主动检查并下载。
+- 需要程序目录可写，系统能够通过 HTTPS 访问 GitHub。下载未完成、签名错误或原文件被占用时保留原版。长时间占用可能留下待更新文件，下次更新时可复用。
+- 1.5 及以前的版本需要手动下载一次。右键菜单使用单独的程序副本，旧菜单需在新版主程序里升级一次。之后两个副本分别在运行时检查更新。
+- 首次下载只要 EXE。更新用的 `FengZip.update` 由程序自动获取。它的专用签名保护后续更新，不改变 Windows 对首次下载的发布者提示。
+
 ### 64 线程怎么开？
 
 多文件 ZIP 解压和测试默认按逻辑处理器数量、文件数量及内存预算自动调度。可在 **工具 → ZIP 解压线程** 调整当前窗口的上限，最高 64。单个文件不会被拆成 64 份。7Z 等格式由内置引擎处理。
 
 <a id="linux"></a>
 
-## Linux 预览版
+## Linux 预览版 1.5.0
 
 | CPU | DEB 安装包 | RPM 安装包 | 免安装压缩包 |
 | --- | --- | --- | --- |
@@ -49,7 +58,7 @@
 | ARM64 | [DEB](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip-1.5.0-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip-1.5.0-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip-1.5.0-linux-arm64.tar.gz) |
 | 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip-1.5.0-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip-1.5.0-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/FengZip-1.5.0-linux-loong64.tar.gz) |
 
-运行 `uname -m` 查看 CPU 架构。支持 ZIP、7Z、TAR、TAR.GZ 压缩和解压，提供 AES-256 加密 ZIP、搜索、批量解压和线程选择。DEB 和 RPM 包含 DDE 右键配置、Peony 3 菜单插件，安装通常需要管理员授权。tar.gz 可用普通用户运行，需要系统已有 Qt 5 Widgets、libarchive 和匹配的 libzip。
+Linux 预览版暂未加入自动更新。运行 `uname -m` 查看 CPU 架构。支持 ZIP、7Z、TAR、TAR.GZ 压缩和解压，提供 AES-256 加密 ZIP、搜索、批量解压和线程选择。DEB 和 RPM 包含 DDE 右键配置、Peony 3 菜单插件，安装通常需要管理员授权。tar.gz 可用普通用户运行，需要系统已有 Qt 5 Widgets、libarchive 和匹配的 libzip。
 
 已在 WSL 和 QEMU 用户态环境测试，尚未在统信、麒麟实机验证。请先查看 [Linux 运行库版本、安装与构建说明](./linux/README.md)。以下操作说明适用于 Windows。
 
@@ -61,7 +70,7 @@
 
 ## 右键压缩和解压
 
-打开 **工具 → 资源管理器右键菜单**，确认添加。如果开启过 1.3 或 1.4 版子菜单，或在同一路径开启过 1.2 版菜单，使用新版主程序点「是」可升级。选「否」只移除旧菜单。
+打开 **工具 → 资源管理器右键菜单**，确认添加。如果开启过 1.3、1.4 或 1.5 版子菜单，或在同一路径开启过 1.2 版菜单，使用新版主程序点「是」可升级。选「否」只移除旧菜单。
 
 选中文件或文件夹后，右键展开 **风帆压缩**。Windows 11 请先点「显示更多选项」，也可以直接按 `Shift + F10`。
 
@@ -108,14 +117,14 @@
 <details>
 <summary><strong>会改默认应用或添加右键菜单吗？</strong></summary>
 
-默认不会。启用菜单后，主程序副本和扩展 DLL 保存在当前用户的 `%LOCALAPPDATA%\FengZip\Shell\1.5.0`。无需管理员权限。要移除，关闭从菜单启动的窗口，再从「工具 → 资源管理器右键菜单」注销。资源管理器仍在使用 DLL 时，文件可能暂时保留。
+默认不会。启用菜单后，主程序副本和扩展 DLL 保存在当前用户的 `%LOCALAPPDATA%\FengZip\Shell\1.6.0`。无需管理员权限。要移除，关闭从菜单启动的窗口，再从「工具 → 资源管理器右键菜单」注销。资源管理器仍在使用 DLL 时，文件可能暂时保留。
 
 </details>
 
 <details>
 <summary><strong>Windows 提示发布者未知，怎样核对下载？</strong></summary>
 
-当前版本未做发布者数字签名。在下载目录打开 PowerShell，执行以下命令，将结果和[发布页](https://github.com/javahbp-cpu/FengZip/releases/tag/v1.5.0)的 SHA-256 对照。若结果不一致，请勿运行。
+当前版本未做发布者数字签名。在下载目录打开 PowerShell，执行以下命令，将结果和[发布页](https://github.com/javahbp-cpu/FengZip/releases/tag/v1.6.0)的 SHA-256 对照。若结果不一致，请勿运行。
 
 ```powershell
 Get-FileHash ./FengZip.exe -Algorithm SHA256
@@ -177,8 +186,22 @@ python src/test_portable.py
 
 </details>
 
+<details>
+<summary><strong>发布和验证 Windows 自动更新</strong></summary>
+
+正式版需要同时发布 `FengZip.exe` 和 `FengZip.update`，标签为 `v主版本.次版本.补丁号`。版本号须与资源和 `src/update.hpp` 一致。发布者在持有项目专用 Windows CNG 密钥的账户下运行以下命令。
+
+```powershell
+./src/sign_update.ps1
+./src/test_update.ps1
+```
+
+脚本核对公钥后，用 ECDSA P-256 和 SHA-256 签署包含平台、版本、长度和摘要的清单。仓库只保存公钥。发布后用 `./src/test_update.ps1 -Live` 通过 GitHub 正式下载地址复测。测试仅替换隔离目录中的模拟旧版。若签名密钥丢失，已有客户端无法信任新密钥，须手动安装含新公钥的版本。
+
+</details>
+
 ## 第三方组件
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/FengZip/releases/download/v1.5.0/7z2606-src.tar.xz)。
+许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/FengZip/releases/download/v1.6.0/7z2606-src.tar.xz)。

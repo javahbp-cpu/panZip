@@ -24,6 +24,7 @@ void prepareEngine(const P& dir){
 }
 #ifndef CORE_TEST
 #include "shell_install.hpp"
+#include "update.hpp"
 #include "window.hpp"
 #endif
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
@@ -34,6 +35,9 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);executable=path;home=executable.parent_path();
  int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);vector<S> args(argv+1,argv+argc);LocalFree(argv);
  try{
+#ifndef CORE_TEST
+  if(!args.empty()&&args[0]==L"--apply-update")return updates::apply(args);
+#endif
   Stage runtime(fs::temp_directory_path());prepareEngine(runtime.path);
   if(!args.empty()&&args[0].starts_with(L"--threads=")){
    auto value=args[0].substr(10);

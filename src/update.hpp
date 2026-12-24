@@ -1,0 +1,260 @@
+#pragma once
+#include <bcrypt.h>
+#include <winhttp.h>
+#include <array>
+#include "update_key.hpp"
+
+namespace updates {
+constexpr char version[]="1.6.0";
+constexpr size_t limit=64u<<20;
+constexpr wchar_t settings[]=L"Software\\FengZip";
+constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/FengZip/releases/download/";
+constexpr wchar_t manifestUrl[]=L"https://github.com/javahbp-cpu/FengZip/releases/latest/download/FengZip.update";
+using Version=array<unsigned,3>;
+bool enabled(){
+ DWORD v=1,n=sizeof(v);
+ auto rc=RegGetValueW(HKEY_CURRENT_USER,settings,L"AutoUpdate",RRF_RT_REG_DWORD,nullptr,&v,&n);
+ return rc==ERROR_FILE_NOT_FOUND||(rc==ERROR_SUCCESS&&v==1);
+}
+void enable(bool on){
+ DWORD value=on;
+ check(RegSetKeyValueW(HKEY_CURRENT_USER,settings,L"AutoUpdate",REG_DWORD,&value,sizeof(value))==ERROR_SUCCESS,L"无法保存自动更新设置。");
+}
+unsigned number(string_view s){
+ unsigned n=0;auto end=s.data()+s.size();auto r=from_chars(s.data(),end,n);
+ check(r.ec==errc{}&&r.ptr==end&&(s.size()==1||s.front()!='0'),L"更新清单的数字无效。");return n;
+}
+Version parse(string_view text){
+ Version v{};
+ for(int i=0;i<3;i++){
+  auto pos=text.find('.');
+  check((pos==string_view::npos)==(i==2),L"更新版本号无效。");
+  v[i]=number(text.substr(0,pos));check(v[i]<=65535,L"更新版本号过大。");
+  if(i!=2)text.remove_prefix(pos+1);
+ }
+ return v;
+}
+string bytes(string_view hex,size_t length){
+ check(hex.size()==length*2,L"更新清单字段长度不正确。");
+ string out(length,0);
+ for(size_t i=0;i<length;i++){
+  unsigned b=0;auto p=hex.data()+2*i;auto r=from_chars(p,p+2,b,16);
+  check(r.ec==errc{}&&r.ptr==p+2,L"更新清单编码无效。");out[i]=char(b);
+ }
+ return out;
+}
+struct Algorithm{
+ BCRYPT_ALG_HANDLE h=nullptr;
+ Algorithm(LPCWSTR name){check(BCryptOpenAlgorithmProvider(&h,name,nullptr,0)==0,L"系统加密组件不可用。");}
+ ~Algorithm(){BCryptCloseAlgorithmProvider(h,0);}
+};
+string digest(string_view data){
+ Algorithm alg(BCRYPT_SHA256_ALGORITHM);
+ DWORD size=0,n=0;
+ check(BCryptGetProperty(alg.h,BCRYPT_OBJECT_LENGTH,(PUCHAR)&size,sizeof(size),&n,0)==0,L"无法初始化校验。");
+ vector<UCHAR> object(size);
+ BCRYPT_HASH_HANDLE hash=nullptr;
+ check(BCryptCreateHash(alg.h,&hash,object.data(),size,nullptr,0,0)==0,L"无法创建校验。");
+ string result(32,0);
+ bool ok=BCryptHashData(hash,(PUCHAR)data.data(),ULONG(data.size()),0)==0&&
+         BCryptFinishHash(hash,(PUCHAR)result.data(),32,0)==0;
+ BCryptDestroyHash(hash);check(ok,L"无法完成 SHA-256 校验。");return result;
+}
+struct Release{string tag,sha;unsigned size;};
+// 清单签名绑定平台、版本、字节数和摘要。下载地址仅由内置仓库和数字版本生成。
+Release verify(string_view text){
+ check(text.size()<512,L"更新清单过大。");
+ auto next=[&](){
+  auto pos=text.find('|');check(pos!=string_view::npos,L"更新清单格式无效。");
+  auto part=text.substr(0,pos);text.remove_prefix(pos+1);return part;
+ };
+ auto payload=text;
+ check(next()=="FengZip-Windows-x64-v1",L"更新平台不匹配。");
+ string tag(next());parse(tag);
+ auto size=number(next());check(size>0&&size<=limit,L"更新文件大小无效。");
+ auto sha=bytes(next(),32),sig=bytes(text,64),pub=bytes(updateKey,72);
+ auto hash=digest(payload.substr(0,payload.size()-text.size()-1));
+ Algorithm alg(BCRYPT_ECDSA_P256_ALGORITHM);BCRYPT_KEY_HANDLE key=nullptr;
+ check(BCryptImportKeyPair(alg.h,nullptr,BCRYPT_ECCPUBLIC_BLOB,&key,(PUCHAR)pub.data(),ULONG(pub.size()),0)==0,L"更新公钥无效。");
+ bool ok=BCryptVerifySignature(key,nullptr,(PUCHAR)hash.data(),32,(PUCHAR)sig.data(),64,0)==0;
+ BCryptDestroyKey(key);check(ok,L"更新签名验证失败，已保留当前版本。");
+ return {tag,sha,size};
+}
+using Http=unique_ptr<void,decltype(&WinHttpCloseHandle)>;
+struct Url{S host,path;};
+Url split(const S& url){
+ URL_COMPONENTS c{sizeof(c)};c.dwHostNameLength=c.dwUrlPathLength=c.dwExtraInfoLength=DWORD(-1);
+ check(url.size()<16384&&WinHttpCrackUrl(url.c_str(),0,0,&c)&&c.nScheme==INTERNET_SCHEME_HTTPS&&c.nPort==443,L"更新链接不安全。");
+ S host(c.lpszHostName,c.dwHostNameLength),path(c.lpszUrlPath,c.dwUrlPathLength);
+ check(host==L"github.com"||host==L"release-assets.githubusercontent.com"||host==L"objects.githubusercontent.com",L"更新下载站点不受信任。");
+ if(c.dwExtraInfoLength)path.append(c.lpszExtraInfo,c.dwExtraInfoLength);
+ return {host,path};
+}
+string download(S url,size_t cap,stop_token stop){
+ const S error=L"无法连接 GitHub，请检查网络和系统 TLS 支持。";
+ Http session(WinHttpOpen(L"FengZip/1.6",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,nullptr,nullptr,0),WinHttpCloseHandle);
+ check(session&&WinHttpSetTimeouts(session.get(),3500,4000,5000,5000),error);
+ DWORD tls=WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+ check(WinHttpSetOption(session.get(),WINHTTP_OPTION_SECURE_PROTOCOLS,&tls,sizeof(tls)),error);
+ auto started=GetTickCount64();
+ auto active=[&]{check(!stop.stop_requested()&&GetTickCount64()-started<120000,L"更新已取消或超时。");};
+ for(int redirect=0;redirect<5;redirect++){
+  active();auto u=split(url);
+  Http server(WinHttpConnect(session.get(),u.host.c_str(),443,0),WinHttpCloseHandle);check(bool(server),error);
+  Http req(WinHttpOpenRequest(server.get(),L"GET",u.path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE|WINHTTP_FLAG_REFRESH),WinHttpCloseHandle);
+  DWORD disable=WINHTTP_DISABLE_REDIRECTS|WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;
+  check(req&&WinHttpSetOption(req.get(),WINHTTP_OPTION_DISABLE_FEATURE,&disable,sizeof(disable)),error);
+  check(WinHttpSendRequest(req.get(),nullptr,0,nullptr,0,0,0),error);active();
+  check(WinHttpReceiveResponse(req.get(),nullptr),error);active();
+  DWORD code=0,n=sizeof(code);
+  check(WinHttpQueryHeaders(req.get(),WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&code,&n,nullptr),error);
+  if(code==301||code==302||code==303||code==307||code==308){
+   vector<wchar_t> location(16384);n=DWORD(location.size()*sizeof(wchar_t));
+   check(WinHttpQueryHeaders(req.get(),WINHTTP_QUERY_LOCATION,nullptr,location.data(),&n,nullptr),error);
+   url.assign(location.data(),n/sizeof(wchar_t));continue;
+  }
+  check(code==200,L"GitHub 暂未提供可用更新，请稍后重试。");
+  string data;char buf[65536];
+  for(;;){
+   active();DWORD got=0;check(WinHttpReadData(req.get(),buf,sizeof(buf),&got),error);
+   if(!got)return data;
+   check(data.size()+got<=cap,L"更新文件超过预期大小。");data.append(buf,got);
+  }
+ }
+ throw S(L"更新链接跳转过多。");
+}
+Version fileVersion(const P& file){
+ DWORD dummy=0,n=GetFileVersionInfoSizeW(file.c_str(),&dummy);
+ check(n&&n<1024*1024,L"无法读取版本。");
+ vector<char> buf(n);void* value=nullptr;UINT size=0;
+ check(GetFileVersionInfoW(file.c_str(),0,n,buf.data())&&
+       VerQueryValueW(buf.data(),L"\\StringFileInfo\\080404b0\\ProductName",&value,&size)&&
+       size==8&&wstring_view((wchar_t*)value,7)==L"FengZip"&&
+       VerQueryValueW(buf.data(),L"\\",&value,&size)&&size>=sizeof(VS_FIXEDFILEINFO),L"程序版本信息不匹配。");
+ auto info=(VS_FIXEDFILEINFO*)value;
+ return {HIWORD(info->dwFileVersionMS),LOWORD(info->dwFileVersionMS),HIWORD(info->dwFileVersionLS)};
+}
+struct Package{
+ Release release;
+ string data;
+ void validate()const{
+  check(data.size()==release.size&&digest(data)==release.sha,L"更新文件校验失败，已保留当前版本。");
+ }
+};
+template<class Get> Package fetch(Version installed,Get get){
+ auto rel=verify(get(manifestUrl,512));
+ if(parse(rel.tag)<=installed)return {};
+ Package pkg{rel,get(S(releases)+L"v"+decode(rel.tag)+L"/FengZip.exe",rel.size)};
+ pkg.validate();return pkg;
+}
+S hex(string_view data){
+ static constexpr wchar_t digits[]=L"0123456789ABCDEF";
+ S result;for(unsigned char c:data){result+=digits[c>>4];result+=digits[c&15];}return result;
+}
+string fileDigest(HANDLE file){
+ LARGE_INTEGER n{};
+ check(GetFileSizeEx(file,&n)&&n.QuadPart>0&&U(n.QuadPart)<=limit,L"更新文件大小异常。");
+ string data(size_t(n.QuadPart),0);DWORD got=0;
+ check(ReadFile(file,data.data(),DWORD(data.size()),&got,nullptr)&&got==data.size(),L"读取更新文件失败。");
+ return digest(data);
+}
+P pending(const P& dir,const string& sha){return dir/(L".fengzip-"+hex(sha)+L".exe");}
+// 通过继承的进程句柄确定目标，事件确保父进程退出前已取得路径，不接受自定义下载地址或目标路径。
+int apply(const vector<S>& args){
+ if(args.size()!=4||args[2].size()!=64)return 2;
+ Handle parent(reinterpret_cast<HANDLE>(uintptr_t(number(utf8(args[1])))));
+ DWORD flags=0;
+ if(!GetHandleInformation(parent,&flags)||!(flags&HANDLE_FLAG_INHERIT)||!GetProcessId(parent))return 2;
+ wchar_t path[32768];DWORD len=32768;
+ if(!QueryFullProcessImageNameW(parent,0,path,&len))return 3;
+ P target=path;
+ if(target.parent_path()!=home||target==executable||lower(target.extension().wstring())!=L".exe")return 4;
+ Handle ready(reinterpret_cast<HANDLE>(uintptr_t(number(utf8(args[3])))));
+ if(!SetEvent(ready)||WaitForSingleObject(parent,15000)!=WAIT_OBJECT_0)return 5;
+ parent.close();ready.close();
+ Handle self(CreateFileW(executable.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,0,nullptr));
+ if(self.h==INVALID_HANDLE_VALUE||pending(home,fileDigest(self))!=executable)return 6;
+ self.close();
+ if(fileVersion(target)>=fileVersion(executable))return 7;
+ // 多窗口退出时仅替换启动更新的原文件，其他实例占用时留待下次重试。
+ for(int i=0;i<60;i++){
+  Handle old(CreateFileW(target.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+  if(old.h==INVALID_HANDLE_VALUE||hex(fileDigest(old))!=args[2])return 8;
+  old.close();
+  if(MoveFileExW(executable.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return 0;
+  auto e=GetLastError();if(e!=ERROR_SHARING_VIOLATION&&e!=ERROR_ACCESS_DENIED)break;
+  Sleep(250);
+ }
+ return 9;
+}
+// 在同一卷中准备新版，启动前锁定文件并从磁盘再次核对。原 EXE 始终保留到原子替换。
+void install(const Package& pkg){
+ pkg.validate();
+ auto path=pending(home,pkg.release.sha);
+ Handle output(CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
+ if(output.h!=INVALID_HANDLE_VALUE){
+  DWORD n=0;
+  bool ok=WriteFile(output,pkg.data.data(),pkg.release.size,&n,nullptr)&&n==pkg.release.size&&FlushFileBuffers(output);
+  output.close();
+  if(!ok){DeleteFileW(path.c_str());throw S(L"写入更新失败，请检查可用空间。");}
+ }else check(GetLastError()==ERROR_FILE_EXISTS,L"当前目录不可写，无法自动更新。");
+ Handle locked(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+ check(locked.h!=INVALID_HANDLE_VALUE&&fileDigest(locked)==pkg.release.sha&&fileVersion(path)==parse(pkg.release.tag),L"新版文件验证失败。");
+ Handle old(CreateFileW(executable.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));
+ check(old.h!=INVALID_HANDLE_VALUE&&fileVersion(executable)<parse(pkg.release.tag),L"当前程序已变化，取消更新。");
+ Handle parent;
+ check(DuplicateHandle(GetCurrentProcess(),GetCurrentProcess(),GetCurrentProcess(),&parent.h,SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,TRUE,0),L"无法准备更新。");
+ SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
+ Handle ready(CreateEventW(&sa,TRUE,FALSE,nullptr));check(ready.h,L"无法创建更新事件。");
+ HANDLE inherited[]={parent.h,ready.h};
+ S command=quote(path.wstring())+L" --apply-update "+to_wstring(uintptr_t(parent.h))+L" "+hex(fileDigest(old))+L" "+to_wstring(uintptr_t(ready.h));
+ STARTUPINFOEXW si{};si.StartupInfo.cb=sizeof(si);PROCESS_INFORMATION pi{};
+ SIZE_T size=0;InitializeProcThreadAttributeList(nullptr,1,0,&size);
+ vector<unsigned char> storage(size);si.lpAttributeList=(LPPROC_THREAD_ATTRIBUTE_LIST)storage.data();
+ check(InitializeProcThreadAttributeList(si.lpAttributeList,1,0,&size),L"无法初始化更新进程。");
+ bool started=UpdateProcThreadAttribute(si.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,inherited,sizeof(inherited),nullptr,nullptr)&&
+  CreateProcessW(path.c_str(),command.data(),nullptr,nullptr,TRUE,EXTENDED_STARTUPINFO_PRESENT|CREATE_NO_WINDOW,nullptr,home.c_str(),&si.StartupInfo,&pi);
+ DeleteProcThreadAttributeList(si.lpAttributeList);
+ check(started,L"系统未允许启动更新程序。");Handle child(pi.hProcess),threadHandle(pi.hThread);
+ HANDLE waiting[]={ready.h,child.h};
+ check(WaitForMultipleObjects(2,waiting,FALSE,5000)==WAIT_OBJECT_0,L"更新程序未能就绪。");
+}
+constexpr UINT resultMessage=WM_APP+43;
+constexpr UINT timer=42;
+struct Checker{
+ Package pkg;
+ S error;
+ jthread worker;
+ bool manual=false,discard=false,ready=false;
+ void start(HWND window,bool user){
+  if(ready)return;
+  if(worker.joinable()){manual|=user;return;}
+  if(!user&&!enabled())return;
+  manual=user;discard=false;error.clear();
+  worker=jthread([this,window](stop_token stop){
+   try{
+    pkg=fetch(parse(version),[stop](const S& url,size_t cap){return download(url,cap,stop);});
+   }catch(...){error=failure();}
+   PostMessageW(window,resultMessage,0,0);
+  });
+ }
+ void cancel(){
+  discard=true;ready=false;
+  if(worker.joinable())worker.request_stop();else pkg={};
+ }
+ S finish(){
+  if(!worker.joinable())return {};
+  worker.join();
+  if(discard||(!manual&&!enabled())){pkg={};return {};}
+  if(!error.empty())return manual?error:S{};
+  ready=!pkg.data.empty();
+  if(ready)return L"已下载并验证 "+decode(pkg.release.tag)+L"，正常退出后自动更新";
+  return manual?L"已是最新正式版":S{};
+ }
+ void close(){
+  if(worker.joinable()){worker.request_stop();worker.join();}
+  if(!discard&&!pkg.data.empty()&&(manual||enabled()))install(pkg);
+ }
+};
+inline Checker checker;
+} // namespace updates

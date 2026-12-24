@@ -1,0 +1,47 @@
+param(
+ [string]$Exe=(Join-Path $PSScriptRoot '../FengZip.exe'),
+ [string]$Manifest=(Join-Path $PSScriptRoot '../build/FengZip.update'),
+ [switch]$Live
+)
+$ErrorActionPreference='Stop'
+$exePath=(Resolve-Path -LiteralPath $Exe).Path
+$manifestPath=(Resolve-Path -LiteralPath $Manifest).Path
+Set-Location (Join-Path $PSScriptRoot '../build')
+$bin=(Get-Item 'llvm-mingw-20261215-msvcrt-x86_64/bin').FullName
+$base=(Get-Location).Path
+$dir=Join-Path $base ('test-update-'+[guid]::NewGuid())
+New-Item -ItemType Directory -Path $dir | Out-Null
+try {
+ $fixture=Join-Path $dir '旧版 & test.exe'
+ $rc=Join-Path $dir 'old.rc'
+ $res=Join-Path $dir 'old.res'
+ $meta=(Get-Content ../src/app.rc -Raw) -replace '(?s)^.*?1 VERSIONINFO','1 VERSIONINFO' -replace '(?m)VERSION [0-9,]+','VERSION 1,5,0,0' -replace 'FileVersion", "[0-9.]+','FileVersion", "1.5.0'
+ [IO.File]::WriteAllText($rc,$meta,[Text.UTF8Encoding]::new($false))
+ & "$bin/windres.exe" -c 65001 $rc -O coff -o $res
+ if($LASTEXITCODE){throw 'fixture rc'}
+ & "$bin/clang++.exe" -std=c++20 -O1 -Wall -Wextra -Wno-missing-field-initializers -municode -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE '-Ilibdeflate-1.25' '-Ibrotli-1.2.0/c/include' '-Ilz4-1.10.0/lib' '-Iyyjson-0.12.0/src' ../src/test_update.cpp codecs-msvcrt.a $res -o $fixture -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lwinhttp -lbcrypt -lversion
+ if($LASTEXITCODE){throw 'fixture build'}
+ $inputFile=Join-Path $dir $(if($Live){'live.update'}else{'test.update'})
+ Copy-Item -LiteralPath $manifestPath -Destination $inputFile
+ $expected=(Get-FileHash -LiteralPath $exePath).Hash
+ $before=(Get-FileHash -LiteralPath $fixture).Hash
+ # 模拟另一个窗口占用原文件，释放后才允许原子替换。
+ $lock=[IO.File]::Open($fixture,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+ try {
+  & $fixture $inputFile $exePath
+  if($LASTEXITCODE){throw 'updater checks'}
+  Start-Sleep -Milliseconds 400
+  if((Get-FileHash -LiteralPath $fixture).Hash -ne $before){throw 'locked file replaced'}
+ } finally {$lock.Dispose()}
+ $until=[datetime]::UtcNow.AddSeconds(20)
+ while((Get-FileHash -LiteralPath $fixture).Hash -ne $expected){
+  if([datetime]::UtcNow -gt $until){throw 'post-exit replacement failed'}
+  Start-Sleep -Milliseconds 150
+ }
+ if(Get-ChildItem -LiteralPath $dir -Force -Filter '.fengzip-*.exe'){throw 'stale updater'}
+ Write-Output 'post-exit upgrade and cleanup PASS'
+} finally {
+ if((Resolve-Path -LiteralPath $dir).Path -eq $dir -and (Split-Path $dir) -eq $base -and (Split-Path $dir -Leaf) -match '^test-update-[a-f0-9-]{36}$'){
+  Remove-Item -LiteralPath $dir -Recurse -Force
+ }
+}
