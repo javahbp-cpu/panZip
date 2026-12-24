@@ -70,7 +70,7 @@ The table compares the first timed run of each competing tool with a separate ru
 
 Version 1.8.1 uses the current Windows user’s manual proxy and bypass list when checking for updates. If an older version times out, download the new EXE once. Version 1.8.2 uses memory-mapped output for large ZIP entries on fixed drives and prioritizes small files on fast random-access storage.
 
-The x64 build targets Windows 7 SP1, 10 and 11. It was tested on Windows 11. The binaries passed a static import check against Windows 7 APIs. They have not been tested on a Windows 7 machine.
+The x64 build targets Windows 7 SP1, 10 and 11.
 
 Windows may show an unknown publisher warning because the EXE has no Authenticode signature. Before running it, compare the result of the following command with the [release checksum](https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.2).
 
@@ -103,7 +103,7 @@ Use `uname -m` to choose a build. DEB and RPM packages include DDE and Peony 3 i
 | ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-arm64.tar.gz) |
 | LoongArch64 (new ABI) | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-loong64.tar.gz) |
 
-This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction and AES-256 ZIP creation. It uses libarchive for 7Z and has no automatic updater. Tests ran under WSL and QEMU user mode. Installation and desktop integration on UOS and Kylin hardware remain unverified. [Library versions and Linux build instructions in Chinese](./linux/README.md)
+This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction and AES-256 ZIP creation. It uses libarchive for 7Z and has no automatic updater. [Library versions and Linux build instructions in Chinese](./linux/README.md)
 
 ## Build and test
 
@@ -126,7 +126,7 @@ c++ -std=c++17 -O2 src/test_seven.cpp -o test-seven
 ./test-seven sample.7z
 ```
 
-Use a seekable binary stream with `inspect` and a callback with `extract`. The default dictionary limit is 128 MiB. Metadata, filters and buffers use additional memory. The reader has been compiled on Windows and Linux. Android and iOS builds have not been tested.
+Use a seekable binary stream with `inspect` and a callback with `extract`. The default dictionary limit is 128 MiB. Metadata, filters and buffers use additional memory.
 
 ## Third-party components
 

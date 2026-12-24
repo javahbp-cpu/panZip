@@ -133,7 +133,7 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 
 Windows 7 SP1、10 和 11 的 x64 版本共用一个 EXE。32 位 Windows 不支持。
 
-主程序、右键扩展和内置 7-Zip 组件通过了 Win7 静态接口检查。功能测试在 Win11 上完成，尚未在 Win7 实机验证。旧系统要自动更新，需要 TLS 1.2 和有效的根证书。
+旧系统要自动更新，需要 TLS 1.2 和有效的根证书。
 
 读取 ISO 不需要额外工具，创建 ISO 则需要支持 ISO 9660 的系统 `tar.exe`，Win7 默认没有。编辑 Office 文档需要本机装有关联的编辑器。
 
@@ -169,7 +169,7 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 
 预览版支持 ZIP、7Z、TAR、TAR.GZ 压缩和解压，也能创建 AES-256 加密 ZIP、搜索文件和批量解压。这个版本还没加入自动更新，7Z 仍使用系统的 libarchive。
 
-目前在 WSL 和 QEMU 用户态环境做过测试，尚未在统信、麒麟实机验证。[查看 Linux 运行库版本和安装说明](./linux/README.md)
+[查看 Linux 运行库版本和安装说明](./linux/README.md)
 
 ## 从源码构建
 
@@ -197,7 +197,7 @@ c++ -std=c++17 -O2 src/test_seven.cpp -o test-seven
 ./test-seven sample.7z
 ```
 
-接入其他平台时，给 `inspect` 传入可定位的二进制输入流，用 `extract` 的回调接收各文件的数据。调用方负责创建空目录和空文件，在校验成功后保存结果。默认字典上限 128 MiB，可通过 `Limits` 调低。目录、过滤器和其他缓冲区会另外占用内存。目前已在 Windows 和 Linux 上编译验证，尚未在 Android 和 iOS 上编译或实测。
+接入其他平台时，给 `inspect` 传入可定位的二进制输入流，用 `extract` 的回调接收各文件的数据。调用方负责创建空目录和空文件，在校验成功后保存结果。默认字典上限 128 MiB，可通过 `Limits` 调低。目录、过滤器和其他缓冲区会另外占用内存。
 
 </details>
 

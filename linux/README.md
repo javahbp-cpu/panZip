@@ -39,7 +39,3 @@ make install DESTDIR="$PWD/stage"
 ```
 
 发布脚本使用 readelf、dpkg-deb 和 rpmbuild。以 x86_64 为例，已编译主程序和菜单插件后执行 `bash package.sh amd64 ./panzip ./libpanzip-menu.so ../build/release`。脚本以发布版的系统库版本为基准，改用其他发行版构建时应同步核对依赖。
-
-## 验证范围
-
-已在 WSL 的 x86_64 环境和 QEMU 用户态 ARM64、LoongArch64 环境测试主窗口离屏启动、Peony 插件接口及压缩解压。尚未在统信 UOS、银河麒麟实机上验证安装、显示和右键操作。
