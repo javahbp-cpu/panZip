@@ -1,66 +1,81 @@
-<h1 align="center">
-  <img src="./assets/sail.png" width="42" height="42" align="absmiddle" alt="">
-  panZip
-</h1>
-
-<p align="center">
+<p align="right">
   简体中文 · <a href="./README.en.md">English</a>
 </p>
 
+<h1 align="center">
+  <img src="./assets/sail.png" width="40" height="40" align="absmiddle" alt="">
+  panZip · 压缩与解压
+</h1>
+
 <p align="center">
-  Windows 上的便携压缩工具。把 ZIP、7Z 或 RAR 拖进窗口，先预览，再拖出需要的文件。<br>只需一个 EXE，双击就能用。无需安装、配置环境或管理员权限。
+  拖入 ZIP、7Z 或 RAR，预览后按需提取。<br>双击就能用，免安装，无需管理员权限。
 </p>
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest"><img src="https://img.shields.io/github/v/release/javahbp-cpu/panZip" alt="最新版本"></a>
-  <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/total" alt="全部发行附件累计下载量"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="各版本 panZip.exe 下载次数，含自动升级"></a>
   <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 panZip.exe"></a>
-  &nbsp; <a href="#quick-start"><img src="./assets/start.svg" width="156" height="50" alt="快速上手"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
+  Windows x64 · 5.7 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.2">版本说明与校验值</a>
 </p>
 
 <p align="center">
-  Windows x64 · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.2">v1.8.2 版本说明与校验值</a>
-  &nbsp; · &nbsp; <a href="#linux">Linux 预览版</a>
-  &nbsp; · &nbsp; <a href="#benchmark">解压实测</a>
-  &nbsp; · &nbsp; <a href="./使用说明.txt">使用手册</a>
+  <a href="#benchmark">解压实测</a> &nbsp;·&nbsp;
+  <a href="#quick-start">快速上手</a> &nbsp;·&nbsp;
+  <a href="#linux">Linux</a> &nbsp;·&nbsp;
+  <a href="https://github.com/javahbp-cpu/panZip/issues">反馈</a>
 </p>
 
 ![panZip 1.7.1 在 Windows 11 上打开项目源码包，底栏显示 panZip 7Z 解码](./assets/panzip-7z.png)
 
+<a id="benchmark"></a>
+
+## 解压实测
+
+解压同一个 **20.15 GiB** 的 ZIP64 包，panZip 用了 **58.65 秒**，比 Bandizip 8.03 Beta 少用 82.15 秒。换成 128 MiB 的 7Z 样本，panZip 和 7-Zip 用时接近。
+
+[![四款软件解压用时对比，大包以秒计，小包以毫秒计](./assets/benchmark.svg)](./benchmarks/README.md)
+
+同一台 Windows 电脑，每项取一次成绩。计时到进程退出，未强制刷盘。大包里的 10,695 个文件全部校验通过。[测试环境、原始数据和复测方法](./benchmarks/README.md)
+
 <a id="quick-start"></a>
 
-## 第一次用
+## 快速上手
 
-下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe)，放到你常用的文件夹。发布页还有更新清单和兼容旧版的附件，只下载 `panZip.exe` 就够了。
+Windows 7 SP1、10 和 11 的 64 位系统共用一个文件。下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe)，放在常用文件夹或 U 盘里。打开它，把文件或压缩包拖进窗口。
 
-双击打开 panZip，把压缩包拖进窗口。选中图片或文本按 `F4` 预览。只要其中几份文件，选中后拖到资源管理器就能取出来。想整包解开，点「解压到」。
-
-比如你下载了一个 `照片.zip`。里面只有一张 `封面.jpg`，智能解压会直接放出这张图。如果里面散着几十张照片，panZip 会把它们放进 `照片` 文件夹。磁盘上已经有这个文件夹，就另建 `照片 (2)`，原来的照片不会被覆盖。
-
-### 在资源管理器里用
-
-打开「工具 → 资源管理器右键菜单」，确认添加。以后右键点文件或文件夹，就能在「panZip」里选压缩或解压方式。**Windows 11 请先点「显示更多选项」**，也可以按 `Shift + F10`。
-
-- 要把几个文件打成一个包，先一起选中，再选「压缩为 ZIP」或「压缩为 7Z」。需要密码时选「加密压缩」。
-- 选中一个或多个压缩包，可以解压到当前文件夹、分别解压到同名文件夹，或让 panZip 自动整理。
-
-右键菜单默认关闭，开启后只对当前用户生效，文件关联保持原样。要升级旧菜单或移除菜单，回到同一个设置，按窗口提示操作。
-
-## 常用操作
-
-| 想做什么 | 怎么做 |
+| 想做什么 | 怎么操作 |
 | --- | --- |
-| 找一个文件 | 按 `Ctrl + F` 搜索文件名，右键选「解压选中项」。搜索只筛选列表，点「解压到」仍会解开整个包。 |
-| 批量解压 | 一次拖入多个压缩包，选好保存位置。 |
+| 只取几个文件 | 按 `Ctrl + F` 搜索，选中文件后拖到资源管理器。按 `F4` 可预览图片或文本。 |
+| 解开整个包 | 点「解压到」，选择保存位置。搜索只筛选列表，解压范围仍是整个包。 |
+| 批量解压 | 一次拖入多个压缩包，分别解到同名文件夹，或选「智能解压」。 |
+| 新建 ZIP 或 7Z | 点「新建」，添加文件或文件夹。需要密码时选「加密压缩」。 |
+
+**智能解压**会根据包里的内容决定是否新建文件夹。如果 `照片.zip` 里只有一张 `封面.jpg`，它会直接解出这张图。如果包里散着几十张照片，它会新建 `照片` 文件夹。遇到同名文件夹，就另建 `照片 (2)`，原来的照片不会被覆盖。
+
+### 右键压缩和解压
+
+在「工具 → 资源管理器右键菜单」里启用。以后右键点文件或文件夹，选「panZip」就能压缩或解压。**Windows 11** 先点「显示更多选项」，也可以按 `Shift + F10`。
+
+菜单默认关闭，只对当前用户生效，不改文件关联。升级或移除菜单也在同一处操作。
+
+<details>
+<summary>分卷、加密、修复 ZIP 和更多操作</summary>
+
+| 想做什么 | 怎么操作 |
+| --- | --- |
 | 给资料加密 | 在「新建」里选加密压缩。ZIP 支持 AES-256，7Z 还可以隐藏文件名。 |
 | 把大文件分卷 | 在「新建 → 高级压缩」里设每卷大小。解压时把所有分卷放在一起，打开第一卷。 |
 | 改包里的文件 | 按 `F2` 改名，按 `Ctrl + Enter` 编辑 UTF-8 文本。支持未加密的 ZIP、ZIPX 和 7Z，写回前会备份原包。 |
 | 检查下载是否完整 | 按 `F5` 测试。遇到损坏的 ZIP，可用「工具 → 修复 ZIP」把校验通过的文件另存为新包。 |
 | 解压前查毒 | 「工具 → 扫描后解压」会调用本机的 Microsoft Defender。 |
+
+[查看完整使用手册](./使用说明.txt)
+
+</details>
 
 ## 格式与解压方式
 
@@ -69,13 +84,10 @@
 | 创建和解压 | ZIP、7Z、ZIPX、TAR、TGZ、TBZ2、TXZ、GZ、BZ2、XZ、LZH、ISO、自解压 EXE |
 | 打开和提取 | RAR、RAR5、CAB、WIM、DMG、ZST、ASAR、BR、LZ4、UU、UUE、XXE 等 |
 
-### 7Z
+ZIP 包里有多个文件时，可以并行解压，最多能设 64 个线程。这个设置只对 ZIP 生效。解压固实 7Z 时，即使只取最后一个文件，也可能需要解码前面的内容。
 
-从 Windows 版 1.7 起，panZip 能直接读取常见的未加密 7Z。打开这类压缩包时，窗口底部会显示「panZip 7Z 解码」。这时读目录、预览、测试和解压都由 panZip 自己的 C++ 解码器完成，无需启动 `7z.exe`。从 1.8 起，解压 4 MiB 及以上的数据块时，一个线程解码，另一个线程校验文件并写入磁盘。如果几个文件一起压成了固实块，即使只取最后一个文件，也可能要先解码前面的数据。
-
-加密包、分卷包、PPMd 等特殊编码，以及超出自带解码器资源限制的包，仍由内置的 7-Zip 处理。创建和编辑 7Z 也会用到它。兼容组件只在需要时解到用户临时目录，正常退出后清理。电脑上不用另装 7-Zip 或 Java。
-
-### ZIP
+<details>
+<summary>ZIP 多线程解压和 ZIP64 支持范围</summary>
 
 从 1.8 起，panZip 直接读取常规 ZIP 的文件列表。单卷 ZIP64 如果只是文件位置超过了 4 GiB，也可以直接读取。遇到其他 ZIP64 结构、未支持的扩展字段或特殊编码时，会调用内置 7-Zip 识别目录。Store 和 Deflate ZIP 可以同时解压多个文件，逐个核对 CRC。默认让程序根据 CPU、文件数量和内存预算决定开多少线程。如果每项压缩前后都不超过 1 MiB，自动解压最多用 12 个线程，减少写盘时的争用。在「工具 → ZIP 解压线程」里可以手动选到 64。
 
@@ -83,23 +95,18 @@
 
 如果包里只有一个大文件，多开线程也不会把它拆开。加密 ZIP、单项超过 256 MiB 的 ZIP 和部分特殊压缩方式会使用兼容引擎。[查看测试数据和格式限制](./功能对照与实测.txt)
 
-<a id="benchmark"></a>
+</details>
 
-## 解压实测
+<details>
+<summary>内置 7Z 解码器和兼容模式</summary>
 
-解压同一个 20.15 GiB 的 ZIP64 包，panZip 用了 **58.65 秒**，比 Bandizip 8.03 Beta 少用 **82.15 秒**。在 7Z 小包上，panZip 和 7-Zip 用时接近。
+从 Windows 版 1.7 起，panZip 能直接读取常见的未加密 7Z。打开这类压缩包时，窗口底部会显示「panZip 7Z 解码」。这时读目录、预览、测试和解压都由 panZip 自己的 C++ 解码器完成，无需启动 `7z.exe`。从 1.8 起，解压 4 MiB 及以上的数据块时，一个线程解码，另一个线程校验文件并写入磁盘。如果几个文件一起压成了固实块，即使只取最后一个文件，也可能要先解码前面的数据。
 
-[![四款软件解压用时对比，大包以秒计，小包以毫秒计](./assets/benchmark.svg)](./benchmarks/README.md)
+加密包、分卷包、PPMd 等特殊编码，以及超出自带解码器资源限制的包，仍由内置的 7-Zip 处理。创建和编辑 7Z 也会用到它。兼容组件只在需要时解到用户临时目录，正常退出后清理。电脑上不用另装 7-Zip 或 Java。
 
-同一台 Windows 电脑上各取一次成绩，计时到进程退出，未强制刷盘。大包里的 10,695 个文件全部校验通过。[查看数据表、测试环境和复测脚本](./benchmarks/README.md)
+</details>
 
-## 更新与下载安全
-
-从 1.6 起，panZip 打开窗口后会检查 GitHub 正式版，之后每 30 分钟检查一次。新版在后台下载，签名和 SHA-256 都通过后，等你正常退出再替换，下次打开就能用。命令行任务不检查更新。程序不会安装常驻服务，也不会向 GitHub 发送压缩包信息。
-
-1.8.1 会读取当前 Windows 用户已启用的手动代理和例外列表。若旧版本直连 GitHub 超时，先手动下载一次新版。
-
-在「工具 → 自动更新」里可以关掉自动检查。想立即检查，点「工具 → 检查更新」。如果你还在用 1.5 或更早的版本，需要先手动下载一次。
+## 下载安全与常见问题
 
 <details>
 <summary>Windows 提示“未知发布者”，怎么核对文件？</summary>
@@ -111,6 +118,17 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 ```
 
 后续自动更新用程序内置的公钥验证更新清单。这份签名只用于更新校验，Windows 首次下载时仍可能提示未知发布者。
+
+</details>
+
+<details>
+<summary>如何检查更新或关闭自动更新？</summary>
+
+从 1.6 起，panZip 打开窗口后会检查 GitHub 正式版，之后每 30 分钟检查一次。新版在后台下载，签名和 SHA-256 都通过后，等你正常退出再替换，下次打开就能用。命令行任务不检查更新。如果已经是最新版，只会下载更新清单，不会重复下载 EXE。程序不会安装常驻服务，也不会向 GitHub 发送压缩包信息。
+
+1.8.1 会读取当前 Windows 用户已启用的手动代理和例外列表。若旧版本直连 GitHub 超时，先手动下载一次新版。
+
+在「工具 → 自动更新」里可以关掉自动检查。想立即检查，点「工具 → 检查更新」。如果你还在用 1.5 或更早的版本，需要先手动下载一次。
 
 </details>
 
@@ -166,7 +184,7 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 
 [查看 Linux 运行库版本和安装说明](./linux/README.md)
 
-## 从源码构建
+## 构建与测试
 
 <details>
 <summary>编译 Windows 单文件版</summary>

@@ -1,55 +1,35 @@
-<h1 align="center">
-  <img src="./assets/sail.png" width="42" height="42" align="absmiddle" alt="">
-  panZip
-</h1>
-
-<p align="center">
+<p align="right">
   <a href="./README.md">简体中文</a> · English
 </p>
 
+<h1 align="center">
+  <img src="./assets/sail.png" width="40" height="40" align="absmiddle" alt="">
+  panZip · Archiver
+</h1>
+
 <p align="center">
-  A portable file archiver for Windows x64. Open ZIP, 7Z and RAR files, preview their contents and drag out just the files you need.<br>One EXE. No installer, admin rights or separate runtime required.
+  Preview ZIP, 7Z and RAR archives and drag out just the files you need.<br>One portable EXE. No installation or admin rights required.
 </p>
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest"><img src="https://img.shields.io/github/v/release/javahbp-cpu/panZip" alt="Latest release"></a>
-  <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/total" alt="Downloads of all release assets"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="Downloads of panZip.exe across releases, including updates"></a>
   <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
+  Windows x64 · 5.7 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.2">SHA-256</a>
 </p>
 
 <p align="center">
-  Windows x64 · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.2">v1.8.2 release notes and SHA-256</a>
-  &nbsp; · &nbsp; <a href="#linux">Linux preview</a>
-  &nbsp; · &nbsp; <a href="#benchmark">Benchmarks</a>
+  <a href="#benchmark">Benchmarks</a> &nbsp;·&nbsp;
+  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="#linux">Linux</a> &nbsp;·&nbsp;
+  <a href="https://github.com/javahbp-cpu/panZip/issues">Issues</a>
 </p>
 
 ![panZip 1.7.1 browsing a 7z archive of its own source files on Windows 11](./assets/panzip-7z.png)
-
-## Getting started
-
-Download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe) and save it in a folder you can write to. You only need that one file. The current interface is in Simplified Chinese.
-
-Drag an archive into the window. Press `Ctrl + F` to find a file, `F4` to preview text or an image, or `F5` to test the archive. Drag selected files into Explorer to extract them. The **解压到** button extracts the entire archive, even if you have filtered the list.
-
-To add the Explorer submenu, open **工具 → 资源管理器右键菜单** and confirm. On Windows 11, choose **Show more options** or press `Shift + F10`. The menu is optional, applies to the current user and leaves file associations alone. Use the same setting to upgrade an older menu or remove it.
-
-## Archive support
-
-- Create ZIP, 7Z, ZIPX, TAR, TGZ, TBZ2 and TXZ archives. Read RAR and RAR5, CAB, WIM, DMG, Zstandard, LZ4 and more. ISO creation depends on a compatible system `tar.exe`.
-- Encrypt ZIP files with AES-256, hide file names in encrypted 7Z archives, split large archives into volumes or recover intact entries from damaged ZIP files.
-- Rename entries with `F2` or edit UTF-8 text with `Ctrl + Enter` in unencrypted ZIP, ZIPX and 7Z archives. panZip keeps a backup before writing changes.
-
-### ZIP and 7Z use different decoders
-
-Version 1.8 reads standard ZIP directories directly. It handles single-volume ZIP64 offsets and NTFS timestamps. Other ZIP64 layouts, unrecognized extra fields and some filename encodings use the bundled engine. For ZIP files that use Store or Deflate, panZip can extract independent entries in parallel and check their CRCs. Automatic extraction uses up to 12 workers when every entry fits within 1 MiB both before and after compression. You can set a limit of up to 64 workers under **工具 → ZIP 解压线程**. A single large file cannot be split across workers. Encrypted ZIPs, entries over 256 MiB and some other methods use the bundled engine.
-
-The status bar reads **panZip 7Z 解码** when the built-in C++17 decoder handles a 7Z archive. It supports Copy, LZMA, LZMA2, solid blocks, compressed headers and a number of filters, including Delta, BCJ, BCJ2, ARM, Thumb and ARM64. Extracting one file near the end of a solid block can require decoding the preceding data. For 7Z blocks of 4 MiB or more, a second thread can check file CRCs and write output while decoding continues. The ZIP worker setting does not apply to 7Z.
-
-Encrypted or split 7Z archives, PPMd, unsupported methods and archives over the decoder's resource limits use the bundled 7-Zip engine. Creating or editing 7Z files also uses that engine. panZip unpacks it to a temporary directory on demand and cleans up on normal exit.
 
 <a id="benchmark"></a>
 
@@ -61,11 +41,48 @@ panZip extracted the 20.15 GiB ZIP64 archive in **58.65 seconds**, finishing **8
 
 Each result comes from one timed run on the same Windows PC. Timing stopped at process exit without forcing a disk flush. All 10,695 files in the large archive passed verification. [Data table, test setup and scripts](./benchmarks/README.md)
 
-## Windows compatibility and updates
+<a id="quick-start"></a>
 
-Version 1.8.1 uses the current Windows user’s manual proxy and bypass list when checking for updates. If an older version times out, download the new EXE once. Version 1.8.2 uses memory-mapped output for large ZIP entries on fixed drives and prioritizes small files on fast random-access storage.
+## Quick start
 
-The x64 build targets Windows 7 SP1, 10 and 11.
+On Windows 7 SP1, 10 or 11 (x64), download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe) and run it from a folder you can write to. The interface is in Simplified Chinese.
+
+| Task | How |
+| --- | --- |
+| Extract a few files | Search with `Ctrl + F`, preview images or text with `F4` and drag files into Explorer. |
+| Extract everything | Click **解压到** and choose a folder. This extracts the whole archive even when the list is filtered. |
+| Extract several archives | Drag them in together. Choose separate folders or **智能解压** for automatic sorting. |
+| Create a ZIP or 7Z archive | Click **新建**, add files or folders and choose the format. Use **加密压缩** to set a password. |
+
+### File Explorer integration
+
+To add the Explorer submenu, open **工具 → 资源管理器右键菜单** and confirm. On Windows 11, choose **Show more options** or press `Shift + F10`. The menu is optional, applies to the current user and leaves file associations alone. Use the same setting to upgrade an older menu or remove it.
+
+## Archive support
+
+- Create ZIP, 7Z, ZIPX, TAR, TGZ, TBZ2 and TXZ archives. Read RAR and RAR5, CAB, WIM, DMG, Zstandard, LZ4 and more. ISO creation depends on a compatible system `tar.exe`.
+- Encrypt ZIP files with AES-256, hide file names in encrypted 7Z archives, split large archives into volumes or recover intact entries from damaged ZIP files.
+- Rename entries with `F2` or edit UTF-8 text with `Ctrl + Enter` in unencrypted ZIP, ZIPX and 7Z archives. panZip keeps a backup before writing changes.
+
+Parallel ZIP extraction supports up to 64 workers for archives with multiple files. The ZIP worker limit does not apply to 7Z.
+
+<details>
+<summary>How ZIP and 7Z extraction work</summary>
+
+Version 1.8 reads standard ZIP directories directly. It handles single-volume ZIP64 offsets and NTFS timestamps. Other ZIP64 layouts, unrecognized extra fields and some filename encodings use the bundled engine. For ZIP files that use Store or Deflate, panZip can extract independent entries in parallel and check their CRCs. Automatic extraction uses up to 12 workers when every entry fits within 1 MiB both before and after compression. You can set a limit of up to 64 workers under **工具 → ZIP 解压线程**. A single large file cannot be split across workers. Encrypted ZIPs, entries over 256 MiB and some other methods use the bundled engine.
+
+The status bar reads **panZip 7Z 解码** when the built-in C++17 decoder handles a 7Z archive. It supports Copy, LZMA, LZMA2, solid blocks, compressed headers and a number of filters, including Delta, BCJ, BCJ2, ARM, Thumb and ARM64. Extracting one file near the end of a solid block can require decoding the preceding data. For 7Z blocks of 4 MiB or more, a second thread can check file CRCs and write output while decoding continues. The ZIP worker setting does not apply to 7Z.
+
+Encrypted or split 7Z archives, PPMd, unsupported methods and archives over the decoder's resource limits use the bundled 7-Zip engine. Creating or editing 7Z files also uses that engine. panZip unpacks it to a temporary directory on demand and cleans up on normal exit.
+
+Version 1.8.2 uses memory-mapped output for large ZIP entries on fixed drives and prioritizes small files on fast random-access storage.
+
+</details>
+
+## Downloads and updates
+
+<details>
+<summary>Why does Windows show an unknown publisher?</summary>
 
 Windows may show an unknown publisher warning because the EXE has no Authenticode signature. Before running it, compare the result of the following command with the [release checksum](https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.2).
 
@@ -73,9 +90,19 @@ Windows may show an unknown publisher warning because the EXE has no Authenticod
 Get-FileHash ./panZip.exe -Algorithm SHA256
 ```
 
-Starting with Windows version 1.6, the desktop app checks GitHub on launch and every 30 minutes. It verifies a signed update manifest and the SHA-256 of the download, then replaces the executable after a normal exit. You can turn checks off under **工具 → 自动更新**. The Explorer submenu runs its own copy. Command-line tasks do not check for updates.
+</details>
 
-### Command line
+<details>
+<summary>How do I manage automatic updates?</summary>
+
+Since panZip 1.6, the Windows app checks GitHub on launch and every 30 minutes. It verifies a signed update manifest and the SHA-256 of the download, then replaces the executable after a normal exit. If you already have the latest version, only the manifest is downloaded. You can turn checks off under **工具 → 自动更新**. The Explorer submenu runs its own copy. Command-line tasks do not check for updates.
+
+Since version 1.8.1, panZip uses the current Windows user’s manual proxy and bypass list. If an older version times out, download the new EXE once.
+
+</details>
+
+<details>
+<summary>Command line</summary>
 
 ```powershell
 ./panZip.exe --pack "reports.zip" "reports"
@@ -85,6 +112,8 @@ Starting with Windows version 1.6, the desktop app checks GitHub on launch and e
 ```
 
 Wait for the process to finish and check for exit code 0. Use the desktop app for encrypted archives.
+
+</details>
 
 <a id="linux"></a>
 
@@ -102,6 +131,9 @@ This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction 
 
 ## Build and test
 
+<details>
+<summary>Build and test the Windows executable</summary>
+
 From the repository root on Windows 10 or 11 x64, run PowerShell 7 with the system `tar.exe` available. The preparation script downloads and verifies LLVM-MinGW, 7-Zip and the C libraries. Python 3.9 or later is required for the tests.
 
 ```powershell
@@ -114,6 +146,11 @@ python src/test_seven.py
 ./src/test_pro.ps1
 ```
 
+</details>
+
+<details>
+<summary>Build the C++17 7Z decoder separately</summary>
+
 The 7Z reader in [seven.hpp](./src/seven.hpp) and [seven_lz.hpp](./src/seven_lz.hpp) uses only the C++17 standard library. The standalone test prints entry sizes and CRCs without writing the extracted files.
 
 ```sh
@@ -122,6 +159,8 @@ c++ -std=c++17 -O2 src/test_seven.cpp -o test-seven
 ```
 
 Use a seekable binary stream with `inspect` and a callback with `extract`. The default dictionary limit is 128 MiB. Metadata, filters and buffers use additional memory.
+
+</details>
 
 ## Third-party components
 
