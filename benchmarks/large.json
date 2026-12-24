@@ -3,7 +3,7 @@
   "python": "3.13.15",
   "logical_cpus": 24,
   "exe_sha256": {
-    "panZip": "d2875399ab9bb99acd216cd51f01d04d246f317728be1a515c92eedbfc057dd2"
+    "panZip": "ebd878e2c6acaf51fbe37a5cd38a10dbcb75be430768cea5e0fe9d1c6f405e02"
   },
   "archive_bytes": 21636713568,
   "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
@@ -16,12 +16,12 @@
         "panZip"
       ],
       "seconds": {
-        "panZip": 152.778913
+        "panZip": 58.649683
       }
     }
   ],
   "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1",
   "median_seconds": {
-    "panZip": 152.778913
+    "panZip": 58.649683
   }
 }

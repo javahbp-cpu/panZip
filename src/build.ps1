@@ -3,14 +3,15 @@ $ErrorActionPreference="Stop"
 Set-Location (Join-Path $PSScriptRoot '../build')
 $bin=(Get-Item -Path 'llvm-mingw-20261215-msvcrt-x86_64/bin').FullName
 $includes=@('-Ilibdeflate-1.25','-Ibrotli-1.2.0/c/include','-Ilz4-1.10.0/lib','-Iyyjson-0.12.0/src')
-$sources=@('libdeflate-1.25/lib/crc32.c','libdeflate-1.25/lib/deflate_decompress.c',
+$sources=@('../src/zip_view.c','libdeflate-1.25/lib/crc32.c','libdeflate-1.25/lib/deflate_decompress.c',
  'libdeflate-1.25/lib/utils.c','libdeflate-1.25/lib/x86/cpu_features.c','yyjson-0.12.0/src/yyjson.c')
 $sources+=Get-ChildItem 'brotli-1.2.0/c/common/*.c','brotli-1.2.0/c/dec/*.c' -File | Select-Object -ExpandProperty FullName
 $sources+=@('lz4','lz4frame','lz4hc','xxhash') | ForEach-Object {"lz4-1.10.0/lib/$_.c"}
 $objects=foreach($source in $sources){
  $obj=[IO.Path]::GetFileNameWithoutExtension($source)+'.msvcrt.o'
  if(!(Test-Path $obj) -or (Get-Item $source).LastWriteTime -gt (Get-Item $obj).LastWriteTime){
-  & "$bin/clang.exe" -O3 -D_WIN32_WINNT=0x0601 @includes -c $source -o $obj
+  $flags=@(if($source -eq '../src/zip_view.c'){'-fms-extensions'})
+  & "$bin/clang.exe" -O3 @flags -D_WIN32_WINNT=0x0601 @includes -c $source -o $obj
   if($LASTEXITCODE){throw "Cannot compile $source"}
  }
  $obj

@@ -18,11 +18,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe"></a>
 </p>
 
 <p align="center">
-  Windows x64 · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.1">v1.8.1 release notes and SHA-256</a>
+  Windows x64 · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.2">v1.8.2 release notes and SHA-256</a>
   &nbsp; · &nbsp; <a href="#linux">Linux preview</a>
   &nbsp; · &nbsp; <a href="#benchmark">Benchmarks</a>
 </p>
@@ -31,7 +31,7 @@
 
 ## Getting started
 
-Download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip.exe) and save it in a folder you can write to. You only need that one file. The current interface is in Simplified Chinese.
+Download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip.exe) and save it in a folder you can write to. You only need that one file. The current interface is in Simplified Chinese.
 
 Drag an archive into the window. Press `Ctrl + F` to find a file, `F4` to preview text or an image, or `F5` to test the archive. Drag selected files into Explorer to extract them. The **解压到** button extracts the entire archive, even if you have filtered the list.
 
@@ -55,11 +55,11 @@ Encrypted or split 7Z archives, PPMd, unsupported methods and archives over the 
 
 ## Extraction benchmarks
 
-The two small archives contain the same 256 files totaling 128 MiB. The 20.15 GiB ZIP64 archive contains 10,695 files. Times include process startup and writes to disk.
+The two small archives contain the same 256 files totaling 128 MiB. The 20.15 GiB ZIP64 archive contains 10,695 files. Timing stops at process exit without forcing a disk flush.
 
 | Windows x64 | ZIP · 128 MiB | 7Z · 128 MiB | ZIP64 · 20.15 GiB |
 | --- | ---: | ---: | ---: |
-| panZip 1.8.0 | 0.104 s | 0.397 s | 152.78 s |
+| panZip 1.8.2 | 0.074 s | 0.407 s | 58.65 s |
 | Bandizip 8.03 Beta | 0.114 s | 0.530 s | 140.80 s |
 | 7-Zip 26.06 | 0.346 s | 0.410 s | 167.10 s |
 | WinRAR 7.30 | 0.324 s | 1.058 s | 202.95 s |
@@ -68,11 +68,11 @@ The table compares the first timed run of each competing tool with a separate ru
 
 ## Windows compatibility and updates
 
-Version 1.8.1 uses the current Windows user’s manual proxy and bypass list when checking for updates. If an older version times out, download the new EXE once. The benchmark above used 1.8.0. The extraction code is unchanged.
+Version 1.8.1 uses the current Windows user’s manual proxy and bypass list when checking for updates. If an older version times out, download the new EXE once. Version 1.8.2 uses memory-mapped output for large ZIP entries on fixed drives and prioritizes small files on fast random-access storage.
 
 The x64 build targets Windows 7 SP1, 10 and 11. It was tested on Windows 11. The binaries passed a static import check against Windows 7 APIs. They have not been tested on a Windows 7 machine.
 
-Windows may show an unknown publisher warning because the EXE has no Authenticode signature. Before running it, compare the result of the following command with the [release checksum](https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.1).
+Windows may show an unknown publisher warning because the EXE has no Authenticode signature. Before running it, compare the result of the following command with the [release checksum](https://github.com/javahbp-cpu/panZip/releases/tag/v1.8.2).
 
 ```powershell
 Get-FileHash ./panZip.exe -Algorithm SHA256
@@ -99,9 +99,9 @@ Use `uname -m` to choose a build. DEB and RPM packages include DDE and Peony 3 i
 
 | CPU | DEB | RPM | Portable |
 | --- | --- | --- | --- |
-| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-amd64.tar.gz) |
-| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-arm64.tar.gz) |
-| LoongArch64 (new ABI) | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/panZip-1.5.1-linux-loong64.tar.gz) |
+| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-amd64.tar.gz) |
+| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-arm64.tar.gz) |
+| LoongArch64 (new ABI) | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/panZip-1.5.1-linux-loong64.tar.gz) |
 
 This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction and AES-256 ZIP creation. It uses libarchive for 7Z and has no automatic updater. Tests ran under WSL and QEMU user mode. Installation and desktop integration on UOS and Kylin hardware remain unverified. [Library versions and Linux build instructions in Chinese](./linux/README.md)
 
@@ -132,4 +132,4 @@ Use a seekable binary stream with `inspect` and a callback with `extract`. The d
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-See **工具 → 第三方许可** for license notices. [Matching 7-Zip source archive](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.1/7z2606-src.tar.xz).
+See **工具 → 第三方许可** for license notices. [Matching 7-Zip source archive](https://github.com/javahbp-cpu/panZip/releases/download/v1.8.2/7z2606-src.tar.xz).

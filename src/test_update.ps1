@@ -39,7 +39,13 @@ try {
   if((Get-FileHash -LiteralPath $fixture).Hash -ne $before){throw 'locked file replaced'}
  } finally {$lock.Dispose()}
  $until=[datetime]::UtcNow.AddSeconds(20)
- while((Get-FileHash -LiteralPath $fixture).Hash -ne $expected){
+ # 原子替换时更新进程会短暂持有独占句柄，仅在共享冲突时继续等待。
+ while($true){
+  try {
+   if((Get-FileHash -LiteralPath $fixture -ErrorAction Stop).Hash -eq $expected){break}
+  } catch [IO.IOException] {
+   if(($_.Exception.HResult -band 0xffff) -ne 32){throw}
+  }
   if([datetime]::UtcNow -gt $until){throw 'post-exit replacement failed'}
   Start-Sleep -Milliseconds 150
  }

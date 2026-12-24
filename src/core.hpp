@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <winioctl.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <commctrl.h>
@@ -236,6 +237,34 @@ Archive inspect(P file,int cp=0,Key key={}){
 void readExact(HANDLE h,void* buffer,DWORD count){
  DWORD got=0;check(ReadFile(h,buffer,count,&got,nullptr)&&got==count,L"读取压缩包失败，文件可能不完整。");
 }
+// 普通文件先校验再写入。只在大包的本地固定磁盘上使用文件映射。
+extern "C" int panZipCopyView(void* view,const void* data,DWORD size);
+bool localZipOutput(const P& root){
+ wchar_t volume[MAX_PATH]{};
+ return GetVolumePathNameW(root.c_str(),volume,MAX_PATH)&&GetDriveTypeW(volume)==DRIVE_FIXED;
+}
+bool zipFastSeek(const P& source){
+ wchar_t volume[MAX_PATH]{};
+ if(!GetVolumePathNameW(source.c_str(),volume,MAX_PATH)||wcslen(volume)!=3||
+    volume[1]!=L':'||GetDriveTypeW(volume)!=DRIVE_FIXED)return false;
+ wchar_t device[]=LR"(\\.\C:)";device[4]=volume[0];
+ Handle disk(CreateFileW(device,0,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr));
+ if(disk.h==INVALID_HANDLE_VALUE)return false;
+ STORAGE_PROPERTY_QUERY query{};query.PropertyId=StorageDeviceSeekPenaltyProperty;
+ DEVICE_SEEK_PENALTY_DESCRIPTOR info{};DWORD bytes=0;
+ return DeviceIoControl(disk,IOCTL_STORAGE_QUERY_PROPERTY,&query,sizeof(query),&info,sizeof(info),&bytes,nullptr)
+        &&bytes>=sizeof(info)&&!info.IncursSeekPenalty;
+}
+bool mappedZipWrite(HANDLE file,const unsigned char* data,DWORD size){
+ Handle mapping(CreateFileMappingW(file,nullptr,PAGE_READWRITE,0,size,nullptr));
+ if(!mapping.h)return false;
+ void* view=MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,size);
+ if(!view)return false;
+ bool copied=panZipCopyView(view,data,size)!=0;
+ bool unmapped=UnmapViewOfFile(view)!=0;
+ check(copied&&unmapped,L"文件映射写入失败，请检查磁盘。");
+ return true;
+}
 void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing){
  vector<const Entry*> todo;set<P> dirs;U maxIn=0,maxOut=0;
  for(auto e:entries){
@@ -249,6 +278,12 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
  unsigned count=fengzip::workerCount(todo.size(),maxIn+maxOut+(1ull<<20),requestedThreads);
  // 小文件写盘时，太多线程会争用同一目录。只限制自动模式，手动上限仍为 64。
  if(!testing&&!requestedThreads&&max(maxIn,maxOut)<=(1u<<20))count=min(count,12u);
+ const bool canMap=!testing&&a.diskSize>=(128u<<20)&&localZipOutput(root);
+ // SSD 先写小文件，避免集中建文件时与大批映射页回写争用磁盘。
+ // 机械盘和无法识别的设备保留原始偏移顺序。
+ if(canMap&&max(maxIn,maxOut)>=(1u<<20)&&zipFastSeek(a.file)){
+  stable_partition(todo.begin(),todo.end(),[](auto e){return e->size<(1u<<20);});
+ }
  workers=count;
  auto work=[&]{
   try{
@@ -277,9 +312,20 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
      P path=root/e.name;
      // 大文件只顺序写入一次，提示系统及时回收已写回的缓存页。
      DWORD attrs=e.size>=(1u<<20)?FILE_FLAG_SEQUENTIAL_SCAN:FILE_ATTRIBUTE_NORMAL;
-     Handle dest(CreateFileW(path.c_str(),GENERIC_WRITE|FILE_WRITE_ATTRIBUTES,0,nullptr,CREATE_NEW,attrs,nullptr));
+     bool mapped=canMap&&e.size>=(1u<<20);
+     auto create=[&](DWORD access){return CreateFileW(path.c_str(),access,0,nullptr,CREATE_NEW,attrs,nullptr);};
+     DWORD access=GENERIC_WRITE|FILE_WRITE_ATTRIBUTES;
+     Handle dest(create(mapped?access|GENERIC_READ:access));
+     if(dest.h==INVALID_HANDLE_VALUE&&mapped&&GetLastError()==ERROR_ACCESS_DENIED){
+      mapped=false;dest.h=create(access);
+     }
      if(dest.h==INVALID_HANDLE_VALUE)throw S(L"无法新建文件，可能有重名或权限限制。\n")+e.name;
-     DWORD written;check(WriteFile(dest,data,DWORD(e.size),&written,nullptr)&&written==e.size,L"文件写入失败，请检查磁盘空间。");
+     if(!mapped||!mappedZipWrite(dest,data,DWORD(e.size))){
+      // 创建映射可能改变文件指针，退回常规写入时从头开始。
+      if(mapped)check(SetFilePointerEx(dest,LARGE_INTEGER{},nullptr,FILE_BEGIN),L"无法定位输出文件。");
+      DWORD written=0;
+      check(WriteFile(dest,data,DWORD(e.size),&written,nullptr)&&written==e.size,L"文件写入失败，请检查磁盘空间。");
+     }
      SYSTEMTIME st{};FILETIME ft,utc;
      if(!e.stamp.empty()&&swscanf(e.stamp.c_str(),L"%hu-%hu-%hu %hu:%hu:%hu",&st.wYear,&st.wMonth,&st.wDay,&st.wHour,&st.wMinute,&st.wSecond)==6&&SystemTimeToFileTime(&st,&ft)&&LocalFileTimeToFileTime(&ft,&utc))SetFileTime(dest,nullptr,nullptr,&utc);
     }

@@ -17,6 +17,19 @@ int wmain(int argc,wchar_t** argv){
  try{
   Stage scratch(home/L"build");auto dir=scratch.path;auto source=dir/L"素材";fs::create_directory(source);
   testShell(dir);
+  {
+   // 检查非整页长度、映射对象释放以及仅写句柄的回退条件。
+   P path=dir/L"mapped.bin";
+   string bytes((1u<<20)+97,'a');bytes.front()='b';bytes.back()='c';
+   auto data=reinterpret_cast<const unsigned char*>(bytes.data());
+   Handle file(CreateFileW(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
+   check(file.h!=INVALID_HANDLE_VALUE&&mappedZipWrite(file,data,DWORD(bytes.size())),L"map ZIP output");
+   file.close();check(read(path)==bytes,L"mapped bytes");
+   Handle writeOnly(CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,TRUNCATE_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
+   check(writeOnly.h!=INVALID_HANDLE_VALUE&&!mappedZipWrite(writeOnly,data,DWORD(bytes.size())),L"require map fallback");
+   writeOnly.close();check(fs::remove(path),L"mapped file released");
+   cout<<"mapped ZIP output, exact length, write-only fallback PASS"<<endl;
+  }
   write(source/L"说明.txt","original\n");write(source/L"auxiliary.bin","123");write(dir/L"added.txt","new");
   auto key=make_shared<Secret>();key->value=L"TestOnly-中文-AES-42";
   for(S ext:{L".zip",L".7z"}){
