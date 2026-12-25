@@ -12,7 +12,12 @@ struct ZipDiskModel {
  double bandwidth=0,rate=0,seconds=0,idleSeconds=0,queuedSeconds=0,measured=0;
  bool fast=false,busy=false;
  // 队列拥塞时立即让行。只有磁盘持续繁忙且读请求受影响时才延长退让。
- double pressure=0,slowSeconds=0;
+ double pressure=0,slowSeconds=0,stalls=0;
+ // SSD 回收期间，即使队列为空也可能刚结束一次长阻塞。连续慢读累积，安静后渐退。
+ void observeRead(double elapsed,double latency){
+  stalls=max(0.,stalls-elapsed/(16*period));
+  if(latency>4*readBudget())stalls=min(1.,stalls+0.5);
+ }
  double readBudget()const{return baseline()*(fast?6.:3.)+(fast?0.008:0.025);}
  void feedback(double elapsed,bool saturated,bool slow){
   if(!saturated){pressure=0;return;}
@@ -49,7 +54,7 @@ struct ZipDiskModel {
   if(dt<0||info.BytesWritten.QuadPart<last.BytesWritten.QuadPart||info.ReadTime.QuadPart<last.ReadTime.QuadPart||
      info.IdleTime.QuadPart<last.IdleTime.QuadPart){
    last=info;seconds=idleSeconds=queuedSeconds=age=0;observed=0;
-   current=previous={};directBytes=0;busy=false;pressure=slowSeconds=0;rate=0;return;
+   current=previous={};directBytes=0;busy=false;pressure=slowSeconds=stalls=0;rate=0;return;
   }
   double elapsed=dt/ticks;
   U written=U(info.BytesWritten.QuadPart-last.BytesWritten.QuadPart);
@@ -63,6 +68,7 @@ struct ZipDiskModel {
    previous=age<2?current:ReadFloor{};
    current={};age-=static_cast<U>(age);
   }
+  observeRead(elapsed,read);
   bool slow=read>readBudget();
   if(read>0&&!slow)current.record(read,reads);
   auto depth=depthLimit();
@@ -155,7 +161,7 @@ struct ZipWritePacer:ZipDiskModel {
   if(!volume.h||now<retry||now-sampled<chrono::milliseconds(16))return;
   DISK_PERFORMANCE info{};
   if(sample(info)){adjust(info);sampled=now;retry={};}
-  else{busy=false;pressure=slowSeconds=0;rate=0;retry=now+chrono::milliseconds(250);}
+  else{busy=false;pressure=slowSeconds=stalls=0;rate=0;retry=now+chrono::milliseconds(250);}
  }
  bool direct(DWORD size)const{
   return page&&size&&(size>=chunk/2||!fits(size));
@@ -163,6 +169,7 @@ struct ZipWritePacer:ZipDiskModel {
  // 单路直写已限制并发。按当前盘的服务时长调节块长，避免慢读后长时间消耗小块写入。
  DWORD block=chunk;
  double debt=0;
+ Clock::time_point served{};
  void service(DWORD bytes,double spent){
   if(!fast||!sector||bytes<block||spent<=0)return;
   auto target=readBudget()/2;
@@ -170,14 +177,14 @@ struct ZipWritePacer:ZipDiskModel {
   else if(!pressure||spent<target/2)block=min(chunk,block*2);
  }
  template<class Wait> void yieldDisk(double spent,Wait wait){
-  // 实际等待时间参与下一次计算，旧系统上一次定时器唤醒可以抵扣多次短暂停顿。
-  double share=busy?1.:pressure*0.5;
+  // 按写盘实际占用时长让行，扣除线程调度、上次等待以及取下一项的空档。
+  auto now=Clock::now();
+  double gap=served==Clock::time_point{}?0.:max(0.,chrono::duration<double>(now-served).count()-spent);
+  served=now;
+  double share=max(busy?1./3:pressure/6,stalls);
   if(!share){debt=0;return;}
-  debt+=min(spent,0.045)*share/3;
-  if(debt<0.0005)return;
-  auto start=Clock::now();
-  waiter.sleep100ns(static_cast<long long>(min(debt,0.015)*ticks),wait);
-  debt=clamp(debt-chrono::duration<double>(Clock::now()-start).count(),-0.03,0.015);
+  debt=clamp(debt-gap,-0.015,0.030)+min(spent,0.030)*share;
+  if(debt>=0.0005)waiter.sleep100ns(static_cast<long long>(min(debt,0.015)*ticks),wait);
  }
  // 不支持直写的卷沿用缓存写入。采样停顿不能永久锁死解压，也不能将积压清零。
  template<class Wait> void admit(DWORD n,Wait wait){
@@ -192,12 +199,13 @@ struct ZipWritePacer:ZipDiskModel {
     // 窗口耗尽且长时间没有可用计数时，仅放行一个探测块。
     pending+=n;return;
    }
-   if(rate&&(busy||pending>limit/2)){
+   if(rate&&(busy||stalls>0||pending>limit/2)){
+    auto allowed=stalls>0?min(rate,bandwidth/(1+stalls)):rate;
     double elapsed=chrono::duration<double>(now-stamp).count();
-    credit=min(double(chunk)*2,credit+elapsed*rate);
+    credit=min(double(chunk)*2,credit+elapsed*allowed);
     stamp=now;
     if(credit<n&&now-start<chrono::milliseconds(2500)){
-     waiter.sleep100ns(static_cast<long long>(min(0.015,(n-credit)/rate)*ticks),wait);
+     waiter.sleep100ns(static_cast<long long>(min(0.015,(n-credit)/allowed)*ticks),wait);
      continue;
     }
     credit=max(0.,credit-n);

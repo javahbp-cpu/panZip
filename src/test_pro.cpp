@@ -274,6 +274,12 @@ int wmain(int argc,wchar_t** argv){
    adaptive.feedback(0.6,true,false);
    for(int i=0;i<10;i++)adaptive.service(adaptive.block,0.0001);
    check(adaptive.block==adaptive.chunk&&!adaptive.pressure,L"recover after congestion");
+   adaptive.observeRead(0.1,0.100);adaptive.observeRead(0.1,0.150);
+   check(adaptive.stalls>0.9,L"repeated slow reads outweigh idle samples");
+   adaptive.feedback(0.2,false,false);
+   check(!adaptive.pressure&&adaptive.stalls>0,L"do not forget completed stalls");
+   adaptive.observeRead(2.5,0.0004);
+   check(!adaptive.stalls,L"release write budget after latency recovers");
    adaptive.busy=true;adaptive.waiter.timer.close();
    bool waited=false;
    adaptive.yieldDisk(0.006,[&](DWORD ms){waited=ms>0;});
