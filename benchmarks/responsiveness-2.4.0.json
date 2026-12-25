@@ -1,0 +1,61 @@
+{
+  "baseline": {
+    "seconds": 10.009488,
+    "read4k": {
+      "n": 92,
+      "median_ms": 0.298,
+      "p95_ms": 0.55,
+      "p99_ms": 1.046,
+      "max_ms": 1.046,
+      "over100ms": 0
+    },
+    "wake20ms_delay": {
+      "n": 321,
+      "median_ms": 11.181,
+      "p95_ms": 12.076,
+      "p99_ms": 12.551,
+      "max_ms": 12.644,
+      "over100ms": 0
+    }
+  },
+  "extraction": {
+    "seconds": 220.402023,
+    "peak_commit_MiB": 885.01,
+    "peak_working_set_MiB": 799.56,
+    "read4k": {
+      "n": 1999,
+      "median_ms": 3.695,
+      "p95_ms": 74.858,
+      "p99_ms": 158.648,
+      "max_ms": 356.91,
+      "over100ms": 63
+    },
+    "wake20ms_delay": {
+      "n": 7234,
+      "median_ms": 10.997,
+      "p95_ms": 11.971,
+      "p99_ms": 13.138,
+      "max_ms": 23.669,
+      "over100ms": 0
+    }
+  },
+  "after10s": {
+    "seconds": 10.00395,
+    "read4k": {
+      "n": 94,
+      "median_ms": 5.748,
+      "p95_ms": 55.116,
+      "p99_ms": 257.461,
+      "max_ms": 257.461,
+      "over100ms": 1
+    },
+    "wake20ms_delay": {
+      "n": 377,
+      "median_ms": 5.073,
+      "p95_ms": 14.193,
+      "p99_ms": 15.867,
+      "max_ms": 17.539,
+      "over100ms": 0
+    }
+  }
+}

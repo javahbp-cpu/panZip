@@ -104,9 +104,17 @@ int wmain(int argc,wchar_t** argv){
    stats.BytesWritten.QuadPart=2ll<<30;
    for(int i=0;i<40;++i)pacing.adjust(stats,250);
    check(pacing.rate==1024&&pacing.pending==0,L"recovery and upper bound");
-   pacing.creditTime=GetTickCount64();pacing.admit(30ll<<20);
-   check(pacing.credit<0,L"charge large entry");pacing.admit(4096);
-   check(pacing.credit>=-4096,L"credit recovers");
+   ZipWritePacer stalled;
+   DISK_PERFORMANCE delayed{};delayed.ReadCount=1;delayed.ReadTime.QuadPart=550000;
+   stalled.adjust(delayed,250);
+   check(stalled.rate==160&&stalled.pressure==4,L"severe read delay cuts burst");
+   stalled.admit(ZipWritePacer::chunk);
+   check(stalled.credit==0,L"only one chunk while busy");
+   pacing.creditTime=GetTickCount64();
+   for(int i=0;i<4;++i)pacing.admit(ZipWritePacer::chunk);
+   check(pacing.credit>=0&&pacing.pending==4ll*ZipWritePacer::chunk,L"bounded burst");
+   bool refused=false;try{pacing.admit(ZipWritePacer::chunk+1);}catch(const S&){refused=true;}
+   check(refused,L"large write must be split");
    pacing.credit=-300*ZipWritePacer::MiB;cancelTask=true;
    bool stopped=false;try{pacing.admit(1);}catch(const S&){stopped=true;}
    cancelTask=false;check(stopped,L"cancel while waiting for disk");
@@ -145,6 +153,16 @@ int wmain(int argc,wchar_t** argv){
    for(auto& item:copies)check(read(batch/item.name)==bytes,L"paced output");
    requestedThreads=3;fastExtract(archive,entries,dir/L"manual",false);requestedThreads=0;
    check(workers==3,L"explicit worker count");
+   {
+    auto large=dir/L"split.bin";string payload((17u<<20)+131,'z');payload.back()='b';write(large,payload);
+    for(auto level:{0u,3u}){
+     auto sample=inspect(pack({large},dir/L"write.zip",false,{},PackOptions{level,0}));
+     auto out=dir/to_wstring(level);
+     sample.diskSize=bulkZipBytes;doneBytes=0;
+     fastExtract(sample,{&sample.files.front()},out,false);
+     check(doneBytes==payload.size()&&read(out/large.filename())==payload,L"split write with tail");
+    }
+   }
    auto scratch=dir/L"bad-entry";bool failed=false;
    try{fastExtract(archive,{&damaged},scratch,false);}catch(const S& err){failed=err.starts_with(L"CRC");}
    check(failed&&fs::is_empty(scratch)&&GetThreadPriority(GetCurrentThread())==before,L"no corrupt output in repair directory");

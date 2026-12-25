@@ -1,5 +1,5 @@
 #pragma once
-// 仅任务窗口和 --resume 使用持久工作目录。普通解压继续使用自动清理的 Stage。
+// 任务窗口、--resume 和大 ZIP 整包解压共用同一份续解信息。
 namespace resumeZip {
 struct Progress{
  atomic_size_t reused=0;
@@ -12,6 +12,12 @@ inline bool supported(const Archive& a){
 inline P workspace(const P& file,const P& parent){
  auto key=updates::hex(updates::digest(utf8(lower(file.lexically_normal().wstring()))));
  return parent/(L".panZip-"+key.substr(0,24)+L".partial");
+}
+inline bool automatic(const Archive& a,const P& parent){
+ if(!supported(a))return false;
+ auto attr=GetFileAttributesW(parent.c_str());
+ if(attr!=INVALID_FILE_ATTRIBUTES&&(attr&FILE_ATTRIBUTE_REPARSE_POINT))return false;
+ return max(a.diskSize,a.bytes)>=bulkZipBytes||GetFileAttributesW(workspace(a.file,parent).c_str())!=INVALID_FILE_ATTRIBUTES;
 }
 inline void directory(const P& path){
  DWORD attr=GetFileAttributesW(path.c_str());
@@ -34,8 +40,7 @@ inline bool intact(const P& path,const Entry& e,vector<unsigned char>& buf){
  }
  return crc==e.crc;
 }
-inline vector<const Entry*> remaining(const Archive& a,const P& data,Progress& progress){
- // 先检查整个目录树。拒绝额外文件、目录链接和硬链接，不把外来内容带到最终目录。
+inline map<S,const Entry*> manifest(const Archive& a){
  map<S,const Entry*> expected;
  for(auto& e:a.files){
   checkpoint();
@@ -47,6 +52,11 @@ inline vector<const Entry*> remaining(const Archive& a,const P& data,Progress& p
   auto [it,inserted]=expected.emplace(name,e.dir?nullptr:&e);
   check(inserted||(e.dir&&!it->second),L"ZIP 内的文件与目录同名。");
  }
+ return expected;
+}
+inline vector<const Entry*> remaining(const Archive& a,const P& data,Progress& progress){
+ // 先检查整个目录树。拒绝额外文件、目录链接和硬链接，不把外来内容带到最终目录。
+ auto expected=manifest(a);
  vector<unsigned char> buffer(1u<<20);
  vector<P> damaged;
  set<const Entry*> complete;
@@ -82,7 +92,30 @@ inline string fingerprint(const Archive& a){
  auto time=chrono::duration_cast<chrono::nanoseconds>(a.modified.time_since_epoch()).count();
  return "panZip ZIP v1\n"+to_string(a.diskSize)+"\n"+to_string(time)+"\n"+updates::digest(index);
 }
-inline P run(const Archive& a,const P& parent,Progress& progress){
+// 用户选择“跳过”后，清理暂存目录中未发布的条目。只处理原清单内的文件，绝不递归删除未知目录。
+inline void discardSkipped(const Archive& a,const P& data){
+ directory(data);
+ auto expected=manifest(a);
+ vector<P> files,dirs;
+ for(auto& item:fs::recursive_directory_iterator(data)){
+  auto path=item.path();
+  auto attr=GetFileAttributesW(path.c_str());
+  check(attr!=INVALID_FILE_ATTRIBUTES&&!(attr&FILE_ATTRIBUTE_REPARSE_POINT),L"跳过的文件包含链接，已保留进度。");
+  auto name=path.lexically_relative(data).wstring();
+  auto it=expected.find(lower(name));
+  check(it!=expected.end()&&bool(attr&FILE_ATTRIBUTE_DIRECTORY)==(it->second==nullptr),
+        L"续解目录中有其他项目，已保留进度。");
+  if(attr&FILE_ATTRIBUTE_DIRECTORY)dirs.push_back(path);
+  else{
+   check(it->second->name==name,L"续解文件名发生变化，已保留进度。");
+   files.push_back(path);
+  }
+ }
+ for(auto& file:files)check(DeleteFileW(file.c_str()),L"无法清理跳过的临时文件。");
+ for(auto it=dirs.rbegin();it!=dirs.rend();++it)RemoveDirectoryW(it->c_str());
+}
+inline P run(const Archive& a,const P& parent,Progress& progress,menu::Action output=menu::Smart,
+             const outputFiles::Ask& ask={}){
  check(supported(a),L"断点续解仅适用于内置引擎可处理的普通 ZIP。");
  Handle source(CreateFileW(a.file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
  check(source.h!=INVALID_HANDLE_VALUE&&fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,
@@ -116,13 +149,20 @@ inline P run(const Archive& a,const P& parent,Progress& progress){
  fs::create_directory(data);directory(data);
  if(!fresh){
   progress.checking=true;
-  pending=remaining(a,data,progress);
+  try{pending=remaining(a,data,progress);}
+  catch(...){progress.checking=false;throw;}
   progress.checking=false;
   outputFiles::space(a.bytes-doneBytes.load(),fs::space(parent).available);
  }
  fastExtract(a,pending,data,false);
  checkpoint();
- auto result=publishTree(a,parent,data,menu::Smart);
+ bool skipped=false;
+ outputFiles::Ask decide;
+ if(ask)decide=[&](const outputFiles::Conflict& c){
+  auto choice=ask(c);if(choice==outputFiles::Skip)skipped=true;return choice;
+ };
+ auto result=publishTree(a,parent,data,output,decide);
+ if(skipped)discardSkipped(a,data);
  // 发布后仅移除空目录与本任务的清单，不递归删除已有目录。
  RemoveDirectoryW(data.c_str());
  FILE_DISPOSITION_INFO disposition{TRUE};

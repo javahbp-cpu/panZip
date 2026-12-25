@@ -8,7 +8,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.3.2",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.3.3",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  auto sync=[&]{return shell::syncEnabled(dir,source,dll);};
  check(!sync()&&!fs::exists(dir),L"never enabled");
@@ -138,7 +138,20 @@ void testExplorerJobs(const P& root){
   auto out=dir/arg.substr(1);fs::create_directory(out);
   fs::copy_file(dir/L"月报.zip",out/L"数据.zip");
   run(arg,out/L"数据.zip");
-  check(fs::file_size((arg==L"/folder"?out/L"数据":out)/L"月报.csv")==3,L"shell output");
+  auto result=(arg==L"/folder"?out/L"数据":out)/L"月报.csv";
+  check(fs::file_size(result)==3&&!resumable,L"shell output");
+  // 先在重名对话框取消，模拟同目录内已有进度，再通过真实右键参数继续。
+  auto archive=inspect(out/L"数据.zip");
+  auto mode=menu::parse(arg);
+  resumeZip::Progress progress;
+  try{resumeZip::run(archive,out,progress,mode,[](auto&){return outputFiles::Cancel;});}
+  catch(const S&){if(!cancelTask)throw;}
+  check(cancelTask&&fs::exists(resumeZip::workspace(archive.file,out)),L"persistent shell job");
+  cancelTask=false;
+  fs::rename(mode==menu::Folder?result.parent_path():result,out/L"first");
+  run(arg,archive.file);
+  check(resumable&&savedProgress.reused==1&&fs::file_size(result)==3&&
+        !fs::exists(resumeZip::workspace(archive.file,out)),L"automatic shell resume");
  }
  win=CreateDialogW(appInst,MAKEINTRESOURCEW(110),nullptr,shellTaskProc);
  check(win&&!IsWindowVisible(win)&&statusLine&&progress,L"hidden progress");
@@ -250,6 +263,21 @@ void testExtraction(const P& root){
  check(fs::exists(branches/L"说明.txt")&&fs::exists(branches/L"资料/资料/清单.txt"),L"sibling preserved");
  auto zip=inspect(pack({file},root/L"冲突.zip"));
  auto dest=out/file.filename();ofstream(dest)<<"original";
+ check(!resumeZip::automatic(zip,out),L"small ZIP uses normal extraction");
+ auto large=zip;large.bytes=bulkZipBytes;
+ check(resumeZip::automatic(large,out),L"automatic large ZIP");
+ auto partial=resumeZip::workspace(zip.file,out);
+ bool stopped=false;
+ try{extractWhole(large,out,menu::Here,[](auto&){return Cancel;});}
+ catch(const S&){stopped=cancelTask;}
+ cancelTask=false;
+ check(stopped&&fs::exists(partial/L"data"/file.filename())&&resumeZip::automatic(zip,out),L"resume after cancel");
+ check(extractWhole(zip,out,menu::Here,[](auto&){return Skip;}).empty()&&savedProgress.reused==1&&
+       !fs::exists(partial)&&fs::file_size(dest)==8,L"resume keeps conflict and cleans skipped files");
+ auto explicitFolder=extractWhole(large,out,menu::Folder,{});
+ check(explicitFolder==out/L"冲突"&&fs::file_size(explicitFolder/file.filename())==4&&!fs::exists(partial),L"resume same-name folder");
+ auto smart=extractWhole(large,out,menu::Smart,[](auto&){return Keep;});
+ check(fs::file_size(smart)==4&&smart!=dest&&!fs::exists(partial),L"resume smart keep both");
  auto run=[&](Ask ask){return unpack(zip,out,false,{},false,false,{},menu::Smart,ask);};
  check(run([](auto&){return Skip;}).empty()&&fs::file_size(dest)==8,L"skip");
  auto kept=run([](auto&){return Keep;});

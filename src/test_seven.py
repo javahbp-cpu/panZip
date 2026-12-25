@@ -92,6 +92,40 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
     check(['--extract', simple, root/'links'], ok=False)
     assert not (root/'links').exists()
     print('native ZIP directory, stored, deflate and symlink rejection PASS')
+    # 同包混合 GBK、未标记 UTF-8、标准 UTF-8 和 Info-ZIP Unicode Path。
+    mixed = root/'旧版中文.zip'
+    def unicode_path(raw, text, damage=False):
+        name = text.encode()
+        return struct.pack('<HHBI', 0x7075, len(name)+5, 1, zlib.crc32(raw) ^ damage) + name
+
+    raw_names = ['目录/报价单.txt'.encode('gbk'), '资料/春天.txt'.encode()]
+    aliases = [bytes([65+i])*len(name) for i, name in enumerate(raw_names)]
+    with zipfile.ZipFile(mixed, 'w') as f:
+        for i, alias in enumerate(aliases):
+            f.writestr(alias.decode(), bytes([i]), zipfile.ZIP_DEFLATED)
+        f.writestr('合同/文件.txt', b'utf8')
+        for key, damage in [('legacy.txt', False), ('original.txt', True)]:
+            item = zipfile.ZipInfo(key)
+            item.extra = unicode_path(key.encode(), '收据.txt', damage)
+            f.writestr(item, key.encode())
+    blob = mixed.read_bytes()
+    for raw, alias in zip(raw_names, aliases):
+        assert blob.count(alias) == 2
+        blob = blob.replace(alias, raw)
+    mixed.write_bytes(blob)
+    for mode in ('--extract', '--resume'):
+        out = root/('中文'+mode)
+        check([mode, mixed, out])
+        for rel, data in [('目录/报价单.txt', b'\0'), ('资料/春天.txt', b'\1'),
+                          ('合同/文件.txt', b'utf8'), ('收据.txt', b'legacy.txt'), ('original.txt', b'original.txt')]:
+            assert (out/mixed.stem/rel).read_bytes() == data
+    with zipfile.ZipFile(mixed, 'w') as f:
+        item = zipfile.ZipInfo('safe.txt')
+        item.extra = unicode_path(b'safe.txt', '../越界.txt')
+        f.writestr(item, b'bad')
+    check(['--extract', mixed, root/'unsafe-unicode'], ok=False)
+    assert not (root/'越界.txt').exists()
+    print('native mixed GBK/UTF-8, Unicode Path CRC, resume and unsafe path rejection PASS')
     # 构造带 ZIP64 偏移量和 NTFS 时间的单卷包，无需写入数 GiB 的测试数据。
     wide = root/'wide.zip'
     with zipfile.ZipFile(wide, 'w') as f:

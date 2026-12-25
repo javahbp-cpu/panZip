@@ -1,0 +1,27 @@
+{
+  "windows": "10.0.26300",
+  "python": "3.13.15",
+  "logical_cpus": 24,
+  "exe_sha256": {
+    "panZip": "f6b575fc24fff69f4b8e37417066fb8892f2d7107066b350cc6f0a054319940c"
+  },
+  "archive_bytes": 21636713568,
+  "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+  "file_count": 10695,
+  "directories": 387,
+  "bytes": 22339870777,
+  "rounds": [
+    {
+      "order": [
+        "panZip"
+      ],
+      "seconds": {
+        "panZip": 220.402023
+      }
+    }
+  ],
+  "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1",
+  "median_seconds": {
+    "panZip": 220.402023
+  }
+}

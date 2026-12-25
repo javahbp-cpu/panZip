@@ -29,6 +29,8 @@ ULONGLONG started;
 struct DocumentEdit{shared_ptr<Stage> stage; P path;S name;U size=0;fs::file_time_type modified;};
 struct Result{shared_ptr<DocumentEdit> document;S msg,error;P path;shared_ptr<Archive> opened;shared_ptr<Preview> view;};
 jthread task;
+resumeZip::Progress savedProgress;
+atomic_bool resumable=false;
 HWND child(LPCWSTR cls,LPCWSTR text,DWORD style,int id,DWORD ex=0){
    HWND c=CreateWindowExW(ex,cls,text,WS_CHILD|WS_VISIBLE|style,0,0,1,1,win,(HMENU)(INT_PTR)id,appInst,nullptr);
    SendMessageW(c,WM_SETFONT,(WPARAM)body,TRUE);return c;
@@ -105,7 +107,7 @@ void controls(){
 }
 void begin(S name,function<void(Result&)> fn){
  if(busy)return;
- cancelTask=false;doneBytes=0;totalBytes=0;workers=0;
+ cancelTask=false;doneBytes=0;totalBytes=0;workers=0;resumable=false;
  action=name;started=GetTickCount64();
  task=jthread([fn]( ){
   auto result=make_unique<Result>();
@@ -198,6 +200,11 @@ void compressFiles(vector<P> src,bool adv,bool secure=false,bool separate=false)
  check(rc!=-1,L"无法打开压缩设置。");
  if(rc==IDOK)begin(L"压缩",[src=std::move(src),plan=dialog.plan,openAfter=!shellTask](Result& r){packPlan(src,plan,r,openAfter);});
 }
+P extractWhole(const Archive& a,const P& parent,menu::Action output,const outputFiles::Ask& ask){
+ resumable=resumeZip::automatic(a,parent);
+ if(resumable)return resumeZip::run(a,parent,savedProgress,output,ask);
+ return unpack(a,parent,false,{},false,true,{},output,ask);
+}
 void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::Smart){
  if(files.empty())return;
  files=volumes::group(files);
@@ -207,9 +214,10 @@ void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::
   for(auto& p:files){
    checkpoint();
    try{
-    auto a=inspect(p);
+    resumable=false;auto a=inspect(p);
     // 单包由用户决定重名处理，批量任务不等待弹窗。
-    r.path=unpack(a,quick?p.parent_path():parent,test,{},false,true,{},output,files.size()==1?outputFiles::Ask(extractionUI::ask):outputFiles::Ask{});
+    if(test)unpack(a,{},true);
+    else r.path=extractWhole(a,quick?p.parent_path():parent,output,files.size()==1?outputFiles::Ask(extractionUI::ask):outputFiles::Ask{});
     if(!test&&r.path.empty()){r.msg=L"已跳过";return;}
     count++;
    }
@@ -375,7 +383,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   2.3.3   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   2.4.0   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
  if(id==ASSOCIATIONS){associations::show(win);return;}
  if(id==CUSTOM_MENU){menuEditor::show();return;}
  if(id==SHELLMENU){shellIntegration(win);return;}
@@ -440,7 +448,8 @@ void command(int id){
   if(parent.empty())return;
   begin(id==TEST?L"测试":L"解压",[=](Result& r){
    if(id==SCANNED)scan(a->file);
-   r.path=unpack(*a,parent,id==TEST,selected,id==COMPAT,true,id==SCANNED?scan:std::function<void(P)>{},menu::Smart,extractionUI::ask);
+   if(id==EXTRACT||id==QUICK)r.path=extractWhole(*a,parent,menu::Smart,extractionUI::ask);
+   else r.path=unpack(*a,parent,id==TEST,selected,id==COMPAT,true,id==SCANNED?scan:std::function<void(P)>{},menu::Smart,extractionUI::ask);
    r.msg=id==TEST?L"完整性测试通过":r.path.empty()?L"已跳过":L"解压完成";
   });
  }
@@ -622,6 +631,10 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(workers&&t){
    if(shellTask)msg+=L"    "+to_wstring(pc)+L"%    "+sizeText(n)+L" / "+sizeText(t);
    else msg+=L"    "+to_wstring(workers.load())+L" 线程    "+to_wstring(pc)+L"%    "+sizeText(n)+L" / "+sizeText(t)+L"     "+sizeText(U(n/max(sec,0.01)))+L"/s";
+  }
+  if(resumable){
+   if(savedProgress.checking)msg=L"正在校验已有文件    已复用 "+to_wstring(savedProgress.reused.load())+L" 个";
+   else msg+=L"    可续解";
   }
   setStatus(cancelTask?L"正在取消…":msg);
   auto style=GetWindowLongPtrW(progress,GWL_STYLE);bool rolling=!workers||!t;
