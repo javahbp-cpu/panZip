@@ -12,8 +12,8 @@
 209 RCDATA "licenses.txt"
 210 RCDATA "panZipShell.dll"
 1 VERSIONINFO
-FILEVERSION 2,5,1,0
-PRODUCTVERSION 2,5,1,0
+FILEVERSION 2,5,2,0
+PRODUCTVERSION 2,5,2,0
 FILETYPE 1
 BEGIN
  BLOCK "StringFileInfo"
@@ -21,8 +21,8 @@ BEGIN
   BLOCK "040904b0"
   BEGIN
    VALUE "FileDescription", "panZip"
-   VALUE "FileVersion", "2.5.1"
-   VALUE "ProductVersion", "2.5.1"
+   VALUE "FileVersion", "2.5.2"
+   VALUE "ProductVersion", "2.5.2"
    VALUE "ProductName", "panZip"
    VALUE "OriginalFilename", "panZip.exe"
   END
@@ -206,4 +206,17 @@ BEGIN
  LTEXT "",61,12,10,260,14,0x00004080
  CONTROL "",62,"msctls_progress32",0x50000001,12,29,260,8
  PUSHBUTTON "取消",2,220,48,52,17
+END
+
+111 DIALOGEX 0,0,356,236
+STYLE 0x80C808C0
+CAPTION "右键菜单诊断  -  panZip"
+FONT 10,"Microsoft YaHei UI"
+BEGIN
+ LTEXT "",1701,12,10,332,25,0x50000080
+ EDITTEXT 1702,12,38,332,156,0x50210844
+ PUSHBUTTON "菜单设置…",1705,12,206,65,18
+ PUSHBUTTON "重新检查",1703,86,206,64,18
+ PUSHBUTTON "复制报告",1704,209,206,64,18
+ DEFPUSHBUTTON "关闭",1,282,206,62,18
 END

@@ -18,8 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.5.1/panZip.exe"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
-  Windows x64 · 6.4 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v2.5.1">版本说明与校验值</a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip.exe"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
+  Windows x64 · 6.5 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v2.5.2">版本说明与校验值</a>
 </p>
 
 <p align="center">
@@ -111,7 +111,7 @@ Windows 版支持 ZIP、7Z、RAR、ZIPX、TAR、JAR 和 APK，默认包含子文
 
 ## RAR、7Z 和 ZIP 文件怎么打开？
 
-Windows 7 SP1、10 和 11 的 64 位系统都可以用。下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.1/panZip.exe)，双击运行，把压缩包拖进窗口。也可以按 `Ctrl + O` 选文件，不用另装解压软件。
+Windows 7 SP1、10 和 11 的 64 位系统都可以用。下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip.exe)，双击运行，把压缩包拖进窗口。也可以按 `Ctrl + O` 选文件，不用另装解压软件。
 
 | 想做什么 | 怎么操作 |
 | --- | --- |
@@ -142,7 +142,7 @@ Windows 7 SP1、10 和 11 的 64 位系统都可以用。下载 [panZip.exe](htt
 | 改包里的文件 | 按 `F2` 改名，按 `Ctrl + Enter` 编辑 UTF-8 文本。支持未加密的 ZIP、ZIPX 和 7Z，写回前会备份原包。 |
 | 解压前查毒 | 「工具 → 扫描后解压」会调用本机的 Microsoft Defender。 |
 
-[查看完整使用手册](https://github.com/javahbp-cpu/panZip/blob/v2.5.1/使用说明.txt)
+[查看完整使用手册](https://github.com/javahbp-cpu/panZip/blob/v2.5.2/使用说明.txt)
 
 </details>
 
@@ -164,7 +164,7 @@ panZip 直接读取常规 ZIP 的文件列表。单卷 ZIP64 如果只是文件�
 
 压缩包或待解压内容达到 2 GiB 时，自动模式最多用 4 个线程解码，由 1 个线程顺序写盘。可用内存越少，允许排队的数据量越小。磁盘忙时，程序会放慢写入。
 
-如果包里只有一个大文件，多开线程也不会把它拆开。加密 ZIP、单项超过 256 MiB 的 ZIP 和部分特殊压缩方式会使用兼容引擎。[查看测试数据和格式限制](https://github.com/javahbp-cpu/panZip/blob/v2.5.1/功能对照与实测.txt)
+如果包里只有一个大文件，多开线程也不会把它拆开。加密 ZIP、单项超过 256 MiB 的 ZIP 和部分特殊压缩方式会使用兼容引擎。[查看测试数据和格式限制](https://github.com/javahbp-cpu/panZip/blob/v2.5.2/功能对照与实测.txt)
 
 </details>
 
@@ -214,7 +214,7 @@ Windows 版 panZip 能直接读取常见的未加密 7Z。打开这类压缩包�
 <details>
 <summary>Windows 提示“未知发布者”，怎么核对文件？</summary>
 
-目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v2.5.1)的 SHA-256 对照。两边不一致就不要运行。
+目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v2.5.2)的 SHA-256 对照。两边不一致就不要运行。
 
 ```powershell
 Get-FileHash ./panZip.exe -Algorithm SHA256
@@ -227,7 +227,7 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 <details>
 <summary>如何检查更新或关闭自动更新？</summary>
 
-主窗口打开时和之后每 30 分钟，panZip 会检查一次 GitHub 正式版。**点「下载更新」才会下载新版**。看到「已验证」后，关掉所有 panZip 窗口，程序会自动替换这次打开的 EXE。如果提示文件被占用，关闭占用它的程序后点「重试」。
+主窗口打开时和之后每 30 分钟，panZip 会检查一次 GitHub 正式版。**点「下载更新」才会下载新版**。下载时，底部会显示进度和预计剩余时间。看到「已验证」后，关掉所有 panZip 窗口。更新成功后，下次打开同一份程序会提示新版本号。如果提示文件被占用，关闭占用它的程序后点「重试」。
 
 点「暂不更新」，这个版本就不再提醒。想重新选择，点「工具 → 检查更新」。
 
@@ -238,7 +238,11 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 <details>
 <summary>更新后，要重新安装右键菜单吗？</summary>
 
-不用。首次打开或更新后，panZip 会自动注册菜单。打开「工具 → 资源管理器右键菜单」，有勾表示已注册。缺少组件时可点「修复」。如果按 `Shift + F10` 仍看不到菜单，点「切换兼容菜单」。兼容菜单只支持单选，切回标准菜单可恢复多选和自定义命令。
+不用。首次打开或更新后，panZip 会自动注册菜单。
+
+**看不到菜单，或点了没反应？** 在「工具 → 右键菜单诊断」查看原因和建议。点「菜单设置」处理，再点「重新检查」。需要反馈时点「复制报告」，检查结果不会自动上传。
+
+按 `Shift + F10` 仍看不到菜单时，可在菜单设置中试用兼容菜单。兼容菜单仅支持单选，切回标准菜单可恢复多选和自定义命令。
 
 从 2.4.1 起，选择「移除菜单」后，重新打开或更新都不会再自动添加。
 
@@ -280,9 +284,9 @@ Windows 7 SP1、10 和 11 的 x64 版本共用一个 EXE。32 位 Windows 不支
 
 | CPU | DEB 安装包 | RPM 安装包 | 免安装压缩包 |
 | --- | --- | --- | --- |
-| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.1/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.1/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.1/panZip-1.5.1-linux-amd64.tar.gz) |
-| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.1/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.1/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.1/panZip-1.5.1-linux-arm64.tar.gz) |
-| 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.1/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.1/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.1/panZip-1.5.1-linux-loong64.tar.gz) |
+| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-amd64.tar.gz) |
+| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-arm64.tar.gz) |
+| 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-loong64.tar.gz) |
 
 DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要管理员授权。没有管理员权限，可以下载 tar.gz，解开后运行 `panzip`。系统需要有 Qt 5 Widgets、libarchive 和对应版本的 libzip。
 
@@ -395,7 +399,7 @@ python src/test_rar.py
 
 panZip 自有代码采用 [GNU GPL 第 3 版](./LICENSE)（`GPL-3.0-only`）。你可以使用、修改和商用。向他人分发原版或修改版时，请保留许可和版权声明，按 GPL 第 3 版的要求提供对应源码。仅供自己使用的修改无需公开。
 
-第三方组件保留各自的许可。Windows 2.5.1 内置的 7-Zip 组件适用 LGPL 和 BSD 许可。
+第三方组件保留各自的许可。Windows 2.5.2 内置的 7-Zip 组件适用 LGPL 和 BSD 许可。
 
 ## 第三方组件
 

@@ -6,7 +6,7 @@
 #include "choice.hpp"
 
 namespace updates {
-constexpr char version[]="2.5.1";
+constexpr char version[]="2.5.2";
 constexpr size_t limit=64u<<20;
 constexpr wchar_t settings[]=L"Software\\FengZip";
 constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/panZip/releases/download/";
@@ -91,12 +91,12 @@ Url split(const S& url){
  if(c.dwExtraInfoLength)path.append(c.lpszExtraInfo,c.dwExtraInfoLength);
  return {host,path};
 }
-string download(S url,size_t cap,stop_token stop){
+string download(S url,size_t cap,stop_token stop,atomic<unsigned>* received=nullptr){
  const S error=L"无法连接 GitHub，请检查网络和系统 TLS 支持。";
  // WinHTTP 的默认代理可能是直连。优先采用当前用户已启用的手动代理及例外列表。
  WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg{};
  bool manual=WinHttpGetIEProxyConfigForCurrentUser(&cfg)&&cfg.lpszProxy&&*cfg.lpszProxy;
- Http session(WinHttpOpen(L"panZip/2.5.1",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+ Http session(WinHttpOpen(L"panZip/2.5.2",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                           manual?cfg.lpszProxy:nullptr,manual?cfg.lpszProxyBypass:nullptr,0),WinHttpCloseHandle);
  GlobalFree(cfg.lpszProxy);GlobalFree(cfg.lpszProxyBypass);GlobalFree(cfg.lpszAutoConfigUrl);
  check(session&&WinHttpSetTimeouts(session.get(),3500,4000,5000,5000),error);
@@ -125,6 +125,7 @@ string download(S url,size_t cap,stop_token stop){
    active();DWORD got=0;check(WinHttpReadData(req.get(),buf,sizeof(buf),&got),error);
    if(!got)return data;
    check(data.size()+got<=cap,L"更新文件超过预期大小。");data.append(buf,got);
+   if(received)received->store(unsigned(data.size()));
   }
  }
  throw S(L"更新链接跳转过多。");
@@ -263,7 +264,7 @@ void install(const Package& pkg){
  check(WaitForMultipleObjects(2,waiting,FALSE,5000)==WAIT_OBJECT_0,L"更新程序未能就绪。");
 }
 constexpr UINT resultMessage=WM_APP+43;
-constexpr UINT timer=42,retryTimer=43;
+constexpr UINT timer=42,retryTimer=43,progressTimer=44;
 constexpr wchar_t skippedKey[]=L"SkippedUpdate";
 bool skipped(const string& tag){
  wchar_t value[32]{};DWORD size=sizeof(value);
@@ -278,20 +279,68 @@ int askUpdate(HWND window,const Release& rel){
  S info=L"当前版本 "+decode(version)+L"。下载完成后，请关闭所有 panZip 窗口。程序会自动替换当前文件。\n选择“暂不更新”后，此版本不再提醒。";
  return chooseAction(window,L"panZip 更新",title.c_str(),info.c_str(),{{IDYES,L"下载更新"},{IDNO,L"暂不更新"}},IDNO);
 }
+// 仅在成功替换桌面程序后记录，按路径和版本区分不同的便携副本。
+constexpr wchar_t installedKey[]=L"InstalledUpdate";
+S installId(const P& path){
+ return decode(version)+L" "+hex(digest(utf8(lower(path.wstring()))));
+}
+void rememberInstall(const P& path)noexcept{
+ try{
+  auto id=installId(path);
+  RegSetKeyValueW(HKEY_CURRENT_USER,settings,installedKey,REG_SZ,id.c_str(),DWORD((id.size()+1)*sizeof(wchar_t)));
+ }catch(...){/* 提示记录失败不影响已完成的替换。 */}
+}
+bool takeInstallNotice(const P& path)noexcept{
+ try{
+  wchar_t id[128]{};DWORD n=sizeof(id);
+  if(RegGetValueW(HKEY_CURRENT_USER,settings,installedKey,RRF_RT_REG_SZ,nullptr,id,&n)!=ERROR_SUCCESS||
+     installId(path)!=id)return false;
+  return RegDeleteKeyValueW(HKEY_CURRENT_USER,settings,installedKey)==ERROR_SUCCESS;
+ }catch(...){return false;}
+}
+struct DownloadProgress{
+ atomic<unsigned> received=0;
+ unsigned last=0;
+ ULONGLONG tick=0,advanced=0;
+ double speed=0;
+ void reset(ULONGLONG now){
+  received=last=0;speed=0;tick=advanced=now;
+ }
+ S describe(unsigned total,ULONGLONG now,int& percent){
+  auto bytes=min(total,received.load());
+  percent=total?int(U(bytes)*100/total):0;
+  if(total&&bytes==total)return L"下载完成，正在校验更新…";
+  if(!bytes)return L"正在连接更新服务器…";
+  if(now-tick>=500){
+   if(bytes>last){
+    double rate=(bytes-last)*1000./(now-tick);
+    speed=speed?speed*.65+rate*.35:rate;advanced=now;
+    tick=now;last=bytes;
+   }else if(now-advanced>=3000)speed=0;
+  }
+  S text=L"下载更新  "+to_wstring(percent)+L"%    "+sizeText(bytes)+L" / "+sizeText(total);
+  if(!speed)return text+(now-advanced>=3000?L"    等待网络…":L"    正在估算…");
+  auto seconds=U((total-bytes)/speed)+1;
+  if(seconds>120)return text+L"    约剩 "+to_wstring((seconds+59)/60)+L" 分钟";
+  return text+L"    约剩 "+to_wstring(seconds)+L" 秒";
+ }
+};
 struct Checker{
  Package pkg;
  Release offer{};
  string dismissed;
  S error;
  bool manual=false,discard=false,ready=false,asking=false,approved=false;
- function<string(S,size_t,stop_token)> get=download;
+ DownloadProgress progress;
+ function<string(S,size_t,stop_token,atomic<unsigned>*)> get=download;
+ bool downloading()const{return approved&&!discard&&worker.joinable();}
  jthread worker;
  // 只在用户确认后才将已验签的版本交给下载线程，不再次读取可能已变化的 latest。
  void run(HWND window,Version installed){
   error.clear();
   worker=jthread([this,window,installed](stop_token stop){
    try{
-    auto read=[&](const S& url,size_t cap){return get(url,cap,stop);};
+    auto read=[&](const S& url,size_t cap){return get(url,cap,stop,approved?&progress.received:nullptr);};
     if(approved)pkg=fetch(offer,read);
     else offer=latest(installed,read);
    }catch(...){error=failure();}
@@ -329,7 +378,7 @@ struct Checker{
   if(answer!=IDYES)dismissed=offer.tag;
   if(answer==IDNO)return skip(offer.tag)?L"已跳过此版本，可随时手动检查更新":L"未更新，无法保存跳过设置";
   if(answer!=IDYES||discard||(!manual&&!enabled()))return L"已取消更新";
-  approved=true;dismissed.clear();run(window,{});
+  approved=true;dismissed.clear();progress.reset(GetTickCount64());run(window,{});
   return L"正在下载 panZip "+decode(offer.tag)+L"…";
  }
  void close(){

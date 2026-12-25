@@ -8,6 +8,8 @@ panZip 在本机读取、搜索和解压文件。程序不向项目维护者发�
 
 **本机数据**　只有主动保存的密码才写入当前用户的 Windows 凭据管理器。可在密码管理窗口删除。复制密码会写入系统剪贴板。解压进度和临时文件保存在本地。
 
+**本地诊断**　右键菜单诊断在本机检查注册表、菜单文件和桌面资源管理器的组件加载状态。点「复制报告」才会写入剪贴板。更新成功后，在当前用户注册表中保存版本和程序路径的摘要，供下次启动提示使用。
+
 **查毒**　选择扫描或开启「扫描后解压」会调用 Microsoft Defender。是否使用云保护或提交样本取决于 Windows 的安全设置。[Microsoft 隐私声明](https://privacy.microsoft.com/privacystatement)
 
 **移除程序**　首次打开主窗口或完成自动更新时，panZip 默认给当前用户添加资源管理器子菜单。可在「工具 → 资源管理器右键菜单」选择「移除菜单」。如有需要，在 Windows 设置中改回文件关联，删除已保存的密码，退出后删除 panZip.exe。正在使用的菜单组件可能要等资源管理器释放后才能移除。
@@ -19,6 +21,8 @@ panZip processes archives and searches locally. It sends no archive contents, fi
 The main window checks GitHub for updates over HTTPS on startup and every 30 minutes by default. GitHub and its download providers receive the IP address, requested path and a user agent with the panZip version. The executable downloads only after confirmation. Turn off **工具 → 自动检查更新** to stop scheduled checks. Shell and command-line archive tasks skip update checks. See the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 Explicitly saved passwords use Windows Credential Manager. You can remove them in the password manager. Copying a password puts it on the system clipboard. Temporary files and extraction progress stay on the device.
+
+Menu diagnostics check registration, menu files and the desktop Explorer process locally. The report is copied only on request. After an update the current user's registry stores the version and a hash of the executable path for a one-time confirmation.
 
 Optional scans use Microsoft Defender. Cloud protection and sample submission depend on Windows settings. See the [Microsoft privacy statement](https://privacy.microsoft.com/privacystatement).
 

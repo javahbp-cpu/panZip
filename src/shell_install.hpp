@@ -38,9 +38,9 @@ void removeLegacy(const vector<S>& keys){
 P folder(){
  PWSTR raw=nullptr;
  check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)),L"无法获取本地应用目录。");
- P base(raw);CoTaskMemFree(raw);return base/L"panZip"/L"Shell"/L"2.5.1";
+ P base(raw);CoTaskMemFree(raw);return base/L"panZip"/L"Shell"/L"2.5.2";
 }
-constexpr const wchar_t* earlierVersions[]={L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1",L"2.0.2",L"2.1.0",L"2.2.0",L"2.3.0",L"2.3.1",L"2.3.2",L"2.3.3",L"2.4.0",L"2.4.1",L"2.4.2",L"2.4.3",L"2.5.0"};
+constexpr const wchar_t* earlierVersions[]={L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1",L"2.0.2",L"2.1.0",L"2.2.0",L"2.3.0",L"2.3.1",L"2.3.2",L"2.3.3",L"2.4.0",L"2.4.1",L"2.4.2",L"2.4.3",L"2.5.0",L"2.5.1"};
 P previousFolder(const P& dir){
  if(get(verb,L"ExplorerCommandHandler")!=guid)return {};
  auto dll=P(get(handler));
@@ -89,6 +89,10 @@ void clearSingle(){
  for(auto& key:singleKeys)if(ours(key))
   check(RegDeleteTreeW(HKEY_CURRENT_USER,key.c_str())==ERROR_SUCCESS,L"移除兼容菜单失败。");
 }
+constexpr menu::Action singleActions[]={menu::Open,menu::Here,menu::Folder,menu::Smart,menu::Pack,menu::Zip,menu::Seven,menu::TarGz,menu::Secure};
+S singleCommand(const P& app,menu::Action action){
+ return quote(app.wstring())+L" "+menu::items[action].arg+L" \"%1\"";
+}
 void writeSingle(const P& app){
  for(auto& key:singleKeys)ours(key);
  auto exe=quote(app.wstring());
@@ -96,11 +100,11 @@ void writeSingle(const P& app){
   put(key,L"Owner",singleOwner);put(key,L"MUIVerb",L"panZip");put(key,L"Icon",exe+L",0");
   put(key,L"MultiSelectModel",L"Single");put(key,L"SubCommands",L"");
   int index=0;
-  for(auto action:{menu::Open,menu::Here,menu::Folder,menu::Smart,menu::Pack,menu::Zip,menu::Seven,menu::TarGz,menu::Secure}){
+  for(auto action:singleActions){
    if(key==singleKeys[1]&&action<menu::Pack)continue;
    S sub=key+L"\\shell\\0"+to_wstring(++index);
    put(sub,L"MUIVerb",menu::items[action].title);put(sub,L"MultiSelectModel",L"Single");
-   put(sub+L"\\command",nullptr,exe+L" "+menu::items[action].arg+L" \"%1\"");
+   put(sub+L"\\command",nullptr,singleCommand(app,action));
   }
  }
 }
@@ -122,6 +126,18 @@ bool present(const P& file){
         !(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))&&
         (info.nFileSizeLow||info.nFileSizeHigh);
 }
+bool singleValid(const S& key,const P& app){
+ if(!ours(key)||get(key,L"Icon")!=quote(app.wstring())+L",0"||get(key,L"MUIVerb")!=L"panZip"||
+    get(key,L"MultiSelectModel")!=L"Single"||!hasValue(key,L"SubCommands")||!get(key,L"SubCommands").empty())return false;
+ int index=0;
+ for(auto action:singleActions){
+  if(key==singleKeys[1]&&action<menu::Pack)continue;
+  auto sub=key+L"\\shell\\0"+to_wstring(++index);
+  if(get(sub,L"MUIVerb")!=menu::items[action].title||get(sub,L"MultiSelectModel")!=L"Single"||
+     get(sub+L"\\command")!=singleCommand(app,action))return false;
+ }
+ return true;
+}
 enum class MenuState { Off, On, Single, Repair, Upgrade };
 MenuState menuState(const P& dir){
  if(!previousFolder(dir).empty())return MenuState::Upgrade;
@@ -141,7 +157,7 @@ MenuState menuState(const P& dir){
     get(verb,L"MUIVerb")!=menu::items[menu::Root].title||get(verb,L"Icon")!=app.wstring()+L",0"||
     !present(app)||!present(shellLibrary(dir)))return MenuState::Repair;
  if(single)for(auto& key:singleKeys)
-  if(!ours(key)||get(key,L"Icon")!=quote(app.wstring())+L",0"||!hasKey(key+L"\\shell\\01\\command"))return MenuState::Repair;
+  if(!singleValid(key,app))return MenuState::Repair;
  return single?MenuState::Single:MenuState::On;
 }
 bool sameProgram(const P& app,const P& source){

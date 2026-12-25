@@ -1,6 +1,6 @@
 #include "extras.hpp"
 #include "associations.hpp"
-enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120,CUSTOM_MENU,ASSOCIATIONS};
+enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120,CUSTOM_MENU,ASSOCIATIONS,MENU_CHECK};
 constexpr int THREAD_BASE=600;
 constexpr UINT FINISHED=WM_APP+42, RarPassword=WM_APP+93;
 atomic<Key*> pendingRarKey=nullptr;
@@ -19,7 +19,7 @@ shared_ptr<Archive> current;
 vector<int> visible;
 bool busy=false,ascending=true,shellTask=false;
 int sortKey=-1;
-S status=L"就绪",action;
+S status=L"就绪",action,updateNotice;
 P lastResult;
 #include "search_dialog.hpp"
 #include "task_dialog.hpp"
@@ -75,8 +75,9 @@ void layout(){
   widths[5]=max(px(135),width-widths[0]-widths[1]-widths[2]-widths[3]-widths[4]-GetSystemMetrics(SM_CXVSCROLL)-px(4));
   for(int i=0;i<6;i++)ListView_SetColumnWidth(listBox,i,widths[i]);
  }
- MoveWindow(statusLine,px(12),height-px(25),width-px(busy?240:24),px(22),TRUE);
- MoveWindow(progress,width-px(214),height-px(21),px(200),px(10),TRUE);ShowWindow(progress,busy?SW_SHOW:SW_HIDE);
+ bool showBar=busy||updates::checker.downloading();
+ MoveWindow(statusLine,px(12),height-px(25),width-px(showBar?240:24),px(22),TRUE);
+ MoveWindow(progress,width-px(214),height-px(21),px(200),px(10),TRUE);ShowWindow(progress,showBar?SW_SHOW:SW_HIDE);
  InvalidateRect(win,nullptr,TRUE);
 }
 void setStatus(S s){status=s;SetWindowTextW(statusLine,s.c_str());}
@@ -337,6 +338,13 @@ void editArchive(int id){
  if(MessageBoxW(win,(msg+L"\n修改前的原包将保留为 .bak 备份。").c_str(),L"修改压缩包",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
  begin(L"修改并校验",[=](Result& r){r.path=modify(*a,op,paths,dir);r.msg=L"已更新，原包备份";r.opened=make_shared<Archive>(inspect(a->file));});
 }
+void showUpdateProgress(){
+ auto& checker=updates::checker;
+ if(busy||!checker.downloading())return;
+ int percent=0;
+ setStatus(checker.progress.describe(checker.offer.size,GetTickCount64(),percent));
+ SendMessageW(progress,PBM_SETPOS,percent,0);
+}
 void command(int id){
  if(id==CANCELJOB&&busy){cancelTask=true;setStatus(L"正在取消…");return;}
  if(busy)return;
@@ -347,12 +355,12 @@ void command(int id){
  }
  if(id==AUTO_UPDATE){
   bool on=!updates::enabled();updates::enable(on);
-  if(on)updates::checker.start(win,false);else updates::checker.cancel();
+  if(on)updates::checker.start(win,false);else{updates::checker.cancel();KillTimer(win,updates::progressTimer);layout();}
   setStatus(on?L"自动检查更新已开启":L"自动检查更新已关闭");return;
  }
  if(id==CHECK_UPDATE){
   if(updates::checker.ready)setStatus(L"新版已就绪，关闭所有 panZip 窗口后自动更新");
-  else if(updates::checker.approved&&updates::checker.worker.joinable())setStatus(L"正在下载更新…");
+  else if(updates::checker.downloading())showUpdateProgress();
   else{updates::checker.start(win,true);setStatus(L"正在检查更新…");}
   return;
  }
@@ -386,7 +394,7 @@ void command(int id){
    {CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},
    {BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{ZIP_THREADS,L"ZIP 解压线程"},{CPAUTO,L"文件名编码"},{0,L""},
    {UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},
-   {ASSOCIATIONS,L"文件关联…"},{SHELLMENU,L"资源管理器右键菜单…"},{CUSTOM_MENU,L"自定义右键菜单…"},{AUTO_UPDATE,L"自动检查更新"},{CHECK_UPDATE,L"检查更新"},{0,L""},
+   {ASSOCIATIONS,L"文件关联…"},{SHELLMENU,L"资源管理器右键菜单…"},{CUSTOM_MENU,L"自定义右键菜单…"},{MENU_CHECK,L"右键菜单诊断…"},{AUTO_UPDATE,L"自动检查更新"},{CHECK_UPDATE,L"检查更新"},{0,L""},
    {HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于 panZip"}},pos);
   return;
  }
@@ -396,12 +404,13 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   2.5.1   x64\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   2.5.2   x64\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
  if(id==ASSOCIATIONS){associations::show(win);return;}
  if(id==CUSTOM_MENU){
   if(integration::compatible()){setStatus(L"兼容菜单使用固定命令。切回标准菜单后可自定义。");return;}
   menuEditor::show();return;
  }
+ if(id==MENU_CHECK){check(DialogBoxW(appInst,MAKEINTRESOURCEW(111),win,menuCheck::dialog)!=-1,L"无法打开右键菜单诊断。");return;}
  if(id==SHELLMENU){shellIntegration(win);return;}
  if(id==HELPDOC||id==LICENSES){
   Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";
@@ -642,10 +651,18 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    SetTimer(w,updates::retryTimer,1500,nullptr);return 0;
   }
   auto result=updates::checker.finish(w);
-  if(!busy&&!result.empty())setStatus(result);
+  if(updates::checker.downloading()){
+   SetTimer(w,updates::progressTimer,250,nullptr);layout();showUpdateProgress();
+  }else{
+   KillTimer(w,updates::progressTimer);
+   if(!busy&&!result.empty()){layout();setStatus(result);}
+   else if(busy&&updates::checker.approved&&!result.empty())updateNotice=result;
+  }
   return 0;
  }
- case WM_TIMER:if(a==updates::retryTimer){
+ case WM_TIMER:
+ if(a==updates::progressTimer){showUpdateProgress();return 0;}
+ if(a==updates::retryTimer){
   KillTimer(w,updates::retryTimer);PostMessageW(w,updates::resultMessage,0,0);return 0;
  }
  if(a==updates::timer){
@@ -673,8 +690,21 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(!rolling)SendMessageW(progress,PBM_SETPOS,pc,0);
   if(shellTask&&!cancelTask&&sec>=0.5&&IsWindowEnabled(w)&&!IsWindowVisible(w))ShowWindow(w,SW_SHOWNOACTIVATE);
  }return 0;
- case FINISHED:finish((Result*)b);return 0;
- case WM_CLOSE:if(busy){command(CANCELJOB);return 0;}DestroyWindow(w);return 0;
+ case FINISHED:
+  finish((Result*)b);
+  if(!busy&&!shellTask&&!updateNotice.empty()){
+   setStatus(status+L"    "+updateNotice);updateNotice.clear();
+  }
+  return 0;
+ case WM_CLOSE:
+  if(busy){command(CANCELJOB);return 0;}
+  if(updates::checker.downloading()){
+   int answer=chooseAction(w,L"panZip 更新",L"更新还在下载",L"现在退出会取消这次更新。",
+                          {{IDYES,L"继续下载"},{IDNO,L"取消更新并退出"}},IDYES);
+   if(answer!=IDNO)return 0;
+   updates::checker.cancel();
+  }
+  DestroyWindow(w);return 0;
  case WM_DESTROY:PostQuitMessage(0);return 0;
  }
  }catch(...){warning(failure());return 0;}
@@ -726,7 +756,12 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
   if(action!=menu::Customize){ShowWindow(w,show);UpdateWindow(w);SetTimer(w,updates::timer,1000,nullptr);}
  }
  auto event=action==menu::Root||action==menu::Open?integration::ShellEvent::OpenApp:integration::ShellEvent::ExplorerCommand;
- if(!integration::syncShell(executable,event))setStatus(L"右键菜单暂未同步，下次打开时重试。");
+ bool synced=integration::syncShell(executable,event);
+ if(!shellTask&&action!=menu::Customize&&updates::takeInstallNotice(executable)){
+  S message=L"已成功更新到 panZip "+decode(updates::version);
+  if(args.empty())setStatus(synced?message:message+L"    菜单未同步，请打开「工具 → 右键菜单诊断」");
+  else{updateNotice=message;SetWindowTextW(win,message.c_str());}
+ }else if(!synced)setStatus(L"菜单未同步，请打开「工具 → 右键菜单诊断」");
  if(action==menu::Customize){menuEditor::show();DestroyWindow(win);}
  else if(action!=menu::Root){
   try{

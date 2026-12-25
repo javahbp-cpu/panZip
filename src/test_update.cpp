@@ -41,11 +41,25 @@ int wmain(int argc,wchar_t** argv){
   auto installed=fileVersion(executable);
   // 只读网络测试在隔离 HKCU 之前运行，保留系统中实际的用户代理设置。
   if(S(argv[1]).find(L"live.update")!=S::npos){
-   auto get=[](S url,size_t cap){return download(url,cap,{});};
+   atomic<unsigned> bytesRead=0;
+   auto get=[&](S url,size_t cap){return download(url,cap,{},url==manifestUrl?nullptr:&bytesRead);};
    auto live=fetch(latest(installed,get),get);
-   check(live.data==loadFile(argv[2]),L"live download mismatch");cout<<"GitHub update PASS"<<endl;
+   check(bytesRead==live.data.size()&&live.data==loadFile(argv[2]),L"live download mismatch");cout<<"GitHub update PASS"<<endl;
   }
   TestRegistry isolated;
+  check(!takeInstallNotice(executable),L"no notice before replacement");
+  rememberInstall(executable);
+  check(!takeInstallNotice(home/L"other.exe")&&takeInstallNotice(executable)&&!takeInstallNotice(executable),L"one notice for updated path");
+  DownloadProgress meter;int percent=-1;
+  meter.reset(100);
+  check(meter.describe(4000,150,percent).find(L"连接")!=S::npos&&percent==0,L"waiting");
+  meter.received=1000;
+  check(meter.describe(4000,1100,percent).find(L"约剩")!=S::npos&&percent==25,L"ETA");
+  check(meter.describe(4000,4200,percent).find(L"等待网络")!=S::npos,L"stall");
+  meter.received=4000;
+  check(meter.describe(4000,5200,percent).find(L"校验")!=S::npos&&percent==100,L"verify before success");
+  meter.reset(5300);check(!meter.received&&!meter.speed,L"meter reset");
+  cout<<"Update notice, path isolation, progress, ETA and stall PASS"<<endl;
   check(enabled(),L"default disabled");enable(false);check(!enabled(),L"disable");enable(true);
   check(parse("1.10.0")>parse("1.9.9"),L"version order");
   for(auto tag:{"1.6","v1.6.0","1.6.0-rc","1.6.00","1.6.0.1"})reject([&]{parse(tag);});
@@ -71,7 +85,10 @@ int wmain(int argc,wchar_t** argv){
   auto pkg=fetch(latest(installed,mock),mock);pkg.validate();
   pkg.data.back()^=1;reject([&]{pkg.validate();});pkg.data.pop_back();reject([&]{pkg.validate();});
   cout<<"version, settings, HTTPS, signature, hash, truncation and no downgrade PASS"<<endl;
-  auto transport=[&](S url,size_t cap,stop_token){return mock(url,cap);};
+  auto transport=[&](S url,size_t cap,stop_token,atomic<unsigned>* received){
+   check((url==manifestUrl)==(received==nullptr),L"progress applies to EXE only");
+   auto data=mock(url,cap);if(received)received->store(unsigned(data.size()));return data;
+  };
   auto yes=[](HWND,const Release&){return IDYES;};
   auto never=[](HWND,const Release&)->int{throw S(L"unexpected prompt");};
   calls=0;
@@ -92,7 +109,7 @@ int wmain(int argc,wchar_t** argv){
   checker.close();check(!fs::exists(pending(home,rel.sha)),L"cancel approved download");
   enable(false);checker.start(nullptr,false);check(!checker.worker.joinable(),L"auto check off");
   checker.start(nullptr,true,installed);checker.finish(nullptr,yes);checker.finish(nullptr,never);
-  check(checker.ready&&checker.pkg.data==app&&calls==9,L"manual approval downloads exact version");
+  check(checker.ready&&!checker.downloading()&&checker.progress.received==app.size()&&checker.pkg.data==app&&calls==9,L"manual approval downloads exact version");
   cout<<"Skip, restart, manual override, cancel, consent before EXE download PASS"<<endl;
   checker.close();
   cout<<"handoff started"<<endl;

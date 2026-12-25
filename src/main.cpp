@@ -26,6 +26,7 @@ void prepareEngine(const P& dir){
 #include "shell_install.hpp"
 #include "update.hpp"
 #include "shell_sync.hpp"
+#include "menu_check.hpp"
 #include "resume.hpp"
 #include "window.hpp"
 #endif
@@ -41,7 +42,10 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
   if(!args.empty()&&args[0]==L"--apply-update"){
    P updated;
    int code=updates::apply(args,updated);
-   if(!code&&!updated.empty())integration::syncShell(updated,integration::ShellEvent::AfterUpdate);
+   if(!code&&!updated.empty()){
+    updates::rememberInstall(updated);
+    integration::syncShell(updated,integration::ShellEvent::AfterUpdate);
+   }
    return code;
   }
 #endif
