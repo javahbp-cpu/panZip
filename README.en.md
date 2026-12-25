@@ -93,7 +93,7 @@ The Windows app searches filenames in ZIP, 7Z, RAR, ZIPX, TAR, JAR and APK files
 
 ## Benchmarks
 
-[![Archive creation and extraction times for panZip 2.3.1, Bandizip, 7-Zip and WinRAR](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/benchmark-en.svg)](./benchmarks/README.md)
+[![Archive creation and extraction times for panZip 2.3.1, Bandizip, 7-Zip and WinRAR](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@bb0c7ca3fdc255541963d528081f74fe1a653a9a/assets/benchmark-en.svg)](./benchmarks/README.md)
 
 [Test setup, archive sizes and raw data](./benchmarks/README.md)
 

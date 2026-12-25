@@ -99,7 +99,7 @@ Windows 版支持 ZIP、7Z、RAR、ZIPX、TAR、JAR 和 APK，默认包含子文
 
 ## 性能实测
 
-[![panZip 2.3.1、Bandizip、7-Zip 和 WinRAR 压缩与解压用时](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/benchmark.svg)](./benchmarks/README.md)
+[![panZip 2.3.1、Bandizip、7-Zip 和 WinRAR 压缩与解压用时](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@bb0c7ca3fdc255541963d528081f74fe1a653a9a/assets/benchmark.svg)](./benchmarks/README.md)
 
 [测试环境、压缩包大小和原始数据](./benchmarks/README.md)
 

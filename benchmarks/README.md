@@ -1,6 +1,6 @@
 # panZip 2.3.1 性能实测
 
-![压缩与解压用时](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/benchmark.svg)
+![压缩与解压用时](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@bb0c7ca3fdc255541963d528081f74fe1a653a9a/assets/benchmark.svg)
 
 Windows 11 x64 · Core Ultra 7 270K Plus · 24 个逻辑处理器
 
@@ -15,12 +15,13 @@ Windows 11 x64 · Core Ultra 7 270K Plus · 24 个逻辑处理器
 | panZip 2.3.1 | 45.30 MiB |
 | Bandizip 8.03 Beta | 45.47 MiB |
 | 7-Zip 26.06 | 43.21 MiB |
+| WinRAR 7.30 | 45.33 MiB |
 
 ## 原始记录
 
 | 测试 | panZip 2.3.1 | 同机对照 |
 | --- | --- | --- |
-| 创建 ZIP | [256 个文件](./pack-2.3.1.json) | [Bandizip、7-Zip](./pack-2.1.0.json) |
+| 创建 ZIP | [256 个文件](./pack-2.3.1.json) | [Bandizip、7-Zip](./pack-2.1.0.json) · [WinRAR](./pack-winrar-7.30.json) |
 | 解压 ZIP 和固实 7Z | [128 MiB](./results-2.3.1-release.json) | [三款软件](./results-pre-zip64.json) |
 | 解压 ZIP64 | [20.15 GiB](./large-2.3.1-release.json) | [三款软件](./large-original.json) |
 
@@ -32,7 +33,7 @@ Windows 11 x64 · Core Ultra 7 270K Plus · 24 个逻辑处理器
 在仓库根目录用 Python 3.9 或更高版本运行，按实际位置修改工具路径。只测 panZip 解压时，可以用 `--panzip-only` 替代 Bandizip 和 WinRAR 参数。
 
 ```powershell
-python benchmarks/pack.py --bandizip "C:/Program Files/Bandizip/bz.exe"
+python benchmarks/pack.py --bandizip "C:/Program Files/Bandizip/bz.exe" --winrar "C:/Program Files/WinRAR/WinRAR.exe"
 python benchmarks/extract.py --bandizip "C:/Program Files/Bandizip/bz.exe" --winrar "C:/Program Files/WinRAR/WinRAR.exe"
 python benchmarks/large.py "E:/sample.zip" --bandizip "C:/Program Files/Bandizip/bz.exe" --winrar "C:/Program Files/WinRAR/WinRAR.exe"
 ```
