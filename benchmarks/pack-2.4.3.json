@@ -1,0 +1,14 @@
+{
+  "windows": "10.0.26300",
+  "logical_cpus": 24,
+  "files": 256,
+  "bytes": 134217728,
+  "manifest_sha256": "a7fc2f1c7543766a4192c3657c7ee4035ef344fd299a47d3e53f63f24c65e09d",
+  "zip": {
+    "panZip": {
+      "exe_sha256": "e691df1555442b1f121d05152f8ca223929d2a9208a9e2c43aa6da0d4e9da445",
+      "seconds": 0.105411,
+      "bytes": 47504230
+    }
+  }
+}

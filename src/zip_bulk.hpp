@@ -1,0 +1,338 @@
+#pragma once
+#include <deque>
+
+
+// 仅由写线程更新。卷计数也包含其他程序的 I/O，pending 是估算，不代表持久化保证。
+struct ZipDiskModel {
+ static constexpr U MiB=1ull<<20;
+ static constexpr DWORD chunk=512u<<10;
+ static constexpr double period=0.125,ticks=1e7;
+ DISK_PERFORMANCE last{};
+ U pending=0,limit=32*MiB,memoryCap=32*MiB,observed=0,directBytes=0;
+ double bandwidth=0,rate=0,seconds=0,idleSeconds=0,queuedSeconds=0,measured=0;
+ bool fast=false,busy=false;
+ // 优先采用单读延迟。保留当前秒和前一秒的最小值，缓存命中不再永久拉低基线。
+ struct ReadFloor {
+  double single=0,mean=0;
+  static double lower(double a,double b){return a&&b?min(a,b):max(a,b);}
+  void record(double read,DWORD count){
+   if(count==1)single=lower(single,read);
+   mean=lower(mean,read);
+  }
+ } current,previous;
+ double age=0;
+ double baseline()const{
+  auto single=ReadFloor::lower(current.single,previous.single);
+  return single?single:ReadFloor::lower(current.mean,previous.mean);
+ }
+ void resize(){
+  limit=U(clamp(2.5*bandwidth,double(min(32*MiB,memoryCap)),double(memoryCap)));
+ }
+ void memory(U available){
+  memoryCap=max<U>(chunk,available/16);
+  resize();
+ }
+ unsigned depthLimit()const{
+  // 高吞吐设备可以在一次正常读取期间消化更多块。
+  return fast?2+unsigned(min(6.,bandwidth*baseline()/chunk)):2;
+ }
+ void adjust(const DISK_PERFORMANCE& info){
+  auto dt=info.QueryTime.QuadPart-last.QueryTime.QuadPart;
+  if(!dt)return;
+  if(dt<0||info.BytesWritten.QuadPart<last.BytesWritten.QuadPart||info.ReadTime.QuadPart<last.ReadTime.QuadPart||
+     info.IdleTime.QuadPart<last.IdleTime.QuadPart){
+   last=info;seconds=idleSeconds=queuedSeconds=age=0;observed=0;
+   current=previous={};directBytes=0;busy=false;rate=0;return;
+  }
+  double elapsed=dt/ticks;
+  U written=U(info.BytesWritten.QuadPart-last.BytesWritten.QuadPart);
+  // 同步直写已经完成，不能把它再算作缓存回写。
+  auto paid=min(written,directBytes);directBytes-=paid;
+  pending-=min(pending,written-paid);
+  auto reads=info.ReadCount-last.ReadCount;
+  double read=reads?(info.ReadTime.QuadPart-last.ReadTime.QuadPart)/ticks/reads:0;
+  age+=elapsed;
+  if(age>=1){
+   previous=age<2?current:ReadFloor{};
+   current={};age-=static_cast<U>(age);
+  }
+  bool slow=read>baseline()*(fast?6.:3.)+(fast?0.008:0.025);
+  if(read>0&&!slow)current.record(read,reads);
+  auto depth=depthLimit();
+  bool queued=info.QueueDepth>=depth;
+  busy=slow||queued;
+  if(queued&&last.QueueDepth>=depth)queuedSeconds+=elapsed;
+  observed+=written;seconds+=elapsed;
+  idleSeconds+=min(info.IdleTime.QuadPart-last.IdleTime.QuadPart,dt)/ticks;
+  // 吞吐只在供给充分时下调，避免把缓存延后写回误判成磁盘持续降速。
+  if(seconds>=period){
+   bool saturated=idleSeconds<=seconds*0.25||queuedSeconds>=seconds*0.5;
+   measured=observed/seconds;
+   if(observed){
+    // 冷启动只见到零星元数据时不锁定低速。空闲期由直写完成时间自然定速。
+    if(!bandwidth||measured>bandwidth)bandwidth=measured;
+    else if(saturated)bandwidth+=0.5*(measured-bandwidth);
+    resize();
+   }
+   seconds=idleSeconds=queuedSeconds=0;observed=0;
+  }
+  rate=busy?0.75*(measured?min(measured,bandwidth):bandwidth):1.2*bandwidth;
+  last=info;
+ }
+ bool fits(DWORD bytes)const{return pending<=limit&&bytes<=limit-pending;}
+};
+inline U zipAvailableMemory(){
+ static auto query=reinterpret_cast<decltype(&GlobalMemoryStatusEx)>(
+  GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GlobalMemoryStatusEx"));
+ MEMORYSTATUSEX st{};st.dwLength=sizeof(st);
+ return query&&query(&st)?st.ullAvailPhys:512ull<<20;
+}
+struct ZipWaiter {
+ Handle timer;
+ using ArmFn=BOOL(WINAPI*)(HANDLE,const LARGE_INTEGER*,LONG,PTIMERAPCROUTINE,LPVOID,BOOL);
+ ArmFn arm=nullptr;
+ ZipWaiter(){
+  auto k=GetModuleHandleW(L"kernel32.dll");
+  using CreateFn=HANDLE(WINAPI*)(LPSECURITY_ATTRIBUTES,LPCWSTR,DWORD,DWORD);
+  auto create=reinterpret_cast<CreateFn>(k?GetProcAddress(k,"CreateWaitableTimerExW"):nullptr);
+  arm=reinterpret_cast<ArmFn>(k?GetProcAddress(k,"SetWaitableTimer"):nullptr);
+  // 仅当前工作线程使用高分辨率等待定时器（标志 2），不修改系统全局时钟，旧系统自动回退到条件变量。
+  if(create&&arm)timer.h=create(nullptr,nullptr,2,TIMER_MODIFY_STATE|SYNCHRONIZE);
+ }
+ template<class Wait> void sleep100ns(long long units,Wait wait){
+  long long clamped=clamp(units,1ll,150000ll);
+  if(timer.h&&arm){
+   LARGE_INTEGER due{};due.QuadPart=-clamped;
+   if(arm(timer,&due,0,nullptr,nullptr,FALSE)&&WaitForSingleObject(timer,30)==WAIT_OBJECT_0)return;
+   timer.close();
+  }
+  wait(DWORD(max(1ll,(clamped+9999)/10000)));
+ }
+};
+struct ZipWritePacer:ZipDiskModel {
+ ZipWaiter waiter;
+ Handle volume;
+ using Clock=chrono::steady_clock;
+ Clock::time_point stamp=Clock::now(),sampled=stamp,memSample=stamp,retry{};
+ double credit=chunk;
+ // 只有写线程使用这一个页对齐缓冲区。解码线程永远不打开输出文件。
+ struct FreePage{void operator()(unsigned char* p)const{VirtualFree(p,0,MEM_RELEASE);}};
+ unique_ptr<unsigned char,FreePage> page;
+ DWORD sector=0;
+ bool sample(DISK_PERFORMANCE& info){
+  DWORD got=0;
+  return volume.h&&volume.h!=INVALID_HANDLE_VALUE&&
+   DeviceIoControl(volume,IOCTL_DISK_PERFORMANCE,nullptr,0,&info,sizeof(info),&got,nullptr)&&got>=sizeof(info);
+ }
+ void start(const P& root){
+  wchar_t path[MAX_PATH]{};
+  if(GetVolumePathNameW(root.c_str(),path,MAX_PATH)&&wcslen(path)==3&&path[1]==L':'){
+   wchar_t device[]=LR"(\\.\C:)";device[4]=path[0];
+   DWORD sectors,free,total;
+   wchar_t type[32]{};
+   if(GetDriveTypeW(path)==DRIVE_FIXED&&GetVolumeInformationW(path,nullptr,0,nullptr,nullptr,nullptr,type,32)&&
+      !wcscmp(type,L"NTFS")&&GetDiskFreeSpaceW(path,&sectors,&sector,&free,&total)&&sector&&sector<=4096&&chunk%sector==0)
+    page.reset(static_cast<unsigned char*>(VirtualAlloc(nullptr,chunk,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE)));
+   volume.h=CreateFileW(device,0,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr);
+  }
+  if(!sample(last))volume.close();
+  fast=volume.h&&zipFastSeek(root);
+  memory(zipAvailableMemory());
+  sampled=memSample=stamp=Clock::now();
+ }
+ void refresh(){
+  auto now=Clock::now();
+  if(now-memSample>=chrono::seconds(1)){memory(zipAvailableMemory());memSample=now;}
+  if(!volume.h||now<retry||now-sampled<chrono::milliseconds(16))return;
+  DISK_PERFORMANCE info{};
+  if(sample(info)){adjust(info);sampled=now;retry={};}
+  else{busy=false;rate=0;retry=now+chrono::milliseconds(250);}
+ }
+ bool direct(DWORD size)const{
+  return page&&size&&(size>=chunk/2||!fits(size));
+ }
+ // 单路同步直写无需从卷计数猜测速率。拥塞时按设备实际服务时间留出约四分之一空档。
+ template<class Wait> void yieldDisk(double spent,Wait wait){
+  if(busy&&spent>0)waiter.sleep100ns(static_cast<long long>(spent*ticks/3),wait);
+ }
+ // 不支持直写的卷沿用缓存写入。采样停顿不能永久锁死解压，也不能将积压清零。
+ template<class Wait> void admit(DWORD n,Wait wait){
+  check(n<=chunk,L"ZIP 写入块过大。");
+  auto start=Clock::now();
+  for(;;){
+   wait(0);refresh();
+   auto now=Clock::now();
+   if(!volume.h||now<retry)return;
+   if(!fits(n)){
+    if(now-start<chrono::milliseconds(2500)){wait(8);continue;}
+    // 窗口耗尽且长时间没有可用计数时，仅放行一个探测块。
+    pending+=n;return;
+   }
+   if(rate&&(busy||pending>limit/2)){
+    double elapsed=chrono::duration<double>(now-stamp).count();
+    credit=min(double(chunk)*2,credit+elapsed*rate);
+    stamp=now;
+    if(credit<n&&now-start<chrono::milliseconds(2500)){
+     waiter.sleep100ns(static_cast<long long>(min(0.015,(n-credit)/rate)*ticks),wait);
+     continue;
+    }
+    credit=max(0.,credit-n);
+   }
+   pending+=n;return;
+  }
+ }
+};
+// 解码前预留空间，计入正在解码、排队和写入的输出缓冲。超出预算的单项独占通道，
+// 解码校验后直接交给写线程，不再复制一份。普通 ZIP 单项另有 256 MiB 上限。
+struct ZipWriteQueue {
+ U limit=clamp<U>(zipAvailableMemory()/16,ZipWritePacer::chunk,128ull<<20);
+ static constexpr size_t slots=256;
+ struct Job {const Entry* entry;unique_ptr<unsigned char[]> bytes;};
+ SRWLOCK guard=SRWLOCK_INIT;
+ CONDITION_VARIABLE ready=CONDITION_VARIABLE_INIT,room=CONDITION_VARIABLE_INIT,stop=CONDITION_VARIABLE_INIT;
+ deque<Job> jobs;
+ size_t next=0,active=0;
+ U reserved=0;
+ exception_ptr error;
+ atomic_bool failed=false;
+ void lock(){AcquireSRWLockExclusive(&guard);}
+ void unlock(){ReleaseSRWLockExclusive(&guard);}
+ void wait(CONDITION_VARIABLE& cv,DWORD ms=INFINITE){
+  if(!SleepConditionVariableSRW(&cv,&guard,ms,0))check(GetLastError()==ERROR_TIMEOUT,L"等待 ZIP 任务失败。");
+ }
+ void fail(exception_ptr cause){
+  lock_guard hold(*this);
+  if(!error)error=cause;
+  failed=true;
+  WakeAllConditionVariable(&ready);WakeAllConditionVariable(&room);WakeAllConditionVariable(&stop);
+ }
+ void checkRun(DWORD delay=0){
+  if(delay||pausedTask||failed){
+   lock_guard hold(*this);
+   if(delay&&!error&&!cancelTask)wait(stop,delay);
+   while(pausedTask&&!error&&!cancelTask)wait(stop,40);
+   if(error)rethrow_exception(error);
+  }
+  check(!cancelTask,L"操作已取消");
+ }
+ bool fits(U size)const{
+  return active<slots&&(!active||(size<=limit&&reserved<=limit-size));
+ }
+ static U cost(const Entry& e){return e.size+(e.method==L"Deflate"?e.packed:0);}
+ const Entry* claim(const vector<const Entry*>& todo){
+  lock_guard hold(*this);
+  while(!error&&next<todo.size()&&!fits(cost(*todo[next])))wait(room);
+  if(error||next==todo.size())return nullptr;
+  auto e=todo[next++];reserved+=cost(*e);++active;
+  return e;
+ }
+ void submit(Job job){
+  lock_guard hold(*this);
+  if(error)return;
+  jobs.push_back(std::move(job));WakeConditionVariable(&ready);
+ }
+ Job take(){
+  lock_guard hold(*this);
+  while(jobs.empty()&&!error)wait(ready);
+  if(error)rethrow_exception(error);
+  auto job=std::move(jobs.front());jobs.pop_front();return job;
+ }
+ void release(U size){
+  lock_guard hold(*this);
+  reserved-=size;--active;WakeAllConditionVariable(&room);
+ }
+};
+void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const ZipWriteQueue::Job& job){
+ const auto& e=*job.entry;
+ pacer.refresh();
+ bool direct=pacer.direct(DWORD(e.size));
+ auto create=[&](DWORD access){return CreateFileW(path.c_str(),access,0,nullptr,CREATE_NEW,FILE_FLAG_SEQUENTIAL_SCAN|(direct?FILE_FLAG_NO_BUFFERING:0),nullptr);};
+ Handle dest(create(GENERIC_WRITE|DELETE));
+ if(dest.h==INVALID_HANDLE_VALUE&&direct&&(GetLastError()==ERROR_INVALID_PARAMETER||GetLastError()==ERROR_NOT_SUPPORTED)){
+  direct=false;dest.h=create(GENERIC_WRITE|DELETE);
+ }
+ bool discard=true;
+ if(dest.h==INVALID_HANDLE_VALUE&&GetLastError()==ERROR_ACCESS_DENIED){
+  discard=false;dest.h=create(GENERIC_WRITE);
+ }
+ if(dest.h==INVALID_HANDLE_VALUE)throw S(L"无法新建文件，可能有重名或权限限制。\n")+e.name;
+ try{
+  FILE_IO_PRIORITY_HINT_INFO hint{IoPriorityHintLow};
+  SetFileInformationByHandle(dest,FileIoPriorityHintInfo,&hint,sizeof(hint));
+  auto roundUp=[&](DWORD n){return ((n+pacer.sector-1)/pacer.sector)*pacer.sector;};
+  if(e.size>=(256u<<10)){
+   // 只预留空间，不修改有效长度。文件系统不支持时由 WriteFile 正常扩展。
+   FILE_ALLOCATION_INFO allocation{};allocation.AllocationSize.QuadPart=direct?roundUp(DWORD(e.size)):e.size;
+   SetFileInformationByHandle(dest,FileAllocationInfo,&allocation,sizeof(allocation));
+  }
+  for(DWORD offset=0;offset<e.size;){
+   queue.checkRun();
+   DWORD n=min(ZipWritePacer::chunk,DWORD(e.size)-offset),written=0;
+   auto wait=[&](DWORD ms){queue.checkRun(ms);};
+   if(direct){
+    pacer.refresh();
+    // 尾块填零到扇区边界，写完后恢复 ZIP 的精确长度。
+    DWORD count=roundUp(n);
+    memcpy(pacer.page.get(),job.bytes.get()+offset,n);
+    memset(pacer.page.get()+n,0,count-n);
+    auto start=ZipWritePacer::Clock::now();
+    check(WriteFile(dest,pacer.page.get(),count,&written,nullptr)&&written==count,L"文件写入失败，请检查磁盘空间。");
+    pacer.directBytes+=count;
+    pacer.yieldDisk(chrono::duration<double>(ZipWritePacer::Clock::now()-start).count(),wait);
+   }else{
+    pacer.admit(n,wait);
+    check(WriteFile(dest,job.bytes.get()+offset,n,&written,nullptr)&&written==n,L"文件写入失败，请检查磁盘空间。");
+   }
+   offset+=n;doneBytes+=n;
+  }
+  if(direct&&e.size%pacer.sector){
+   FILE_END_OF_FILE_INFO end{};end.EndOfFile.QuadPart=e.size;
+   check(SetFileInformationByHandle(dest,FileEndOfFileInfo,&end,sizeof(end)),L"无法设置解压文件长度。");
+  }
+  setZipStamp(dest,e);
+ }catch(...){
+  if(discard){
+   FILE_DISPOSITION_INFO remove{TRUE};
+   SetFileInformationByHandle(dest,FileDispositionInfo,&remove,sizeof(remove));
+  }
+  throw;
+ }
+}
+void bulkExtract(const P& file,const vector<const Entry*>& todo,const P& root,unsigned count){
+ ZipWriteQueue queue;
+ auto decode=[&]{
+  try{
+   ZipBackground priority(true);
+   ZipReader reader(file);
+   while(auto e=queue.claim(todo)){
+    queue.checkRun();
+    // 避免把上个 Deflate 文件的大输入缓冲当作小 Store 文件长期留在队列。
+    if(reader.ic>e->packed+1&&e->method==L"Store"){reader.in.reset();reader.ic=0;}
+    auto data=reader.read(*e);
+    // Store 直接移交输入，Deflate 只移交完成 CRC 校验的输出。
+    if(data==reader.in.get()){
+     reader.ic=0;queue.submit({e,std::move(reader.in)});
+    }else{
+     if(reader.ic>(1u<<20)){reader.in.reset();reader.ic=0;}
+     reader.oc=0;queue.submit({e,std::move(reader.out)});
+    }
+   }
+  }catch(...){queue.fail(current_exception());}
+ };
+ ZipWritePacer pacer;
+ vector<jthread> pool;
+ try{
+  // 当前任务线程专职顺序写盘。启动部分线程后若创建失败，也要先唤醒再 join。
+  ZipBackground priority(true);
+  pacer.start(root);
+  for(unsigned i=0;i<count;++i)pool.emplace_back(decode);
+  for(size_t i=0;i<todo.size();++i){
+   auto job=queue.take();
+   queue.checkRun();
+   writeBulkZip(queue,pacer,root/job.entry->name,job);
+   job.bytes.reset();queue.release(ZipWriteQueue::cost(*job.entry));
+  }
+ }catch(...){queue.fail(current_exception());}
+ pool.clear();
+ if(queue.error)rethrow_exception(queue.error);
+}

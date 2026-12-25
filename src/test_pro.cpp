@@ -90,34 +90,62 @@ int wmain(int argc,wchar_t** argv){
    string bytes((1u<<20)+97,'a');bytes.front()='b';bytes.back()='c';
    auto data=reinterpret_cast<const unsigned char*>(bytes.data());
    Handle file(CreateFileW(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
-   ZipWritePacer pacing;DISK_PERFORMANCE stats{};
-   pacing.pending=900ll<<20;stats.BytesWritten.QuadPart=48ll<<20;
-   pacing.adjust(stats,250);check(pacing.rate==256&&pacing.pending==852ll<<20,L"disk backlog");
-   stats.ReadCount=1;stats.ReadTime.QuadPart=180000;
-   pacing.adjust(stats,250);check(pacing.rate==192,L"slow read");
-   stats.QueueDepth=9;
-   for(int i=0;i<10;++i)pacing.adjust(stats,250);
-   check(pacing.rate==96,L"pressure lower bound");
-   stats.QueueDepth=0;
-   for(int i=0;i<12;++i)pacing.adjust(stats,250);
-   check(pacing.rate==192&&pacing.pending>768ll<<20,L"deferred writes do not stall extraction");
-   stats.BytesWritten.QuadPart=2ll<<30;
-   for(int i=0;i<40;++i)pacing.adjust(stats,250);
-   check(pacing.rate==1024&&pacing.pending==0,L"recovery and upper bound");
-   ZipWritePacer stalled;
-   DISK_PERFORMANCE delayed{};delayed.ReadCount=1;delayed.ReadTime.QuadPart=550000;
-   stalled.adjust(delayed,250);
-   check(stalled.rate==160&&stalled.pressure==4,L"severe read delay cuts burst");
-   stalled.admit(ZipWritePacer::chunk);
-   check(stalled.credit==0,L"only one chunk while busy");
-   pacing.creditTime=GetTickCount64();
-   for(int i=0;i<4;++i)pacing.admit(ZipWritePacer::chunk);
-   check(pacing.credit>=0&&pacing.pending==4ll*ZipWritePacer::chunk,L"bounded burst");
-   bool refused=false;try{pacing.admit(ZipWritePacer::chunk+1);}catch(const S&){refused=true;}
+   constexpr U MiB=ZipDiskModel::MiB;
+   ZipWritePacer pacer;
+   pacer.fast=true;pacer.memory(12ull<<30);
+   DISK_PERFORMANCE io{};
+   auto step=[&](unsigned speed,unsigned idle,DWORD depth,long long read){
+    io.QueryTime.QuadPart+=2000000;io.IdleTime.QuadPart+=20000*idle;io.QueueDepth=depth;
+    io.ReadCount++;io.ReadTime.QuadPart+=read;
+    io.BytesWritten.QuadPart+=speed*MiB/5;
+    pacer.adjust(io);
+   };
+   step(140,5,1,600);
+   check(pacer.limit==350*MiB&&!pacer.busy,L"window follows bandwidth");
+   for(int i=0;i<20;++i)step(40,90,0,4800);
+   check(!pacer.busy&&pacer.bandwidth==140*MiB&&pacer.baseline()>0.0004,L"idle and expiring read floor");
+   pacer.pending=300*MiB;pacer.memory(512*MiB);
+   check(pacer.limit==32*MiB&&!pacer.fits(1),L"live memory contracts window without forgiving debt");
+   step(40,0,8,300000);
+   check(pacer.busy&&pacer.rate==30*MiB&&pacer.pending==292*MiB,L"slow SSD under sustained queue");
+   for(int i=0;i<30;++i)step(40,0,8,300000);
+   check(pacer.rate<=30*MiB&&!pacer.fits(1),L"no fixed busy floor");
+   pacer.directBytes=8*MiB;U debt=pacer.pending;step(40,0,1,4000);
+   check(pacer.pending==debt&&!pacer.busy,L"direct completions do not repay cached output");
+   pacer.memory(12ull<<30);step(6000,5,1,4000);
+   check(pacer.bandwidth>=6000*MiB&&pacer.limit==768*MiB,L"NVMe headroom, memory bound");
+   pacer.fast=false;
+   for(int i=0;i<15;++i)step(40,5,1,120000);
+   check(!pacer.busy&&pacer.limit<110*MiB,L"HDD seek and small time window");
+   step(10,0,3,800000);
+   check(pacer.busy&&pacer.rate<10*MiB,L"slow spindle backoff");
+   bool refused=false;try{pacer.admit(ZipDiskModel::chunk+1,[](DWORD){});}catch(const S&){refused=true;}
    check(refused,L"large write must be split");
-   pacing.credit=-300*ZipWritePacer::MiB;cancelTask=true;
-   bool stopped=false;try{pacing.admit(1);}catch(const S&){stopped=true;}
-   cancelTask=false;check(stopped,L"cancel while waiting for disk");
+   ZipWriteQueue queue;
+   check(queue.fits(queue.limit+1),L"oversized entry alone");
+   queue.active=1;queue.reserved=queue.limit;
+   check(!queue.fits(1),L"bounded queue");
+   cancelTask=true;bool stopped=false;
+   try{pacer.admit(1,[&](DWORD ms){queue.checkRun(ms);});}catch(const S&){stopped=true;}
+   cancelTask=false;check(stopped,L"cancel while waiting");
+   cout<<"ZIP latency, throughput, direct accounting, memory limit, queue and cancellation PASS"<<endl;
+   // 在同一文件系统上强制走缓存和直写两条路径，比较边界长度与内容。
+   for(bool buffered:{true,false}){
+    ZipWritePacer disk;disk.start(dir);if(buffered)disk.page.reset();
+    ZipWriteQueue writes;
+    for(DWORD n:{0u,1u,(256u<<10)-1,256u<<10,(256u<<10)+1,512u<<10,(512u<<10)+17}){
+     Entry e{};e.size=n;
+     string data(n,'x');if(n)data.back()='y';
+     auto block=make_unique<unsigned char[]>(n+1);memcpy(block.get(),data.data(),n);
+     auto target=dir/L"boundary.bin";
+     writeBulkZip(writes,disk,target,{&e,std::move(block)});
+     check(fs::file_size(target)==n&&read(target)==data,L"bulk file length and tail");
+     fs::remove(target);
+    }
+    check(disk.direct(512u<<10)==bool(disk.page),L"direct path eligibility");
+    disk.pending=disk.limit;
+    check(!disk.fits(1)&&disk.direct(1)==bool(disk.page),L"use direct when cache full");
+   }
    Entry stored{};stored.size=bytes.size();
    check(file.h!=INVALID_HANDLE_VALUE&&mappedZipWrite(file,data,stored,nullptr),L"map ZIP output");
    file.close();check(read(path)==bytes,L"mapped bytes");
@@ -151,6 +179,11 @@ int wmain(int argc,wchar_t** argv){
    fastExtract(archive,entries,batch,false);
    check(workers==int(min(4u,max(1u,thread::hardware_concurrency())))&&GetThreadPriority(GetCurrentThread())==before,L"bulk worker limit and priority");
    for(auto& item:copies)check(read(batch/item.name)==bytes,L"paced output");
+   // 强制写线程失败时，等待队列空间的解码线程也必须能退出。
+   vector<const Entry*> blocked(512,&copies.front());
+   bool conflict=false;
+   try{fastExtract(archive,blocked,batch,false);}catch(const S&){conflict=true;}
+   check(conflict&&read(batch/copies[0].name)==bytes,L"writer failure wakes producers, preserves destination");
    requestedThreads=3;fastExtract(archive,entries,dir/L"manual",false);requestedThreads=0;
    check(workers==3,L"explicit worker count");
    {
