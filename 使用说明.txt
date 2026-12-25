@@ -48,7 +48,8 @@ panZip 2.4.3 · Windows x64
 • F4 预览常见图片或文本。图片上限 32 MB、6400 万像素，滚轮缩放、单击复位、右键旋转。文本上限 2 MB。查看注释可从编辑菜单进入，支持读取引擎返回的压缩包及所选项目注释。
 • 状态栏显示“panZip 7Z 解码”时，读取目录、测试、预览和解压使用自主解码器，支持 Copy、LZMA、LZMA2、固实包及常用过滤器。加密、分卷、特殊编码或超出解码资源限制的包交给兼容引擎。7Z 压缩和编辑仍使用内置 7-Zip。
 • 普通 Store、Deflate ZIP 默认按逻辑处理器、可并行文件数量和内存预算调度，最高 64 个工作线程，逐文件校验 CRC。可在“工具 → ZIP 解压线程”调整本次运行的上限。压缩包或待解压内容达到 2 GiB 时，自动模式最多用四个工作线程。解压时会参考目标磁盘的读取延迟和写入进度调节速度。单文件不拆分。加密、特殊压缩方式或单项超过 256 MiB 时使用通用引擎。遇到不兼容的 ZIP 可使用“工具 → 兼容模式解压”。
-• 将所有分卷放在同一目录。可从 .7z.002、.zip.002 或 .part2.rar 等分卷打开。缺少首卷或中间卷时按提示补齐。若末卷未下载或损坏，程序可能无法判断缺少哪一卷。
+• RAR 由 panZip 直接解码，支持常见的未加密单卷 RAR 3.x、4.x 和 RAR5。暂不支持加密、分卷、旧版 PPMd、RAR VM 过滤器和超过 128 MiB 的字典。
+• 将所有分卷放在同一目录。可从 .7z.002 或 .zip.002 等分卷打开。缺少首卷或中间卷时按提示补齐。若末卷未下载或损坏，程序可能无法判断缺少哪一卷。
 • 可选择自动、简体中文 GBK、UTF-8 和日文 Shift-JIS 进行文件名解码。默认由引擎判断。
 • TGZ、TBZ2、TXZ 等先读取中间 TAR，直接显示内部目录。ASAR 从原文件读取。BR、LZ4、UU、UUE、XXE 使用临时文件缓存解码数据，上限 32 GiB，并预留 512 MiB 空间。外部 ASAR 数据、符号链接和危险路径会被拒绝。
 
@@ -87,7 +88,7 @@ panZip.exe --repair "D:\受损.zip" "D:\恢复"
 panZip 自有代码采用 GNU 通用公共许可证第 3 版（GPL-3.0-only）。可在程序内“工具 → 使用说明”的末尾查看许可全文。源码见 https://github.com/javahbp-cpu/panZip
 第三方组件保留各自的许可条款。
 在“工具 → 第三方许可”中可查看随程序提供的完整组件声明。
-7-Zip 26.06 © Igor Pavlov。按 GNU LGPL、unRAR 限制与各组件适用的 BSD 许可证使用。
-对应源码 https://github.com/javahbp-cpu/panZip/releases/download/v2.4.3/7z2606-src.tar.xz
+7-Zip 26.06 © Igor Pavlov。7z.dll 已禁用 RAR 模块，适用 GNU LGPL 和相关 BSD 许可证。
+对应源码 https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz
 libdeflate 1.25、Brotli 1.2.0、yyjson 0.12.0 采用 MIT 许可证。LZ4 1.10.0 库采用 BSD 2-Clause 许可证。
 本软件为独立工具，与 Bandisoft 无隶属关系。未包含 Bandizip 程序、密钥或授权文件。

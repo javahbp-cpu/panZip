@@ -9,6 +9,7 @@ dest.mkdir(exist_ok=True, parents=True)
 ref = '2d3a853910193791ca11e71784542603e17f4924'
 prefix = f'https://raw.githubusercontent.com/libarchive/libarchive/{ref}/libarchive/test/'
 samples = {
+    'test_read_format_rar5_encrypted.rar': '72B69A1D5F5757511E683A9207166C60E91CE0846AE446B8B332B085F9E0BA48',
     'test_read_format_rar3_lowdist_reset.rar': '45CA17D52B91A6F24C48FE5D79B04CB26052F7E1D732D8BF8E459C433540F916',
     'test_read_format_rar5_arm.rar': 'C5B149097C4F3E17239D80D6C9897C1A5AA98608D4F2E74E711BEA5EF8CA85DD',
     'test_read_format_rar5_fileattr.rar': '9BF9042149764B96DEDAAB105BB13782F2F01BF74AC13B727FA37CEC33FE28AF',

@@ -51,14 +51,7 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
    }
   };
   if(a.seven)fengzip::seven::extract(source,*a.seven,selected,match,checkpoint);
-  else try{fengzip::rar::extract(source,*a.rar,selected,match,checkpoint);}
-  catch(const fengzip::rar::Unsupported&){
-   // 未支持的旧过滤器按原方式逐项预览，不保留只校验了一半的结果。
-   for(size_t i=0;i<selected.size();++i)if(selected[i]){
-    checkpoint();Preview p;preview(a,a.files[i],p);
-    hits[i]=lower(std::move(p.text)).find(term)!=S::npos;
-   }
-  }
+  else fengzip::rar::extract(source,*a.rar,selected,match,checkpoint);
  }
  return hits;
 }

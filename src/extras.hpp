@@ -242,12 +242,8 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
   ifstream in(ar.src(),ios::binary);r.data.resize(e.size);
   check(bool(in.seekg(streamoff(e.offset)).read(r.data.data(),e.size)),L"预览读取失败。");
  }else{
-  bool useEngine=!ar.seven&&!ar.rar;
-  if(!useEngine){
-   try{streamExtract(ar,{&e},{},true,&r.data);}
-   catch(const fengzip::rar::Unsupported&){useEngine=true;checkpoint();}
-  }
-  if(useEngine){
+  if(ar.seven||ar.rar)streamExtract(ar,{&e},{},true,&r.data);
+  else{
    vector<S> args={L"x",L"-so",L"-spd",L"-bse0",L"-bsp0"};
    if(ar.cp)args.push_back(codePage(ar.cp));
    args.insert(args.end(),{L"--",ar.src().wstring(),e.name});

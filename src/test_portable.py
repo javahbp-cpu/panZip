@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as work:
         list(pool.map(lambda i: invoke('--test', arc), range(3)))
     # 用独立目录中的 7-Zip 命令行核对跨块、压缩和存储两条写入路径。
     dest = root / 'verified'
-    subprocess.run([base/'build/7zip-26.06/7z.exe', 'x', '-o'+str(dest), arc],
+    subprocess.run([base/'build/7zip-26.06-norar/7z.exe', 'x', '-o'+str(dest), arc],
                    check=True, capture_output=True, env=env, cwd=app_dir)
     for item in src.rglob('*'):
         other = dest/'data'/item.name

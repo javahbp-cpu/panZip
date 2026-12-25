@@ -24,7 +24,7 @@ Recovery repairZip(P file,P parent){
  check(MoveFileW(result.c_str(),r.path.c_str()),L"无法保存修复结果。");return r;
 }
 S archiveComment(const Archive& a){
- if(a.native||a.seven)return {};
+ if(a.native||a.seven||a.rar)return {};
  auto r=engine({L"l",L"-slt",L"-sccUTF-8",L"--",a.src().wstring()},false,{},96ull<<20,a.key);success(r);
  string text=r.data;erase(text,'\r');auto at=text.find("\nComment = ");auto past=text.find("\n----------\n");
  if(at==string::npos||at>past)return {};

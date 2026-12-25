@@ -63,10 +63,19 @@ def check(path):
     return missing
 
 app = base / os.environ.get('FENGZIP_TEST_BIN', 'panZip.exe')
-payloads = [build/'panZipShell.dll'] + [build/'7zip-26.06'/f for f in ('7z.exe','7zG.exe','7z.dll','7z.sfx')]
+payloads = [build/'panZipShell.dll'] + [build/'7zip-26.06-norar'/f for f in ('7z.exe','7zG.exe','7z.dll','7z.sfx')]
 binary = app.read_bytes()
 for file in payloads + [base/'src/manifest.xml']:
     assert file.read_bytes() in binary, f'Embedded bytes differ: {file.name}'
+engine = build/'7zip-26.06-norar'
+formats = subprocess.check_output([engine/'7z.exe', 'i'], timeout=30)
+assert not re.search(rb'\bRar5?\b', formats, re.I)
+assert re.search(rb'\s7z\s+7z\s', formats) and re.search(rb'\szip\s+zip\s', formats)
+license_text = (engine/'License.txt').read_bytes()
+assert license_text in binary and b'DISABLE_RAR=1' in license_text
+assert all(term in license_text for term in (b'GNU LGPL', b'BSD 3-clause', b'BSD 2-clause'))
+assert b'unRAR license restriction' not in binary
+print('Embedded 7-Zip without RAR, LGPL/BSD notices PASS')
 failures = [check(file) for file in [app, *payloads]]
 if any(failures):
     raise SystemExit('Unexpected imports on Windows 7 x64')

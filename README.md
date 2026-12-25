@@ -180,7 +180,7 @@ Windows 版 panZip 能直接读取常见的未加密 7Z。打开这类压缩包�
 <details>
 <summary>提示需要下一分卷，应该打开哪个文件？</summary>
 
-把所有分卷放在同一个文件夹，保留原文件名。打开 `资料.7z.002`、`资料.zip.002` 或 `资料.part2.rar`，panZip 会自动找首卷。多选同一组只处理一次。
+把所有分卷放在同一个文件夹，保留原文件名。打开 `资料.7z.002` 或 `资料.zip.002`，panZip 会自动找首卷。多选同一组只处理一次。Windows 2.4.3 还能打开 `资料.part2.rar`，当前开发版暂不支持 RAR 分卷。
 
 缺首卷或中间卷时，按提示补齐对应文件。如果编号连续但仍然打不开，请检查末卷是否已下载完整。
 
@@ -298,7 +298,7 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 ./src/build.ps1
 ```
 
-脚本会下载并校验 LLVM-MinGW、7-Zip 和所需的 C 库。编译完成后，`panZip.exe` 就在仓库根目录。要替换兼容引擎，可以先更新 `build/7zip-26.06` 里的文件，再重新编译。
+脚本会下载并校验 LLVM-MinGW、7-Zip 和所需的 C 库。编译完成后，`panZip.exe` 就在仓库根目录。[构建脚本](./src/build_7zip.ps1) 用 `DISABLE_RAR=1` 从源码编译 `7z.dll`，不解包受限的 RAR 解码源码。打包时会核对 DLL 的 SHA-256，不能直接换成官方完整版。
 
 </details>
 
@@ -307,14 +307,14 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 
 当前源码可直接读取常见的未加密单卷 RAR 3.x、4.x 和 RAR5，支持存储、LZ 压缩和固实包。Windows 2.4.3 仍使用内置 7-Zip 读取 RAR。
 
-下面的 C++17 程序只使用标准库，核对每个文件的长度和 CRC，不写出文件。返回 0 表示校验通过，2 表示需要兼容引擎，3 表示读取或校验失败。
+下面的 C++17 程序只使用标准库，核对每个文件的长度和 CRC，不写出文件。返回 0 表示校验通过，2 表示暂不支持该特性，3 表示读取或校验失败。
 
 ```sh
 c++ -std=c++17 -O2 src/test_rar.cpp -o test-rar
 ./test-rar sample.rar
 ```
 
-Windows 开发版遇到加密、分卷、旧版 PPMd、RAR VM 过滤器或超过 128 MiB 的字典时，仍会尝试兼容引擎。内置的 7-Zip 组件仍受原许可约束。
+Windows 开发版只用 panZip 自己的解码器读取 RAR。暂不支持加密、分卷、旧版 PPMd、RAR VM 过滤器和超过 128 MiB 的字典。
 
 </details>
 
@@ -348,7 +348,7 @@ python src/test_rar.py
 ./src/test_pro.ps1
 ```
 
-`test_rar.py` 禁用 panZip 的兼容引擎，用独立运行的 7-Zip 对照 14 个 RAR 样本的文件路径和 SHA-256，并检查旧过滤器回退和损坏文件清理。
+`test_rar.py` 对照官方 7-Zip 26.06 预先解出的结果，核对 14 个 RAR 样本的文件路径和内容哈希。测试还会检查内置组件无法读取 RAR，以及遇到不支持或损坏的文件时是否清理了临时结果。
 
 `test_win7.py` 使用 [YY-Thunks 的 Win7 接口清单](https://github.com/Chuyu-Team/YY-Thunks/tree/6214e558dcbd9f21c78b51e45787d290701aa4b8/src/YY.Depends.Analyzer/Config)，校验下载摘要、嵌入文件、架构、系统版本和静态导入。
 
@@ -383,10 +383,10 @@ python src/test_rar.py
 
 panZip 自有代码采用 [GNU GPL 第 3 版](./LICENSE)（`GPL-3.0-only`）。你可以使用、修改和商用。向他人分发原版或修改版时，请保留许可和版权声明，按 GPL 第 3 版的要求提供对应源码。仅供自己使用的修改无需公开。
 
-第三方组件各自的许可证仍然适用，包括 7-Zip 中部分代码的 unRAR 限制。
+第三方组件保留各自的许可。当前 Windows 源码构建的 7-Zip 组件适用 LGPL 和 BSD 许可。已发布的 Windows 2.4.3 使用原版组件，仍适用随该版本提供的许可。
 
 ## 第三方组件
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/panZip/releases/download/v2.4.3/7z2606-src.tar.xz)。
+许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz)。

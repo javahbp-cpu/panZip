@@ -64,7 +64,7 @@ int wmain(int argc,wchar_t** argv){
   write(work/L"child.pid",to_string(GetCurrentProcessId()));
   write(work/L"args.tmp",utf8(S(argv[2])+L"\n"+argv[3]));fs::rename(work/L"args.tmp",work/L"received");return 0;
  }
- if(argc!=2)return 1;home=fs::absolute(argv[1]);engineDir=home/L"build/7zip-26.06";OleInitialize(nullptr);
+ if(argc!=2)return 1;home=fs::absolute(argv[1]);engineDir=home/L"build/7zip-26.06-norar";OleInitialize(nullptr);
 
  try{
   Stage scratch(home/L"build");auto dir=scratch.path;auto source=dir/L"素材";fs::create_directory(source);
@@ -259,6 +259,9 @@ int wmain(int argc,wchar_t** argv){
   cancelTask=false;check(cancelled&&fs::is_empty(dir/L"cancelled"),L"7z cancel");
   auto rar=inspect(home/L"build/v11/test_read_format_rar5_stored.rar");
   check(rar.rar&&rar.files.size()==1,L"native RAR directory");
+  auto rarCoded=inspect(rar.file,936);
+  check(rarCoded.rar&&rarCoded.files.front().name==rar.files.front().name,L"RAR encoding override");
+  unpack(rarCoded,{},true,{},true);
   Preview rarText;preview(rar,rar.files.front(),rarText);
   check(rarText.text==L"hello libarchive test suite!\r\n",L"native RAR preview");
   archiveSearch::Stats stats;

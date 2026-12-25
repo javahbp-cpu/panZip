@@ -38,9 +38,5 @@ Expand-PanZipDependency $library $build 'libdeflate-1.25'
 Expand-PanZipDependency $brotli $build 'brotli-1.2.0'
 Expand-PanZipDependency $lz4 $build 'lz4-1.10.0'
 Expand-PanZipDependency $json $build 'yyjson-0.12.0'
-# 只从官方包解出原版引擎和语言文件，不运行安装程序。
-$engine = Join-Path $build '7zip-26.06'
-[void][IO.Directory]::CreateDirectory($engine)
-foreach ($member in '7z.exe','7z.dll','7zG.exe','7z.sfx','License.txt','Lang/zh-cn.txt','Lang/zh-tw.txt') {
-    Expand-PanZipDependency $runtime $engine $member
-}
+$source = Get-PanZipDependency '7z2606-src.tar.xz' 'https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz' 'a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4'
+& "$PSScriptRoot/build_7zip.ps1" -Source $source -Runtime $runtime

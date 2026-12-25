@@ -397,7 +397,7 @@ int wmain(){
   OleInitialize(nullptr);
   INITCOMMONCONTROLSEX classes{sizeof(classes),ICC_LISTVIEW_CLASSES|ICC_PROGRESS_CLASS};
   InitCommonControlsEx(&classes);
-  dpi=screenDpi();home=fs::current_path();engineDir=home/L"7zip-26.06";
+  dpi=screenDpi();home=fs::current_path();engineDir=home/L"7zip-26.06-norar";
   Stage stage(home);
   testAssociations(stage.path);
   testShellSync(stage.path);

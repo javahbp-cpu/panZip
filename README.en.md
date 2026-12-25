@@ -150,7 +150,7 @@ Encrypted or split 7Z archives, PPMd, unsupported methods and archives over the 
 <details>
 <summary>Which part of a split archive should I open?</summary>
 
-Keep all parts in one folder under their original names. Open a part such as `photos.7z.002`, `photos.zip.002` or `photos.part2.rar`. panZip locates the first part and reports missing numbers. If the sequence looks complete, check that the last part finished downloading.
+Keep all parts in one folder under their original names. Open a part such as `photos.7z.002` or `photos.zip.002`. Windows 2.4.3 also supports split RAR archives such as `photos.part2.rar`. The current development build does not. panZip locates the first part and reports missing numbers. If the sequence looks complete, check that the last part finished downloading.
 
 </details>
 
@@ -235,6 +235,8 @@ This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction 
 
 From the repository root on Windows 10 or 11 x64, run PowerShell 7 with the system `tar.exe` available. The preparation script downloads and verifies LLVM-MinGW, 7-Zip and the C libraries. Python 3.9 or later is required for the tests.
 
+The [build script](./src/build_7zip.ps1) excludes the restricted RAR decoder sources and builds `7z.dll` with `DISABLE_RAR=1`. Packaging checks the DLL's SHA-256 and rejects the stock DLL.
+
 ```powershell
 ./src/prepare.ps1
 pwsh -File ./src/build.ps1
@@ -262,7 +264,7 @@ c++ -std=c++17 -O2 src/test_rar.cpp -o test-rar
 ./test-rar sample.rar
 ```
 
-The Windows development build falls back to the bundled engine for encryption, split archives, legacy PPMd, RAR VM filters and dictionaries over 128 MiB. The original 7-Zip license terms still apply. The Windows test disables fallback for 14 RAR fixtures and compares paths and SHA-256 hashes with a separate 7-Zip run.
+The Windows development build uses only panZip's own decoder for RAR. It does not support encrypted or split RAR files, legacy PPMd, RAR VM filters or dictionaries over 128 MiB. Tests compare paths and content hashes for 14 archives against results previously generated with stock 7-Zip 26.06.
 
 </details>
 
@@ -284,10 +286,10 @@ Use a seekable binary stream with `inspect` and a callback with `extract`. The d
 
 panZip's own code is licensed under the [GNU General Public License, version 3 only](./LICENSE) (`GPL-3.0-only`). You may use and modify it, including for commercial purposes. When distributing original or modified versions, keep the license and copyright notices and provide corresponding source as required by GPLv3. You do not need to publish changes you make solely for your own use.
 
-Third-party components retain their own license terms, including the unRAR restriction on parts of 7-Zip.
+Third-party components retain their own license terms. The 7-Zip components built from the current Windows source use LGPL and BSD licenses. Windows 2.4.3 ships the original components under the terms bundled with that release.
 
 ## Third-party components
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-See **工具 → 第三方许可** for license notices. [Matching 7-Zip source archive](https://github.com/javahbp-cpu/panZip/releases/download/v2.4.3/7z2606-src.tar.xz).
+See **工具 → 第三方许可** for license notices. [Matching 7-Zip source archive](https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz).

@@ -10,7 +10,7 @@ from pathlib import Path
 
 base = Path(__file__).resolve().parents[1]
 app = base / os.environ.get('FENGZIP_TEST_BIN', 'panZip.exe')
-encoder = base / 'build/7zip-26.06/7z.exe'
+encoder = base / 'build/7zip-26.06-norar/7z.exe'
 
 def tree(folder):
     return {p.relative_to(folder): p.read_bytes() if p.is_file() else None

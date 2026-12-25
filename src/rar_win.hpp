@@ -1,16 +1,18 @@
 #pragma once
 namespace rarWin {
-inline Archive inspect(const P& path){
+inline Archive inspect(const P& path,int cp){
  Archive a;a.file=path;a.diskSize=fs::file_size(path);a.modified=fs::last_write_time(path);
  ifstream in(path,ios::binary);check(bool(in),L"无法读取 RAR 文件。");
  auto index=make_shared<fengzip::rar::Archive>(fengzip::rar::inspect(in,a.diskSize,checkpoint));
- a.bytes=index->total;
+ a.bytes=index->total;a.cp=cp;
  set<S> names;
  for(auto& f:index->files){
   checkpoint();Entry e;
   if(f.unicode.empty()){
-   fengzip::rar::support(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,f.name.data(),int(f.name.size()),nullptr,0)>0);
-   e.name=decode(f.name);
+   // RAR5 和带 Unicode 标记的旧包固定按 Unicode 读取。
+   UINT encoding=f.legacyEncoding?(cp?UINT(cp):936u):CP_UTF8;
+   fengzip::rar::support(MultiByteToWideChar(encoding,MB_ERR_INVALID_CHARS,f.name.data(),int(f.name.size()),nullptr,0)>0);
+   e.name=decode(f.name,encoding);
   }else e.name.assign(f.unicode.begin(),f.unicode.end());
   replace(e.name.begin(),e.name.end(),L'/',L'\\');
   check(safePath(e.name)&&names.insert(lower(e.name)).second,L"RAR 内含不安全或重复的路径。");

@@ -11,7 +11,7 @@ using Buffer=std::vector<Byte>;
 using Poll=std::function<void()>;
 using Sink=std::function<void(const Byte*,size_t)>;
 struct Invalid:std::runtime_error{Invalid():runtime_error("RAR 数据损坏或不完整"){}};
-struct Unsupported:std::runtime_error{Unsupported():runtime_error("此 RAR 编码需要兼容引擎"){}};
+struct Unsupported:std::runtime_error{explicit Unsupported(const char* reason="暂不支持此 RAR 编码或参数。"):runtime_error(reason){}};
 inline void require(bool ok){if(!ok)throw Invalid();}
 inline void support(bool ok){if(!ok)throw Unsupported();}
 
@@ -86,7 +86,7 @@ struct Tables{
   require(total<=lengths.size());
   if(!five){
    bits.align();
-   support(!bits.get(1)); // PPMd 块交给兼容引擎。
+   if(bits.get(1))throw Unsupported("暂不支持 RAR 的 PPMd 压缩。");
    if(!bits.get(1))lengths.fill(0);
   }
   Byte alphabet[20]{};
@@ -247,7 +247,7 @@ class Decoder{
  void symbol(Bits& b,unsigned s,bool five){
   if(s<256){emit(Byte(s));return;}
   if(five&&s==256){filter(b);return;}
-  if(!five&&s==257)throw Unsupported(); // 旧版 RAR VM。
+  if(!five&&s==257)throw Unsupported("暂不支持旧版 RAR VM 过滤器。");
   unsigned again=five?257:258;
   if(s==again){copy(h.recent[0],h.last);return;}
   if(s<=again+4){

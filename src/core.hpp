@@ -243,6 +243,10 @@ bool layered(const P& path){
  return false;
 }
 Archive inspect(P file,int cp=0,Key key={}){
+ if(lower(file.extension().wstring())==L".rar"){
+  check(!menu::part(file).number,L"暂不支持分卷 RAR。");
+  return rarWin::inspect(file,cp);
+ }
  file=volumes::resolve(file);
  static const set<S> extra={L".asar",L".br",L".lz4",L".uu",L".uue",L".xxe"};
  auto ext=lower(file.extension().wstring());
@@ -252,10 +256,6 @@ Archive inspect(P file,int cp=0,Key key={}){
  if(ext==L".7z"&&!key&&!cp){
   try{return sevenWin::inspect(file);}
   catch(const fengzip::seven::Unsupported&){/* 加密包和未实现的编码保留兼容引擎。 */}
- }
- if(ext==L".rar"&&!key&&!cp&&!menu::part(file).number){
-  try{return rarWin::inspect(file);}
-  catch(const fengzip::rar::Unsupported&){/* 加密、分卷及旧编码走兼容引擎。 */}
  }
  if(extra.contains(ext))return nativeRead::inspect(file,ext);
  if(!layered(file))return inspectRaw(file,cp,key);
@@ -443,14 +443,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  unique_ptr<Stage> stage;P temp;
  if(!test){fs::create_directories(parent);outputFiles::space(sum,fs::space(parent).available);stage=make_unique<Stage>(parent);temp=stage->path;}
  bool useEngine=false;
- if((a.rar||a.seven)&&!compat){
-  try{streamExtract(a,list,temp,test);}
-  catch(const fengzip::rar::Unsupported&){
-   // 旧版 PPMd、VM 等要读到压缩流才知道。清理本轮暂存，禁止覆盖已有结果。
-   checkpoint();useEngine=true;doneBytes=0;workers=0;
-   if(!test){stage.reset();stage=make_unique<Stage>(parent);temp=stage->path;}
-  }
- }
+ if(a.rar||(a.seven&&!compat))streamExtract(a,list,temp,test);
  else if(a.native)nativeRead::extract(a,list,temp,test);
  else if(a.fast&&!compat)fastExtract(a,list,temp,test);
  else useEngine=true;

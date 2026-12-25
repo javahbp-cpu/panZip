@@ -1,5 +1,6 @@
 """Verify native RAR extraction against independently decoded test fixtures."""
 import hashlib
+import json
 import os
 import struct
 import subprocess
@@ -9,7 +10,24 @@ from pathlib import Path
 
 base = Path(__file__).resolve().parents[1]
 app = base / os.environ.get('FENGZIP_TEST_BIN', 'panZip.exe')
-reference = base / 'build/7zip-26.06/7z.exe'
+# 由官方 7-Zip 26.06 独立解出的目录和内容，固定基准后不再依赖其 RAR 模块。
+# 值为是否需要外层目录、按相对路径排序的文件树 JSON 的 SHA-256。
+expected = {
+    '_noeof': (False, '6641f65b7996b249027f37851cefcc33ac29998b267a0eb24b2afd10827bdbe1'),
+    '_windows': (True, '657eeb263aa29ad1178c59a9114694db612ad6de72e4eb2d23b33aadd9563748'),
+    '_binary_data': (True, '507c4926d2757180465aa85de522dbabdd09cb9e65922be1242f26d757360642'),
+    '_multi_lzss_blocks': (False, '58bee8c90a7c263a9224abd67f2256dc8a24dcd2b271bbd1859843242b78720b'),
+    '3_lowdist_reset': (False, '24614f1ba35d5b08a43e7f1e9bfa1211bb69ed41bb47fbb7c20abd3357728ee4'),
+    '5_stored': (False, 'db65c92d9da7652d43e2c3e2b12896f6654412062a2d525fd8d0f3fff549ff95'),
+    '5_compressed': (False, 'c0e482a545c96415ab6b7a70787fd8ec1b82970c4407601522e6089e39768e90'),
+    '5_multiple_files': (True, '182ef7abcbbdf2b3f7ac0a3ec2f361e2ec2d756b08a43e323c97c99e87fd2c58'),
+    '5_multiple_files_solid': (True, '182ef7abcbbdf2b3f7ac0a3ec2f361e2ec2d756b08a43e323c97c99e87fd2c58'),
+    '5_solid': (True, '28307e07d650b1d4d98d6affe5959fcdb85f8e6cfaa2f38c38ebcf4d4c575293'),
+    '5_stored_manyfiles': (True, 'd3ec447c06c171ff57948ba08d3a161e89e4a321e2b0eefbaa0a7b0b02d150ae'),
+    '5_fileattr': (True, '93b0ca9ef6d9df3ba5a6aee701b453544b522fd5c28c9be567e8a760e498fd6c'),
+    '5_arm': (False, 'd3840d0349db5de6dcb8308a80f6ef37a8c1f3b1f8f3408b3a3ef99bfaabd4b1'),
+    '5_win32': (True, '47c88bba4b967b45863b86f17742196474e1998e71f76615278229d16362d732'),
+}
 
 
 def sample(suffix):
@@ -44,7 +62,7 @@ def stored(name, data):
 
 with tempfile.TemporaryDirectory(dir=base/'build') as work:
     root = Path(work)
-    # 主进程无法释放兼容引擎。7-Zip 只在独立的对照进程使用。
+    # 即使临时目录不可用，RAR 也能在主进程内解码。
     blocked = root/'blocked'
     blocked.touch()
     env = dict(os.environ, TMP=str(blocked), TEMP=str(blocked),
@@ -55,16 +73,14 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
                                 env=env if native else None)
         assert result.returncode == (0 if ok else 1), (args, result.stderr.decode('utf-16le', 'replace'))
 
-    for suffix in ('_noeof', '_windows', '_binary_data', '_multi_lzss_blocks', '3_lowdist_reset',
-                   '5_stored', '5_compressed', '5_multiple_files', '5_multiple_files_solid',
-                   '5_solid', '5_stored_manyfiles', '5_fileattr', '5_arm', '5_win32'):
+    for suffix, (wrapped, digest) in expected.items():
         arc = sample(suffix)
-        expected, output = root/('ref'+suffix), root/('out'+suffix)
-        subprocess.run([reference, 'x', '-bso0', '-y', '-o'+str(expected), arc], check=True, timeout=40)
+        output = root/('out'+suffix)
         run('--test', arc)
         run('--extract', arc, output)
-        actual = output / arc.stem if len(list(expected.iterdir())) > 1 else output
-        assert tree(expected) == tree(actual) and tree(actual), suffix
+        actual = tree(output / arc.stem if wrapped else output)
+        manifest = json.dumps(actual, sort_keys=True, separators=(',', ':')).encode()
+        assert actual and hashlib.sha256(manifest).hexdigest() == digest, suffix
         print(arc.stem, 'native PASS')
 
     begin = b'Rar!\x1a\x07\x01\0' + block(b'\x01\0\0')
@@ -80,7 +96,6 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
         header = block(bytes([2, 2, len(stream), 4, 3, 32]) + struct.pack('<I', zlib.crc32(b'ABA')) +
                        vint(128 + version) + bytes([0, 1, 97]))
         arc.write_bytes(begin + header + stream + end)
-        assert subprocess.check_output([reference, 'x', '-so', arc], timeout=30) == b'ABA'
         run('--extract', arc, root/str(version))
         assert (root/str(version)/'a').read_bytes() == b'ABA'
     print('RAR5 64/80 distance symbols PASS')
@@ -90,6 +105,19 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
     run('--extract', arc, root/'中文')
     assert (root/'中文/资料/说明.txt').read_text(encoding='utf8') == '内容'
     assert (root/'中文/资料/空文件').read_bytes() == b''
+
+    # 旧版文件头未标 Unicode 时，直接解码 GBK 文件名，校验路径后再写盘。
+    def legacy(kind, flags, payload):
+        header = struct.pack('<BHH', kind, flags, 7+len(payload)) + payload
+        return struct.pack('<H', zlib.crc32(header) & 65535) + header
+
+    name = '文档.txt'.encode('gbk')
+    fields = struct.pack('<IIBIIBBHI', 1, 1, 2, zlib.crc32(b'A'), 0, 29, 48, len(name), 32)
+    arc.write_bytes(b'Rar!\x1a\x07\0' + legacy(0x73, 0, bytes(6)) +
+                    legacy(0x74, 0x8000, fields+name) + b'A' + legacy(0x7b, 0, b''))
+    run('--extract', arc, root/'legacy')
+    assert (root/'legacy/文档.txt').read_bytes() == b'A'
+    print('Legacy GBK name PASS')
 
     for suffix in ('', '_compress_normal', '5_unicode'):
         run('--test', sample(suffix), ok=False)
@@ -102,9 +130,19 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
         run('--extract', arc, root/'rejected', ok=False)
         assert not tree(root/'rejected') and not (root/'bad').exists()
     print('Unicode, empty files, links, CRC, truncation and cleanup PASS')
-    run('--test', sample('_filter'), ok=False)
-    run('--test', sample('_filter'), native=False)
-    run('--extract', sample('_filter'), root/'compat', native=False)
-    assert (root/'compat/bsdcat.exe').read_bytes() == subprocess.check_output(
-        [reference, 'x', '-so', sample('_filter')], timeout=30)
-    print('RAR VM compatibility fallback PASS')
+    arc.write_bytes(begin[:8] + block(b'\x01\0\x01') + first + end)
+    part = root/'split.part1.rar'
+    part.write_bytes(begin + first + end)
+    for unsupported in (sample('_filter'), sample('5_encrypted'), arc, part):
+        for native in (True, False):
+            run('--test', unsupported, ok=False, native=native)
+            run('--extract', unsupported, root/'unsupported', ok=False, native=native)
+            assert not tree(root/'unsupported')
+    print('RAR VM, encrypted and split archives rejected without fallback PASS')
+
+    # 同一份 RAR5，panZip 原生可读，内置的通用组件不能解码。
+    engine = base/'build/7zip-26.06-norar/7z.exe'
+    result = subprocess.run([engine, 't', sample('5_compressed')], capture_output=True, timeout=30)
+    assert result.returncode == 2, result
+    run('--test', sample('5_compressed'), native=False)
+    print('No RAR decoder in the 7-Zip component PASS')

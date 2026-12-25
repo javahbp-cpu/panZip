@@ -1,6 +1,11 @@
 param([string]$OutputName="panZip.exe")
 $ErrorActionPreference="Stop"
 Set-Location (Join-Path $PSScriptRoot '../build')
+# 仅打包固定工具链以 DISABLE_RAR=1 重建的 DLL，拒绝原版和过期缓存。
+$expectedDLL='81B7BC75F2657573F91427FE45D59E9EA2CB2783CF769660E6DD38FE92724095'
+if((Get-FileHash -LiteralPath '7zip-26.06-norar/7z.dll' -Algorithm SHA256).Hash -ne $expectedDLL){
+ throw 'Unexpected 7z.dll. Rebuild the RAR-free engine with src/prepare.ps1.'
+}
 $bin=(Get-Item -Path 'llvm-mingw-20261215-msvcrt-x86_64/bin').FullName
 $includes=@('-Ilibdeflate-1.25','-Ibrotli-1.2.0/c/include','-Ilz4-1.10.0/lib','-Iyyjson-0.12.0/src')
 $sources=@('../src/zip_view.c','libdeflate-1.25/lib/crc32.c','libdeflate-1.25/lib/deflate_compress.c','libdeflate-1.25/lib/deflate_decompress.c',
@@ -18,7 +23,7 @@ $objects=foreach($source in $sources){
 }
 & "$bin/llvm-ar.exe" rcs codecs-msvcrt.a @objects
 if($LASTEXITCODE){throw "Cannot archive codecs"}
-$licenses=foreach($file in '7zip-26.06/License.txt','libdeflate-1.25/COPYING','brotli-1.2.0/LICENSE','lz4-1.10.0/lib/LICENSE','yyjson-0.12.0/LICENSE'){
+$licenses=foreach($file in '7zip-26.06-norar/License.txt','libdeflate-1.25/COPYING','brotli-1.2.0/LICENSE','lz4-1.10.0/lib/LICENSE','yyjson-0.12.0/LICENSE'){
  "----- $file -----"
  Get-Content -LiteralPath $file -Raw -Encoding utf8
 }

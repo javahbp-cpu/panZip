@@ -1,4 +1,4 @@
-import os,pathlib,subprocess,tempfile,struct,json,binascii
+import hashlib,os,pathlib,subprocess,tempfile,struct,json,binascii
 base=pathlib.Path(__file__).resolve().parents[1]
 app=base/os.environ.get("FENGZIP_TEST_BIN","panZip.exe")
 samples=base/'build/v11'
@@ -12,10 +12,14 @@ def check(a,d,ok=True):
 with tempfile.TemporaryDirectory(dir=base/'build') as tmp:
     root=pathlib.Path(tmp)
     data=b'FengZip test payload!!'
-    for name in ['test_read_format_rar_noeof','test_read_format_rar5_stored','test_read_format_rar5_compressed']:
+    # SHA-256 of the original files decoded by stock 7-Zip 26.06.
+    for name,digest in {
+        'test_read_format_rar_noeof':'5a5f16e01faf8adf92eb4499a2d3e93010c4b41dbb7f698f4a8466d9f58e6dd2',
+        'test_read_format_rar5_stored':'fef9ad8cf601b43f76c6320075f62267c6e5c0a526d750a70b80c919a4a0aad8',
+        'test_read_format_rar5_compressed':'588870a2dade35c2650fbb7898c9a9c7f21fce7c281198604e8d0c9737f2c375',
+    }.items():
         a=samples/(name+'.rar')
-        expected=subprocess.run([base/'build/7zip-26.06/7z.exe','x','-so',a],capture_output=True,check=True).stdout
-        assert check(a,root/name)==expected and expected
+        assert hashlib.sha256(check(a,root/name)).hexdigest()==digest
         print(name,'PASS',flush=True)
     for name in ['test_read_format_rar','test_read_format_rar_compress_normal']:
         check(samples/(name+'.rar'),root/name,False)

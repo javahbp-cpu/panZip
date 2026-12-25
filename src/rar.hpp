@@ -10,7 +10,7 @@ struct Item{
  Word crc=0,dos=0;
  unsigned method=0;
  size_t dictionary=0;
- bool directory=false,solid=false,wide=false;
+ bool legacyEncoding=false,directory=false,solid=false,wide=false;
 };
 struct Archive{
  bool five=false;
@@ -104,17 +104,20 @@ inline void modernFile(Cursor c,Cursor extras,Item& f){
   auto field=extras.take(extras.vint());
   auto type=field.vint();
   require(type!=5); // 文件重定向、硬链接、符号链接。
+  if(type==1)throw Unsupported("暂不支持加密 RAR。");
   if(type==3){
    auto times=field.vint();
    if(times&2){
     if(times&1)f.mtime=unixTime(field.le());
     else{f.mtime=field.le();f.mtime|=Size(field.le())<<32;}
    }
-  }else support(type==6); // 加密、其他哈希、版本记录交给兼容引擎。
+  }else support(type==6); // 只接受已知的附加记录。
  }
 }
 inline void legacyFile(Cursor c,Word flags,Item& f){
- support(!(flags&(1|2|4|8|0x400|0x800)));
+ if(flags&3)throw Unsupported("暂不支持分卷 RAR。");
+ if(flags&4)throw Unsupported("暂不支持加密 RAR。");
+ support(!(flags&(8|0x400|0x800)));
  f.directory=(flags&0xe0)==0xe0;f.solid=flags&16;
  f.size=c.le();
  unsigned host=c.byte();
@@ -126,7 +129,7 @@ inline void legacyFile(Cursor c,Word flags,Item& f){
  if(flags&0x100){f.packed|=Size(c.le())<<32;f.size|=Size(c.le())<<32;}
  f.name=c.text(n);
  if(flags&0x200)legacyName(f);
- else support(std::none_of(f.name.begin(),f.name.end(),[](unsigned char b){return b>=128;}));
+ else f.legacyEncoding=true;
  if(f.method)f.dictionary=size_t(65536)<<((flags>>5)&7);
 }
 inline Archive inspect(std::istream& in,Size bytes,const Poll& poll={}){
@@ -163,13 +166,15 @@ inline Archive inspect(std::istream& in,Size bytes,const Poll& poll={}){
   Item f;bool add=false;
   if(a.five){
    Size type=c.vint(),flags=c.vint();
-   support(!(flags&(8|16)));
+   if(flags&(8|16))throw Unsupported("暂不支持分卷 RAR。");
+   if(type==4)throw Unsupported("暂不支持加密 RAR。");
    auto extra=flags&1?c.vint():0;
    if(flags&2)f.packed=c.vint();
    require(extra<=c.left);
    auto fields=c.take(c.left-extra);
    if(type==1){
-    require(!main&&!f.packed);support(!(fields.vint()&3));main=true;
+    require(!main&&!f.packed);if(fields.vint()&3)throw Unsupported("暂不支持分卷 RAR。");
+    main=true;
    }else if(type==2){
     require(main);modernFile(fields,c,f);add=true;
    }else if(type==3){
@@ -189,7 +194,10 @@ inline Archive inspect(std::istream& in,Size bytes,const Poll& poll={}){
    c.take(2); // HEAD_SIZE 已用于限制本次读取。
    if(flags&0x8000)f.packed=c.le();
    if(type==0x73){
-    require(!main&&c.left>=6);support(!(flags&0x81));main=true;
+    require(!main&&c.left>=6);
+    if(flags&1)throw Unsupported("暂不支持分卷 RAR。");
+    if(flags&0x80)throw Unsupported("暂不支持加密 RAR。");
+    main=true;
    }else if(type==0x74){
     require(main&&(flags&0x8000));legacyFile(c,flags,f);add=true;
    }else if(type==0x7b){
