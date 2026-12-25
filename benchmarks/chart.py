@@ -30,28 +30,28 @@ def timings(baseline, current, kind=None):
 
 
 def results():
+    large = read(f'large-{VERSION}-release.json')
     small = read(f'results-{VERSION}-release.json')
     pack = read(f'pack-{VERSION}.json')
     baseline = read('pack-2.1.0.json')
     report = (ROOT.parent / '功能对照与实测.txt').read_text(encoding='utf8')
     release_hash = re.search(r'程序 SHA-256\s+([0-9a-fA-F]{64})', report)[1].lower()
-    if {small['exe_sha256']['panZip'],
+    if {large['exe_sha256']['panZip'], small['exe_sha256']['panZip'],
             pack['zip']['panZip']['exe_sha256']} != {release_hash}:
         raise ValueError('Report does not match the published EXE')
     if not (pack['manifest_sha256'] == baseline['manifest_sha256'] == small['manifest_sha256']):
         raise ValueError('Small input differs between runs')
     creation = {name: baseline['zip'][name]['seconds'] for name in ('Bandizip', '7-Zip')}
     creation['panZip'] = pack['zip']['panZip']['seconds']
-    sizes = {name: baseline['zip'][name]['bytes'] for name in ('Bandizip', '7-Zip')}
-    sizes['panZip'] = pack['zip']['panZip']['bytes']
-    return (timings('results-pre-zip64.json', small, 'zip'), creation,
-            timings('results-pre-zip64.json', small, '7z'), sizes)
+    return (timings('large-original.json', large), creation,
+            timings('results-pre-zip64.json', small, 'zip'),
+            timings('results-pre-zip64.json', small, '7z'))
 
 
-def chart(zip_times, creation, seven_times, sizes, english):
-    title = 'Extract ZIP · 128 MiB of files' if english else 'ZIP 解压 · 原始大小 128 MiB'
-    subtitle = '256 files' if english else '256 个文件'
-    columns = ('Create ZIP', 'ZIP size', 'Extract 7Z') if english else ('创建 ZIP', '压缩后大小', '解压 7Z')
+def chart(large, creation, zip_times, seven_times, english):
+    title = 'Extract 20.15 GiB ZIP64' if english else '解压 20.15 GiB ZIP64'
+    subtitle = '10,695 files' if english else '10,695 个文件'
+    columns = ('Create ZIP', 'Extract ZIP', 'Extract 7Z') if english else ('创建 ZIP', '解压 ZIP', '解压 7Z')
     accent, ink, muted = '#096c65', '#192f43', '#526678'
     svg = [
         '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="538" viewBox="0 0 720 538" role="img" aria-labelledby="title desc">',
@@ -75,10 +75,10 @@ def chart(zip_times, creation, seven_times, sizes, english):
         color, weight = (accent, 700) if not i else (ink, 500)
         label(24, y, name, 20, color, weight)
         label(122, y, version, 17, muted)
-        length = 349 * zip_times[name] / max(zip_times.values())
+        length = 349 * large[name] / max(large.values())
         fill = accent if not i else '#8a9eb1'
         svg.append(f'<rect x="222" y="{y - 15}" width="{length:.2f}" height="16" rx="3" fill="{fill}"/>')
-        label(696, y, f'{zip_times[name] * 1000:.0f} ms', 21, color, weight, 'end')
+        label(696, y, f'{large[name]:.2f} s', 21, color, weight, 'end')
 
     rule(258)
     label(24, 304, '128 MiB', 25, weight=700)
@@ -91,13 +91,8 @@ def chart(zip_times, creation, seven_times, sizes, english):
         y = 399 + 39 * i
         color, weight = (accent, 700) if not i else (ink, 500)
         label(24, y, name, 20, color, weight)
-        for x, values in zip(positions, (creation, sizes, seven_times)):
-            if name not in values:
-                number = 'N/A' if english else '未测'
-            elif values is sizes:
-                number = f'{values[name] / 2**20:.2f} MiB'
-            else:
-                number = f'{values[name] * 1000:.0f} ms'
+        for x, values in zip(positions, (creation, zip_times, seven_times)):
+            number = f'{values[name] * 1000:.0f} ms' if name in values else ('N/A' if english else '未测')
             label(x, y, number, 20, color, weight, 'end')
     svg.extend(['</g>', '</svg>'])
     return '\n'.join(svg) + '\n'

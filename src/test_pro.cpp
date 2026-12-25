@@ -90,11 +90,31 @@ int wmain(int argc,wchar_t** argv){
    string bytes((1u<<20)+97,'a');bytes.front()='b';bytes.back()='c';
    auto data=reinterpret_cast<const unsigned char*>(bytes.data());
    Handle file(CreateFileW(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
+   ZipWritePacer pacing;DISK_PERFORMANCE stats{};
+   pacing.pending=900ll<<20;stats.BytesWritten.QuadPart=48ll<<20;
+   pacing.adjust(stats,250);check(pacing.rate==256&&pacing.pending==852ll<<20,L"disk backlog");
+   stats.ReadCount=1;stats.ReadTime.QuadPart=180000;
+   pacing.adjust(stats,250);check(pacing.rate==192,L"slow read");
+   stats.QueueDepth=9;
+   for(int i=0;i<10;++i)pacing.adjust(stats,250);
+   check(pacing.rate==96,L"pressure lower bound");
+   stats.QueueDepth=0;
+   for(int i=0;i<12;++i)pacing.adjust(stats,250);
+   check(pacing.rate==192&&pacing.pending>768ll<<20,L"deferred writes do not stall extraction");
+   stats.BytesWritten.QuadPart=2ll<<30;
+   for(int i=0;i<40;++i)pacing.adjust(stats,250);
+   check(pacing.rate==1024&&pacing.pending==0,L"recovery and upper bound");
+   pacing.creditTime=GetTickCount64();pacing.admit(30ll<<20);
+   check(pacing.credit<0,L"charge large entry");pacing.admit(4096);
+   check(pacing.credit>=-4096,L"credit recovers");
+   pacing.credit=-300*ZipWritePacer::MiB;cancelTask=true;
+   bool stopped=false;try{pacing.admit(1);}catch(const S&){stopped=true;}
+   cancelTask=false;check(stopped,L"cancel while waiting for disk");
    Entry stored{};stored.size=bytes.size();
-   check(file.h!=INVALID_HANDLE_VALUE&&mappedZipWrite(file,data,stored,nullptr,true),L"map ZIP output");
+   check(file.h!=INVALID_HANDLE_VALUE&&mappedZipWrite(file,data,stored,nullptr),L"map ZIP output");
    file.close();check(read(path)==bytes,L"mapped bytes");
    Handle writeOnly(CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,TRUNCATE_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
-   check(writeOnly.h!=INVALID_HANDLE_VALUE&&!mappedZipWrite(writeOnly,data,stored,nullptr,true),L"require map fallback");
+   check(writeOnly.h!=INVALID_HANDLE_VALUE&&!mappedZipWrite(writeOnly,data,stored,nullptr),L"require map fallback");
    writeOnly.close();check(fs::remove(path),L"mapped file released");
    auto original=dir/L"large.dat";write(original,bytes);
    auto archive=inspect(pack({original},dir/L"deflate.zip"));auto e=archive.files.at(0);
@@ -117,11 +137,11 @@ int wmain(int argc,wchar_t** argv){
     ZipBackground priority(true);
     check(priority.active,L"background mode");
    }
-   vector<Entry> copies(4,e);vector<const Entry*> entries;
+   vector<Entry> copies(6,e);vector<const Entry*> entries;
    for(size_t i=0;i<copies.size();i++){copies[i].name=to_wstring(i);entries.push_back(&copies[i]);}
    auto batch=dir/L"paced";
    fastExtract(archive,entries,batch,false);
-   check(workers>0&&workers<=2&&GetThreadPriority(GetCurrentThread())==before,L"bulk worker limit and priority");
+   check(workers==int(min(4u,max(1u,thread::hardware_concurrency())))&&GetThreadPriority(GetCurrentThread())==before,L"bulk worker limit and priority");
    for(auto& item:copies)check(read(batch/item.name)==bytes,L"paced output");
    requestedThreads=3;fastExtract(archive,entries,dir/L"manual",false);requestedThreads=0;
    check(workers==3,L"explicit worker count");

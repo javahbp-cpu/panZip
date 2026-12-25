@@ -282,15 +282,13 @@ bool zipFastSeek(const P& source){
         &&bytes>=sizeof(info)&&!info.IncursSeekPenalty;
 }
 extern "C" int panZipInflateView(void*,DWORD,libdeflate_decompressor*,const void*,DWORD,DWORD);
-bool mappedZipWrite(HANDLE file,const unsigned char* data,const Entry& entry,libdeflate_decompressor* dec,bool paced){
+bool mappedZipWrite(HANDLE file,const unsigned char* data,const Entry& entry,libdeflate_decompressor* dec){
  DWORD size=DWORD(entry.size);
  Handle mapping(CreateFileMappingW(file,nullptr,PAGE_READWRITE,0,size,nullptr));
  if(!mapping.h)return false;
  void* view=MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,size);
  if(!view)return false;
  int result=dec?panZipInflateView(view,size,dec,data,DWORD(entry.packed),entry.crc):panZipCopyView(view,data,size);
- // 让大包每个文件的写入跟上解码，避免累积数 GiB 脏页后系统盘集中回写。
- bool flushed=result!=1||!paced||FlushViewOfFile(view,size);
  bool unmapped=UnmapViewOfFile(view)!=0;
  if(result!=1&&unmapped){
   // 续解只复用完整文件，不能让解码异常留下长度正确的临时文件。
@@ -299,7 +297,7 @@ bool mappedZipWrite(HANDLE file,const unsigned char* data,const Entry& entry,lib
  }
  if(result==-1)throw S(L"解码失败\n")+entry.name;
  if(result==-2)throw S(L"CRC 校验失败\n")+entry.name;
- check(result==1&&flushed&&unmapped,L"文件映射写入失败，请检查磁盘。");
+ check(result==1&&unmapped,L"文件映射写入失败，请检查磁盘。");
  return true;
 }
 // 每个工作线程或一次全文搜索共用同一读取句柄及缓冲区。下一次读取前数据有效。
@@ -311,7 +309,7 @@ struct ZipReader{
   check(f.h!=INVALID_HANDLE_VALUE,L"无法读取源文件");
  }
  // 返回空指针表示已直接写入并校验映射文件。
- const unsigned char* read(const Entry& e,HANDLE mapped=nullptr,bool paced=false){
+ const unsigned char* read(const Entry& e,HANDLE mapped=nullptr){
   LARGE_INTEGER where;where.QuadPart=e.offset;
   check(SetFilePointerEx(f,where,nullptr,FILE_BEGIN),L"ZIP 偏移无效");
   unsigned char head[30];readExact(f,head,30);auto word=[&](int i){return head[i]+256*head[i+1];};
@@ -321,22 +319,93 @@ struct ZipReader{
   readExact(f,in.get(),DWORD(e.packed));auto data=in.get();
   if(word(8)==8){
    if(!dec){dec.reset(libdeflate_alloc_decompressor());check(dec!=nullptr,L"可用内存不足");}
-   if(mapped&&mappedZipWrite(mapped,data,e,dec.get(),paced))return nullptr;
+   if(mapped&&mappedZipWrite(mapped,data,e,dec.get()))return nullptr;
    if(oc<e.size+1)out.reset(new unsigned char[oc=e.size+1]);
    size_t used=0;
    check(libdeflate_deflate_decompress_ex(dec.get(),in.get(),e.packed,out.get(),e.size,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==e.packed,L"解码失败\n"+e.name);
    data=out.get();
   }else check(e.size==e.packed,L"ZIP 数据长度不符");
   if(libdeflate_crc32(0,data,e.size)!=e.crc)throw S(L"CRC 校验失败\n")+e.name;
-  if(mapped&&word(8)==0&&mappedZipWrite(mapped,data,e,nullptr,paced))return nullptr;
+  if(mapped&&word(8)==0&&mappedZipWrite(mapped,data,e,nullptr))return nullptr;
   return data;
  }
 };
-// 仅降低当前解压线程的 CPU、磁盘和内存优先级，不改变窗口或其他进程。
+// 以目标卷的实际响应控制解码进度，避免一次提交远超磁盘写入能力的数据。
+// 没有卷统计信息时使用保守速率。计数是整卷共享的，只作调度参考。
+struct ZipWritePacer {
+ static constexpr long long MiB=1ll<<20;
+ Handle volume;
+ mutex guard;
+ DISK_PERFORMANCE last{};
+ ULONGLONG sampleTime=0,creditTime=0;
+ long long credit=16*MiB,pending=0;
+ unsigned rate=320,pressure=0;
+ bool sample(DISK_PERFORMANCE& info){
+  DWORD got=0;
+  return volume.h&&volume.h!=INVALID_HANDLE_VALUE&&
+   DeviceIoControl(volume,IOCTL_DISK_PERFORMANCE,nullptr,0,&info,sizeof(info),&got,nullptr)&&got>=sizeof(info);
+ }
+ void start(const P& root){
+  wchar_t path[MAX_PATH]{};
+  if(GetVolumePathNameW(root.c_str(),path,MAX_PATH)&&wcslen(path)==3&&path[1]==L':'){
+   wchar_t device[]=LR"(\\.\C:)";device[4]=path[0];
+   volume.h=CreateFileW(device,0,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr);
+  }
+  if(!sample(last)){volume.close();rate=192;}
+  sampleTime=creditTime=GetTickCount64();
+ }
+ void adjust(const DISK_PERFORMANCE& info,ULONGLONG elapsed){
+  auto written=max(0ll,info.BytesWritten.QuadPart-last.BytesWritten.QuadPart);
+  pending=max(0ll,pending-written);
+  auto reads=info.ReadCount-last.ReadCount;
+  bool slowRead=reads&&info.ReadTime.QuadPart-last.ReadTime.QuadPart>150000ll*reads;
+  // Windows 会延后写回映射页。没有物理写入不代表磁盘忙，只有实际等待才连续降速。
+  bool busy=slowRead||info.QueueDepth>=8;
+  if(busy){
+   pressure=min(pressure+1,4u);
+   rate=min(rate,max(pressure>=3?96u:144u,rate*3/4));
+  }else{
+   if(pressure)--pressure;
+   // 积压时限制突发速度。使用最近的物理写入量作为参考，空闲采样不能锁死在最低速。
+   unsigned target=1024;
+   if(pending>768*MiB){
+    auto throughput=unsigned(min(1024ull,1000ull*written/elapsed/MiB));
+    target=clamp(throughput,192u,384u);
+   }
+   if(rate>target)rate=(rate+target)/2;
+   else if(!pressure&&info.QueueDepth<=2)rate=min(target,rate+32);
+  }
+  last=info;
+ }
+ void admit(U bytes){
+  for(;;){
+   {
+    lock_guard lock(guard);
+    auto now=GetTickCount64();
+    if(volume.h&&now-sampleTime>=250){
+     DISK_PERFORMANCE info{};
+     if(sample(info))adjust(info,now-sampleTime);
+     else{volume.close();rate=192;}
+     sampleTime=now;
+    }
+    auto ms=min<ULONGLONG>(now-creditTime,1000);
+    creditTime=now;
+    credit=min(16*MiB,credit+rate*MiB*static_cast<long long>(ms)/1000);
+    // 大于突发额度的单个文件允许先解，下一个任务会等额度恢复。
+    if(credit>=0){credit-=static_cast<long long>(bytes);pending+=static_cast<long long>(bytes);return;}
+   }
+   Sleep(10);checkpoint();
+  }
+ }
+};
+// 只降低解码的 CPU 优先级。磁盘由写入队列限流，避免后台 I/O 长时间被挂起。
 struct ZipBackground {
+ int previous;
  bool active;
- explicit ZipBackground(bool enable):active(enable&&SetThreadPriority(GetCurrentThread(),THREAD_MODE_BACKGROUND_BEGIN)){}
- ~ZipBackground(){if(active)SetThreadPriority(GetCurrentThread(),THREAD_MODE_BACKGROUND_END);}
+ explicit ZipBackground(bool enable):previous(enable?GetThreadPriority(GetCurrentThread()):THREAD_PRIORITY_IDLE),
+  active(previous!=THREAD_PRIORITY_ERROR_RETURN&&previous>THREAD_PRIORITY_BELOW_NORMAL&&
+         SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL)){}
+ ~ZipBackground(){if(active)SetThreadPriority(GetCurrentThread(),previous);}
 };
 void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing){
  vector<const Entry*> todo;set<P> dirs;U maxIn=0,maxOut=0,outputBytes=0;
@@ -357,7 +426,8 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
  // 小文件写盘时，太多线程会争用同一目录。只限制自动模式，手动上限仍为 64。
  if(!testing&&!requestedThreads&&max(maxIn,maxOut)<=(1u<<20))count=min(count,12u);
  const bool bulk=!testing&&(outputBytes>=(2ull<<30)||a.diskSize>=(2ull<<30));
- if(bulk&&!requestedThreads)count=min(count,2u);
+ ZipWritePacer pacer;
+ if(bulk){pacer.start(root);if(!requestedThreads)count=min(count,4u);}
  const bool canMap=!testing&&(bulk||a.diskSize>=(128u<<20))&&localZipOutput(root);
  // SSD 先写小文件，避免集中建文件时与大批映射页回写争用磁盘。
  // 机械盘和无法识别的设备保留原始偏移顺序。
@@ -372,6 +442,7 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
    while(!failed){
     checkpoint();size_t index=pos++;if(index>=todo.size())break;
     const auto& e=*todo[index];
+    if(bulk){pacer.admit(e.size);if(failed)break;}
     bool mapped=canMap&&e.size>=(1u<<20);
     auto data=mapped?nullptr:reader.read(e);
     if(!testing){
@@ -386,7 +457,7 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
      }
      if(dest.h==INVALID_HANDLE_VALUE)throw S(L"无法新建文件，可能有重名或权限限制。\n")+e.name;
      if(mapped){
-      try{data=reader.read(e,dest,bulk);}
+      try{data=reader.read(e,dest);}
       catch(...){
        // 修复 ZIP 会跳过坏条目继续打包，禁止把未通过校验的文件留在目录里。
        FILE_DISPOSITION_INFO discard{TRUE};
