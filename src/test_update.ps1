@@ -16,8 +16,11 @@ try {
  $fixture=Join-Path $dir '旧版 & test.exe'
  $rc=Join-Path $dir 'old.rc'
  $res=Join-Path $dir 'old.res'
- $meta=(Get-Content ../src/app.rc -Raw) -replace '(?s)^.*?1 VERSIONINFO','1 VERSIONINFO' -replace '(?m)VERSION [0-9,]+','VERSION 1,5,0,0' -replace 'FileVersion", "[0-9.]+','FileVersion", "1.5.0'
- # 旧版只有中文版本资源，升级时必须能识别它。
+ # 默认模拟上一正式版，Legacy 仍保留仅含中文版本资源的旧程序。
+ $oldVersion=if($Legacy){'1.5.0'}else{'2.5.0'}
+ $meta=(Get-Content ../src/app.rc -Raw) -replace '(?s)^.*?1 VERSIONINFO','1 VERSIONINFO'
+ $meta=$meta -replace '(?m)VERSION [0-9,]+',('VERSION '+$oldVersion.Replace('.',',')+',0')
+ $meta=$meta -replace '((?:File|Product)Version", ")[0-9.]+',('${1}'+$oldVersion)
  if($Legacy) {
   $meta=$meta -replace '(?s)  BLOCK "040904b0".*?  BLOCK "080404b0"', '  BLOCK "080404b0"' -replace '0x409,1200','0x804,1200'
  }
@@ -26,6 +29,8 @@ try {
  if($LASTEXITCODE){throw 'fixture rc'}
  & "$bin/clang++.exe" -std=c++20 -O1 -Wall -Wextra -Wno-missing-field-initializers -municode -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE '-Ilibdeflate-1.25' '-Ibrotli-1.2.0/c/include' '-Ilz4-1.10.0/lib' '-Iyyjson-0.12.0/src' ../src/test_update.cpp codecs-msvcrt.a $res -o $fixture -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lwinhttp -lbcrypt -lversion
  if($LASTEXITCODE){throw 'fixture build'}
+ $info=(Get-Item -LiteralPath $fixture).VersionInfo
+ if(($info.FileMajorPart,$info.FileMinorPart,$info.FileBuildPart -join '.') -ne $oldVersion){throw 'fixture version'}
  $inputFile=Join-Path $dir $(if($Live){'live.update'}else{'test.update'})
  Copy-Item -LiteralPath $manifestPath -Destination $inputFile
  $expected=(Get-FileHash -LiteralPath $exePath).Hash
