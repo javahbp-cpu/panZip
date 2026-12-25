@@ -1,0 +1,25 @@
+# Privacy policy · 隐私说明
+
+## Windows 版
+
+panZip 在本机读取、搜索和解压文件。程序不向项目维护者发送压缩包、文件名、密码、搜索词或使用统计。
+
+**更新检查**　主窗口默认在启动时和之后每 30 分钟通过 HTTPS 向 GitHub 请求更新清单。GitHub 及其下载服务会收到 IP 地址、请求路径和包含 panZip 版本的用户代理。确认更新后才下载程序。取消勾选「工具 → 自动检查更新」即可关闭定时检查。右键和命令行压缩、解压不检查更新。[GitHub 隐私声明](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)
+
+**本机数据**　只有主动保存的密码才写入当前用户的 Windows 凭据管理器。可在密码管理窗口删除。复制密码会写入系统剪贴板。解压进度和临时文件保存在本地。
+
+**查毒**　选择扫描或开启「扫描后解压」会调用 Microsoft Defender。是否使用云保护或提交样本取决于 Windows 的安全设置。[Microsoft 隐私声明](https://privacy.microsoft.com/privacystatement)
+
+**移除程序**　首次打开主窗口或完成自动更新时，panZip 默认给当前用户添加资源管理器子菜单。可在「工具 → 资源管理器右键菜单」选择「移除菜单」。如有需要，在 Windows 设置中改回文件关联，删除已保存的密码，退出后删除 panZip.exe。正在使用的菜单组件可能要等资源管理器释放后才能移除。
+
+## Windows app
+
+panZip processes archives and searches locally. It sends no archive contents, filenames, passwords, search terms or usage analytics to the maintainer.
+
+The main window checks GitHub for updates over HTTPS on startup and every 30 minutes by default. GitHub and its download providers receive the IP address, requested path and a user agent with the panZip version. The executable downloads only after confirmation. Turn off **工具 → 自动检查更新** to stop scheduled checks. Shell and command-line archive tasks skip update checks. See the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+
+Explicitly saved passwords use Windows Credential Manager. You can remove them in the password manager. Copying a password puts it on the system clipboard. Temporary files and extraction progress stay on the device.
+
+Optional scans use Microsoft Defender. Cloud protection and sample submission depend on Windows settings. See the [Microsoft privacy statement](https://privacy.microsoft.com/privacystatement).
+
+The main window and automatic updates enable a per-user Explorer submenu by default. To remove panZip, choose **工具 → 资源管理器右键菜单 → 移除菜单**, restore any file associations in Windows Settings, remove saved passwords, exit and delete panZip.exe. Explorer may retain components until it releases them.

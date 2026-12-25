@@ -385,6 +385,10 @@ python src/test_rar.py
 
 </details>
 
+## 发布安全
+
+[Code signing policy](./CODE_SIGNING.md) · [隐私说明与卸载方法](./PRIVACY.md) · [Windows 构建记录](https://github.com/javahbp-cpu/panZip/actions/workflows/windows.yml)
+
 ## 开源许可
 
 panZip 自有代码采用 [GNU GPL 第 3 版](./LICENSE)（`GPL-3.0-only`）。你可以使用、修改和商用。向他人分发原版或修改版时，请保留许可和版权声明，按 GPL 第 3 版的要求提供对应源码。仅供自己使用的修改无需公开。

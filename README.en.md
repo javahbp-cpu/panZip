@@ -124,6 +124,8 @@ When you compress or extract files from the Explorer menu, panZip shows a progre
 
 panZip adds the Explorer submenu the first time you open the app or when an automatic update finishes. On Windows 11, choose **Show more options** or press `Shift + F10`. The menu is optional, applies to the current user and leaves file associations alone. To put each archive in its own folder, select the archives in Explorer and choose **panZip → 解压到同名文件夹**.
 
+[Code signing policy](./CODE_SIGNING.md) · [Privacy and removal](./PRIVACY.md) · [Windows builds](https://github.com/javahbp-cpu/panZip/actions/workflows/windows.yml)
+
 ## Archive support
 
 - Create ZIP, 7Z, ZIPX, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TGZ, TBZ2 and TXZ archives. Read RAR and RAR5, CAB, WIM, DMG, Zstandard, LZ4 and more. ISO creation depends on a compatible system `tar.exe`.
