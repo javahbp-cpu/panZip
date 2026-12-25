@@ -45,7 +45,7 @@ void testShell(const P& root){
  }
  for(auto version:{"1.3.0","1.4.0","1.5.0","1.6.0","1.7.0"}){
   TestRegistry test;
-  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/2.4.3";
+  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/2.5.0";
   auto setupLegacy=[&]{
    fs::create_directories(prev);
    write(prev/L"FengZip.exe","old");write(prev/L"FengZipShell.dll","old");
@@ -66,9 +66,9 @@ void testShell(const P& root){
   check(integration::remove(prev)&&!fs::exists(prev),L"remove legacy menu");
   cout<<"shell "<<version<<" upgrade and failure rollback PASS"<<endl;
  }
- for(auto version:{"1.7.1","1.8.0","1.8.1","1.8.2","1.9.0","2.0.0","2.0.1","2.0.2","2.1.0","2.2.0","2.3.0","2.3.1","2.3.2","2.3.3","2.4.0","2.4.1","2.4.2"}){
+ for(auto version:{"1.7.1","1.8.0","1.8.1","1.8.2","1.9.0","2.0.0","2.0.1","2.0.2","2.1.0","2.2.0","2.3.0","2.3.1","2.3.2","2.3.3","2.4.0","2.4.1","2.4.2","2.4.3"}){
   TestRegistry test;
-  auto prev=root/L"panZip/Shell"/version,next=root/L"panZip/Shell/2.4.3";
+  auto prev=root/L"panZip/Shell"/version,next=root/L"panZip/Shell/2.5.0";
   integration::install(prev,self,dll);
   check(integration::previousFolder(next)==prev,L"detect panZip menu");
   check(integration::install(next,self,dll)&&!fs::exists(prev)&&integration::registered(next),L"upgrade panZip menu");
