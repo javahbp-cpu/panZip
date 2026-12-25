@@ -117,7 +117,7 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
   }
   if(!preview)doneBytes+=n;
  };
- if(a.rar)fengzip::rar::extract(in,*a.rar,selected,write,checkpoint);
+ if(a.rar)rarWin::extract(in,a,selected,write);
  else fengzip::seven::extract(in,*a.seven,selected,write,checkpoint,preview?fengzip::seven::Pipeline{}:sevenWin::pipeline);
  close();
 }

@@ -21,5 +21,6 @@ int main(int argc,char** argv){
   }
   return 0;
  }catch(const Unsupported& e){std::cerr<<e.what()<<"\n";return 2;}
+ catch(const Locked& e){std::cerr<<e.what()<<"\n";return 2;}
  catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 3;}
 }

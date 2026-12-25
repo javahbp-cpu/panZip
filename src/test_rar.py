@@ -130,15 +130,47 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
         run('--extract', arc, root/'rejected', ok=False)
         assert not tree(root/'rejected') and not (root/'bad').exists()
     print('Unicode, empty files, links, CRC, truncation and cleanup PASS')
-    arc.write_bytes(begin[:8] + block(b'\x01\0\x01') + first + end)
+    run('--test', sample('_ppmd_lzss_conversion'))
+    run('--extract', sample('_filter'), root/'filters')
+    assert tree(root/'filters') == {'bsdcat.exe': 'a961532b3a196e0b2c0126ad6f35d511c9fdfeadacbe78a1b15dc221251ad9a2'}
+    run('--test', sample('').parent/'rar202-comment-nopsw.rar')
+    print('PPMd/LZ transition, E8E9/Delta and legacy comments PASS')
+
+    fixtures = sample('').parent
+    for tail in ['rar3-old.r01', 'rar3-vols.part2.rar', 'rar5-vols.part3.rar']:
+        dest = root/tail.replace('.', '-')
+        run('--extract', fixtures/tail, dest)
+        files = sorted(p for p in dest.rglob('*') if p.is_file())
+        assert [p.name for p in files] == ['bigfile.txt', 'smallfile.txt']
+        assert hashlib.sha256(b''.join(p.read_bytes() for p in files)).hexdigest() == (
+            '794be395a772eaf0bba710276d74043e725992519e0a8a7ccf22d83a697c2c3f')
+    for version in (3, 5):
+        volumes = [root/f'v{version}.part{i:02}.rar' for i in (1, 2, 3)]
+        chunks = [(fixtures/f'rar{version}-vols.part{i}.rar').read_bytes() for i in (1, 2, 3)]
+        volumes[0].write_bytes(chunks[0])
+        run('--test', volumes[0], ok=False)
+        volumes[2].write_bytes(chunks[2])
+        run('--test', volumes[2], ok=False)
+        volumes[1].write_bytes(chunks[1])
+        run('--test', volumes[2])
+        volumes[1].write_bytes(chunks[0])
+        run('--test', volumes[0], ok=False)
+        damaged = bytearray(chunks[1])
+        damaged[1000] ^= 1
+        volumes[1].write_bytes(damaged)
+        run('--extract', volumes[2], root/'damaged', ok=False)
+        assert not tree(root/'damaged')
+    print('RAR3/5 volumes, old numbering, missing, swapped and corrupt parts PASS')
+
+    arc.write_bytes(begin[:8] + block(b'\x01\0\x01') + first + block(b'\x05\x04\x01'))
     part = root/'split.part1.rar'
     part.write_bytes(begin + first + end)
-    for unsupported in (sample('_filter'), sample('5_encrypted'), arc, part):
+    for unsupported in (sample('5_encrypted'), sample('4_encrypted_filenames'), arc, part):
         for native in (True, False):
             run('--test', unsupported, ok=False, native=native)
             run('--extract', unsupported, root/'unsupported', ok=False, native=native)
             assert not tree(root/'unsupported')
-    print('RAR VM, encrypted and split archives rejected without fallback PASS')
+    print('Missing password and malformed volumes rejected without fallback PASS')
 
     # 同一份 RAR5，panZip 原生可读，内置的通用组件不能解码。
     engine = base/'build/7zip-26.06-norar/7z.exe'

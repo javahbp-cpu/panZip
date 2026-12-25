@@ -1,6 +1,7 @@
 #pragma once
 namespace volumes {
 inline P first(const P& file){
+ if(menu::legacyRarPart(file)){P head=file;return head.replace_extension(L".rar");}
  auto part=menu::part(file);
  // part10.rar 可能来自 part01.rar 或 part1.rar，优先采用目录中实际存在的首卷。
  if(!part.tail.empty()&&part.width==1&&part.number>=10){
@@ -22,7 +23,8 @@ inline vector<P> group(const vector<P>& paths){
  }
  return result;
 }
-inline P resolve(const P& file){
+inline P resolve(const P& file,unsigned* count=nullptr){
+ if(menu::legacyRarPart(file))return first(file);
  auto requested=menu::part(file);
  if(!requested.number)return file;
  auto start=first(file);
@@ -46,6 +48,7 @@ inline P resolve(const P& file){
  for(auto n:found){if(n!=expected)break;++expected;}
  if(found.empty()||expected<=max(requested.number,*found.rbegin()))
   throw S(L"缺少分卷 ")+part.name(expected)+L"\n请把所有分卷放在同一个文件夹再试。";
+ if(count)*count=unsigned(found.size());
  return start;
 }
 inline S stem(const Archive& a){

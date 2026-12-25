@@ -7,6 +7,89 @@ void write(P p,string data){ofstream o(p,ios::binary);o.write(data.data(),data.s
 string read(P p){ifstream f(p,ios::binary);return {istreambuf_iterator<char>(f),istreambuf_iterator<char>()};}
 string_view resource(int){throw S(L"unexpected resource");}
 #include "test_shell.hpp"
+void testRarPassword(const P& dir){
+ auto base=home/L"build/v11";
+ auto key=make_shared<Secret>(),other=make_shared<Secret>();
+ // libarchive 公开测试样本使用的两个密码。
+ key->value=L"password";other->value=L"password2";
+ for(auto version:{L"4",L"5"}){
+  auto path=base/(S(L"test_read_format_rar")+version+L"_encrypted.rar");
+  auto mixed=inspect(path);
+  check(mixed.rar&&mixed.files.size()==4&&!mixed.files[0].enc&&mixed.files[1].enc,L"mixed encryption");
+  unpack(mixed,{},true,{0,2},false,false);
+  for(int i:{1,3}){
+   auto unlocked=inspect(path,0,i==1?key:other);
+   Preview p;preview(unlocked,unlocked.files[i],p);
+   check(p.text==L"This is from "+unlocked.files[i].name,L"encrypted preview");
+   auto file=unpack(unlocked,dir/L"selected-rar",false,{i},false,false);
+   check(read(file)==utf8(p.text),L"encrypted selection");
+  }
+  auto failed=dir/L"bad-password";
+  bool rejected=false;
+  try{unpack(inspect(path,0,other),failed,false,{0,1},false,false);}
+  catch(...){rejected=true;}
+  check(rejected&&fs::is_empty(failed),L"wrong key cleanup");
+  for(S suffix:{L"_encrypted_filenames",L"_solid_encrypted",L"_solid_encrypted_filenames"}){
+   auto file=base/(S(L"test_read_format_rar")+version+suffix+L".rar");
+   auto locked=inspect(file);bool names=suffix.ends_with(L"filenames");
+   check(locked.locked==names&&(!names||locked.files.empty()),L"locked directory");
+   if(names){
+    rejected=false;
+    try{inspect(file,0,other);}catch(...){rejected=true;}
+    check(rejected,L"wrong directory key");
+   }
+   int requests=0;
+   requestRarKey=[&]{++requests;return key;};
+   auto out=unpack(locked,dir/(S(version)+suffix));
+   requestRarKey={};
+   check(requests==1,L"prompt only once");
+   for(S name:{L"a.txt",L"b.txt",L"c.txt",L"d.txt"})
+    check(read(out/name)=="This is from "+utf8(name),L"decrypted file");
+   auto open=inspect(file,0,key);
+   unpack(open,{},true,{3},false,false);
+  }
+ }
+ for(auto name:{L"rar3-comment-hpsw.rar",L"rar3-comment-psw.rar",L"rar5-hpsw.rar",L"rar5-psw.rar"})
+  unpack(inspect(base/name,0,key),{},true,{},false,false);
+ // 复用真实 RAR5 文件头和密文，只改变分卷边界，不重新压缩或加密。
+ auto original=read(base/L"rar5-psw.rar");
+ auto crc=[](const string& bytes){return libdeflate_crc32(0,bytes.data(),bytes.size());};
+ auto block=[&](const string& body){
+  string text(1,char(body.size()));text+=body;
+  auto sum=crc(text);return string(reinterpret_cast<const char*>(&sum),4)+text;
+ };
+ auto first=dir/L"cipher.part1.rar",last=dir/L"cipher.part2.rar";
+ for(int i=0;i<2;++i){
+  string part=original.substr(0,8);
+  part+=block(i?string("\1\0\3\1",4):string("\1\0\1",3));
+  string fields=original.substr(84,89),payload=original.substr(173+32*i,32);
+  fields[1]=i?11:19;fields[3]=char(0xa0);
+  if(!i){auto sum=crc(payload);memcpy(fields.data()+11,&sum,4);}
+  part+=block(fields)+payload+block(string("\5\4",2)+char(!i));
+  write(i?last:first,part);
+ }
+ auto combined=inspect(last,0,key);
+ check(combined.rarVolumes.size()==2&&combined.files.size()==1&&combined.files.front().enc,L"split AES header");
+ auto decoded=unpack(combined,dir/L"split-aes");
+ string expected;
+ for(int i=0;i<512;++i)expected+=to_string(i+1000).substr(1)+"\n";
+ check(read(decoded)==expected,L"split AES CBC chain");
+ write(last,read(last)+"x");
+ bool changed=false;
+ try{unpack(combined,{},true);}catch(const S&){changed=true;}
+ check(changed,L"stale RAR part");
+ auto data=inspect(base/L"rar5-psw.rar");
+ requestRarKey=[]{return Key{};};
+ bool cancelled=false;
+ try{unpack(data,dir/L"skip-locked");}catch(const S& msg){cancelled=msg==L"操作已取消";}
+ requestRarKey={};
+ check(cancelled&&!fs::exists(dir/L"skip-locked"),L"password cancel");
+ auto split=inspect(base/L"rar5-vols.part3.rar");
+ check(split.rar&&split.rarVolumes.size()==3&&split.files.size()==2,L"volume directory");
+ auto chosen=unpack(split,dir/L"volume-item",false,{1});
+ check(fs::file_size(chosen/L"smallfile.txt")==2050&&!fs::exists(chosen/L"bigfile.txt"),L"volume selection");
+ cout<<"RAR encrypted names, solid, mixed keys, preview, cancellation, split selection PASS"<<endl;
+}
 void testSearch(const P& dir,const P& source){
  namespace search=archiveSearch;
  auto root=dir/L"搜索 样本",sub=root/L"子目录";
@@ -257,6 +340,7 @@ int wmain(int argc,wchar_t** argv){
   cancelTask=true;bool cancelled=false;
   try{unpack(solid,dir/L"cancelled");}catch(const S& msg){cancelled=msg==L"操作已取消";}
   cancelTask=false;check(cancelled&&fs::is_empty(dir/L"cancelled"),L"7z cancel");
+  testRarPassword(dir);
   auto rar=inspect(home/L"build/v11/test_read_format_rar5_stored.rar");
   check(rar.rar&&rar.files.size()==1,L"native RAR directory");
   auto rarCoded=inspect(rar.file,936);

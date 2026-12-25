@@ -51,7 +51,7 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
    }
   };
   if(a.seven)fengzip::seven::extract(source,*a.seven,selected,match,checkpoint);
-  else fengzip::rar::extract(source,*a.rar,selected,match,checkpoint);
+  else rarWin::extract(source,a,selected,match);
  }
  return hits;
 }

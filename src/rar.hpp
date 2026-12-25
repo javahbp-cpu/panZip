@@ -3,7 +3,19 @@
 #include <utility>
 
 namespace fengzip::rar {
+struct Locked:std::runtime_error{Locked():runtime_error("请先输入 RAR 密码。"){}};
+struct Encryption{
+ bool enabled=false,modern=false,mac=false,verify=false,salted=true;
+ unsigned power=0;
+ std::array<Byte,16> salt{},iv{};
+ std::array<Byte,12> check{};
+};
+using Open=std::function<Cipher(const Encryption&)>;
+struct Slice{size_t volume;Size offset,packed;Word crc;bool partial;};
 struct Item{
+ size_t volume=0;
+ std::vector<Slice> parts;
+ Encryption crypt;
  std::string name;
  std::u16string unicode;
  Size offset=0,packed=0,size=0,mtime=0;
@@ -13,7 +25,9 @@ struct Item{
  bool legacyEncoding=false,directory=false,solid=false,wide=false;
 };
 struct Archive{
- bool five=false;
+ bool five=false,more=false,continuing=false,headerEncrypted=false;
+ size_t volumes=0;
+ Size budget=32ull<<20;
  Size total=0;
  std::vector<Item> files;
 };
@@ -79,6 +93,18 @@ inline void attrs(Size a,bool unixHost,bool dir){
   require(!type||type==(dir?0040000:0100000));
  }else require(!(a&0x400)); // 不提取重解析点。
 }
+inline Encryption encryption(Cursor c,bool header){
+ Encryption e;e.enabled=e.modern=true;
+ support(c.vint()==0);
+ auto flags=c.vint();support(flags<=(header?1u:3u));
+ e.verify=flags&1;e.mac=flags&2;
+ e.power=c.byte();support(e.power<=20);
+ std::memcpy(e.salt.data(),c.take(16).p,16);
+ if(!header)std::memcpy(e.iv.data(),c.take(16).p,16);
+ if(e.verify)std::memcpy(e.check.data(),c.take(12).p,12);
+ require(!c.left);
+ return e;
+}
 inline void modernFile(Cursor c,Cursor extras,Item& f){
  Size flags=c.vint();support(!(flags&~Size(7)));
  f.directory=flags&1;f.size=c.vint();
@@ -104,7 +130,7 @@ inline void modernFile(Cursor c,Cursor extras,Item& f){
   auto field=extras.take(extras.vint());
   auto type=field.vint();
   require(type!=5); // 文件重定向、硬链接、符号链接。
-  if(type==1)throw Unsupported("暂不支持加密 RAR。");
+  if(type==1){require(!f.crypt.enabled);f.crypt=encryption(field,false);continue;}
   if(type==3){
    auto times=field.vint();
    if(times&2){
@@ -115,9 +141,7 @@ inline void modernFile(Cursor c,Cursor extras,Item& f){
  }
 }
 inline void legacyFile(Cursor c,Word flags,Item& f){
- if(flags&3)throw Unsupported("暂不支持分卷 RAR。");
- if(flags&4)throw Unsupported("暂不支持加密 RAR。");
- support(!(flags&(8|0x400|0x800)));
+ support(!(flags&0x800));
  f.directory=(flags&0xe0)==0xe0;f.solid=flags&16;
  f.size=c.le();
  unsigned host=c.byte();
@@ -128,98 +152,177 @@ inline void legacyFile(Cursor c,Word flags,Item& f){
  support(host<=3);attrs(attr,host==3,f.directory);
  if(flags&0x100){f.packed|=Size(c.le())<<32;f.size|=Size(c.le())<<32;}
  f.name=c.text(n);
+ if(flags&4){
+  support(version>=29&&version<=36);
+  f.crypt.enabled=true;f.crypt.salted=flags&0x400;
+  if(f.crypt.salted)std::memcpy(f.crypt.salt.data(),c.take(8).p,8);
+ }
  if(flags&0x200)legacyName(f);
  else f.legacyEncoding=true;
  if(f.method)f.dictionary=size_t(65536)<<((flags>>5)&7);
 }
-inline Archive inspect(std::istream& in,Size bytes,const Poll& poll={}){
- Archive a;
+// 每卷单独校验目录和卷号，跨卷条目只累计数据区间，不在硬盘上拼临时包。
+inline void appendVolume(Archive& a,std::istream& in,Size bytes,const Poll& poll,const Open& open){
+ const size_t volume=a.volumes;
+ require(!volume||a.more);
+ support(volume<10000);
  Byte sig[8];
- support(bytes>=8&&bool(in.read(reinterpret_cast<char*>(sig),8)));
- support(!std::memcmp(sig,"Rar!\x1a\x07",6));
+ require(bytes>=8&&bool(in.read(reinterpret_cast<char*>(sig),8)));
+ require(!std::memcmp(sig,"Rar!\x1a\x07",6));
  support(sig[6]==0||(sig[6]==1&&sig[7]==0));
+ if(volume)require(a.five==(sig[6]==1));
  a.five=sig[6]==1;
- Size pos=a.five?8:7,budget=32ull<<20;
- bool main=false,ended=false;
+ Size pos=a.five?8:7;
+ bool main=false,ended=false,more=false,split=false,first=true;
+ Encryption headers;
  while(pos<bytes){
   if(poll)poll();
-  require(!ended&&bytes-pos>=7);
-  Buffer head(7);
-  require(bool(in.seekg(std::streamoff(pos)).read(reinterpret_cast<char*>(head.data()),7)));
-  Cursor prefix{head.data(),head.size()};
+  if(ended){
+   // 等长分卷的尾部可能有零填充。
+   require(split&&bytes-pos<=65536);
+   while(pos++<bytes)require(in.get()==0);
+   break;
+  }
+  require(bool(in.seekg(std::streamoff(pos))));
+  auto read=[&](Byte* p,size_t n){
+   require(n<=bytes-pos&&bool(in.read(reinterpret_cast<char*>(p),n)));pos+=n;
+  };
+  Cipher cipher;
+  if(headers.enabled){
+   if(!open)throw Locked();
+   if(a.five)read(headers.iv.data(),16);
+   else read(headers.salt.data(),8);
+   cipher=open(headers);
+  }
+  Buffer head(headers.enabled?16:7);
+  read(head.data(),head.size());
+  if(cipher.decrypt)cipher.decrypt(head.data(),head.size());
+  Cursor prefix{head.data(),7};
   auto stored=prefix.le(a.five?4:2);
-  size_t skip=0;
+  size_t skip;
   Size size;
   if(a.five){
    auto body=prefix.vint();skip=7-prefix.left;
    size=skip+body;require(body>=2&&size<=(2u<<20));
   }else{prefix.take(3);size=prefix.le(2);skip=2;}
-  require(size>=7&&size<=bytes-pos);support(size<=budget);budget-=size;
+  require(size>=7);support(size<=a.budget);a.budget-=size;
+  size_t used=head.size();
+  head.resize(headers.enabled?size_t((size+15)&~Size(15)):size_t(size));
+  read(head.data()+used,head.size()-used);
+  if(cipher.decrypt&&head.size()>used)cipher.decrypt(head.data()+used,head.size()-used);
   head.resize(size_t(size));
-  require(bool(in.read(reinterpret_cast<char*>(head.data()+7),size-7)));
   seven::Crc sum;
   unsigned crcSize=a.five?4:2;
-  sum.add(head.data()+crcSize,head.size()-crcSize);
+  size_t checked=head.size();
+  // RAR 2.x 内嵌注释拥有独立头校验值。
+  if(!a.five&&head[2]==0x73&&(head[3]&2))checked=13;
+  if(!a.five&&head[2]==0x74&&(head[3]&8)){
+   require(size>=32);checked=32+(head[4]&1?8:0)+head[26]+256u*head[27];
+  }
+  require(checked<=size);
+  sum.add(head.data()+crcSize,checked-crcSize);
   require(stored==(a.five?sum.get():(sum.get()&65535)));
-  pos+=size;
   Cursor c{head.data()+skip,head.size()-skip};
-  Item f;bool add=false;
+  Item f;bool add=false,before=false,after=false;
   if(a.five){
    Size type=c.vint(),flags=c.vint();
-   if(flags&(8|16))throw Unsupported("暂不支持分卷 RAR。");
-   if(type==4)throw Unsupported("暂不支持加密 RAR。");
    auto extra=flags&1?c.vint():0;
    if(flags&2)f.packed=c.vint();
    require(extra<=c.left);
    auto fields=c.take(c.left-extra);
    if(type==1){
-    require(!main&&!f.packed);if(fields.vint()&3)throw Unsupported("暂不支持分卷 RAR。");
+    require(!main&&!f.packed);
+    auto options=fields.vint();split=options&1;
+    require(!(options&2)||split);
+    require((options&2?fields.vint():0)==volume);
     main=true;
    }else if(type==2){
     require(main);modernFile(fields,c,f);add=true;
+    before=flags&8;after=flags&16;
    }else if(type==3){
-    // 快速打开索引和恢复记录不属于用户文件，目录仍按原始文件头解析。
     require(main);
     Size options=fields.vint();fields.vint();fields.vint();
     if(options&2)fields.le();
     if(options&4)fields.le();
     fields.vint();fields.vint();
     auto name=fields.text(fields.vint());
-    support(name=="QO"||name=="RR");
+    support(name=="QO"||name=="RR"||name=="CMT");
+   }else if(type==4){
+    require(!main&&!headers.enabled&&!f.packed);
+    headers=encryption(fields,true);a.headerEncrypted=true;
+    if(!open)throw Locked();
    }else if(type==5){
-    require(main&&!f.packed);support(!fields.vint());ended=true;
+    require(main&&!f.packed);auto options=fields.vint();support(options<=1);
+    more=options&1;ended=true;
    }else throw Unsupported();
   }else{
    auto type=c.byte(),flags=c.le(2);
-   c.take(2); // HEAD_SIZE 已用于限制本次读取。
+   c.take(2);
    if(flags&0x8000)f.packed=c.le();
    if(type==0x73){
     require(!main&&c.left>=6);
-    if(flags&1)throw Unsupported("暂不支持分卷 RAR。");
-    if(flags&0x80)throw Unsupported("暂不支持加密 RAR。");
+    split=flags&1;
+    if(volume)require(!(flags&0x100));
+    if(flags&0x80){
+     headers.enabled=true;a.headerEncrypted=true;
+     if(!open)throw Locked();
+    }
     main=true;
    }else if(type==0x74){
     require(main&&(flags&0x8000));legacyFile(c,flags,f);add=true;
+    before=flags&1;after=flags&2;
+   }else if(type==0x7a){
+    require(main&&(flags&0x8000));c.take(15);auto n=c.le(2);c.take(4);
+    auto name=c.text(n);support(name=="CMT"||name=="RR"||name=="QO");
    }else if(type==0x7b){
-    require(main);support(!(flags&1));ended=true;
+    require(main);more=flags&1;ended=true;
+    if(flags&2)c.le();
+    if(flags&8)require(c.le(2)==volume);
    }else throw Unsupported();
   }
   require(f.packed<=bytes-pos);
   f.offset=pos;pos+=f.packed;
   if(!add)continue;
   require(f.name.find('\0')==std::string::npos);
-  if(f.directory)require(!f.size&&!f.packed);
-  if(!f.method)require(f.packed==f.size);
-  require(f.size<=UINT64_MAX-a.total);a.total+=f.size;
-  support(a.files.size()<250000);
-  a.files.push_back(std::move(f));
+  if(f.directory)require(!f.size&&!f.packed&&!before&&!after);
+  require(split||(!before&&!after));
+  require(before==a.continuing&&(!before||first));
+  first=false;
+  Slice slice{volume,f.offset,f.packed,f.crc,after};
+  if(before){
+   auto& old=a.files.back();
+   require(old.name==f.name&&old.unicode==f.unicode&&old.size==f.size&&
+           old.method==f.method&&old.dictionary==f.dictionary&&old.wide==f.wide&&
+           old.crypt.enabled==f.crypt.enabled&&old.crypt.salt==f.crypt.salt);
+   require(f.packed<=UINT64_MAX-old.packed);
+   old.parts.push_back(slice);old.packed+=f.packed;old.crc=f.crc;
+  }else{
+   require(f.size<=UINT64_MAX-a.total);a.total+=f.size;
+   support(a.files.size()<250000);
+   f.volume=volume;
+   if(after)f.parts.push_back(slice);
+   a.files.push_back(std::move(f));
+  }
+  a.continuing=after;
+  const auto& entry=a.files.back();
+  if(!after){
+   if(entry.crypt.enabled)require(entry.packed%16==0);
+   if(!entry.method)require(entry.packed>=entry.size&&entry.packed-entry.size<=(entry.crypt.enabled?15u:0u));
+  }
  }
- require(main&&(!a.five||ended));
- return a;
+ require(main&&(!a.five||ended)&&(!volume||split));
+ if(!ended&&split)more=a.continuing;
+ require((!more||split)&&(!a.continuing||more)&&(!a.continuing||!first));
+ a.more=more;++a.volumes;
+}
+inline Archive inspect(std::istream& in,Size bytes,const Poll& poll={}){
+ Archive a;appendVolume(a,in,bytes,poll,{});support(!a.more);return a;
 }
 using Writer=std::function<void(size_t,const Byte*,size_t)>;
 inline void extract(std::istream& in,const Archive& a,const std::vector<bool>& selected,
-                    const Writer& write,const Poll& poll={}){
+                    const Writer& write,const Poll& poll={},const Open& open={},
+                    const std::function<std::istream&(size_t)>& selectVolume={}){
+ require(!a.more&&!a.continuing);
  require(selected.size()==a.files.size());
  // 固实包只回溯到所选文件依赖的第一个字典，跳过未选中的独立组。
  auto needed=selected;
@@ -251,9 +354,39 @@ inline void extract(std::istream& in,const Archive& a,const std::vector<bool>& s
   }else support(f.method&&dictionary==f.dictionary);
   Sink out;
   if(selected[i])out=[&](const Byte* p,size_t n){write(i,p,n);};
-  Input source(in,f.offset,f.packed,poll);
+  Cipher cipher;
+  if(f.crypt.enabled){
+   if(!open)throw Locked();
+   cipher=open(f.crypt);
+  }
+  size_t part=0;Size consumed=0;
+  seven::Crc piece;
+  std::istream* current=nullptr;
+  // 跨卷的压缩流和 CBC 链均连续，只有输入文件句柄在卷边界切换。
+  Input source([&](Byte* dst,size_t count){
+   Byte* begin=dst;size_t bytes=count;
+   while(count){
+    Slice slice{f.volume,f.offset,f.packed,f.crc,false};
+    if(!f.parts.empty()){require(part<f.parts.size());slice=f.parts[part];}
+    if(!consumed){
+     if(poll)poll();
+     require(!slice.volume||selectVolume);
+     current=selectVolume?&selectVolume(slice.volume):&in;
+     require(bool(current->seekg(std::streamoff(slice.offset))));
+    }
+    size_t n=size_t(std::min<Size>(count,slice.packed-consumed));
+    require(n&&bool(current->read(reinterpret_cast<char*>(dst),n)));
+    if(slice.partial)piece.add(dst,n);
+    dst+=n;count-=n;consumed+=n;
+    if(consumed==slice.packed){
+     if(slice.partial&&slice.crc!=0xffffffffu)require(piece.get()==slice.crc);
+     consumed=0;++part;piece={};
+    }
+   }
+   if(cipher.decrypt)cipher.decrypt(begin,bytes);
+  },f.packed,poll);
   Decoder decode(history,f.size,std::move(out),poll);
-  decode.run(source,!f.method,a.five,f.wide,f.crc);
+  decode.run(source,!f.method,a.five,f.wide,f.crc,cipher);
  }
 }
 } // namespace fengzip::rar

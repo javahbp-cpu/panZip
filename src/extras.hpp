@@ -104,7 +104,7 @@ INT_PTR CALLBACK passwordDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  return FALSE;
 }
 Key askKey(bool creating=false){
- PasswordPrompt ctx{creating,{}};DialogBoxParamW(appInst,MAKEINTRESOURCEW(103),win,passwordDlg,(LPARAM)&ctx);
+ PasswordPrompt ctx{creating,{}};DialogBoxParamW(appInst,MAKEINTRESOURCEW(103),GetLastActivePopup(win),passwordDlg,(LPARAM)&ctx);
  return ctx.result;
 }
 INT_PTR CALLBACK renameDlg(HWND w,UINT m,WPARAM a,LPARAM b){

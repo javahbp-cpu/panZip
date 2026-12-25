@@ -180,7 +180,7 @@ Windows 版 panZip 能直接读取常见的未加密 7Z。打开这类压缩包�
 <details>
 <summary>提示需要下一分卷，应该打开哪个文件？</summary>
 
-把所有分卷放在同一个文件夹，保留原文件名。打开 `资料.7z.002` 或 `资料.zip.002`，panZip 会自动找首卷。多选同一组只处理一次。Windows 2.4.3 还能打开 `资料.part2.rar`，当前开发版暂不支持 RAR 分卷。
+把所有分卷放在同一个文件夹，保留原文件名。打开 `资料.7z.002`、`资料.zip.002` 或 `资料.part2.rar`，panZip 会自动找首卷。多选同一组只处理一次。
 
 缺首卷或中间卷时，按提示补齐对应文件。如果编号连续但仍然打不开，请检查末卷是否已下载完整。
 
@@ -305,16 +305,16 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 <details>
 <summary>单独编译 RAR 解码器（开发版）</summary>
 
-当前源码可直接读取常见的未加密单卷 RAR 3.x、4.x 和 RAR5，支持存储、LZ 压缩和固实包。Windows 2.4.3 仍使用内置 7-Zip 读取 RAR。
+Windows 开发版用 panZip 自己的解码器读取 RAR 3.x、4.x 和 RAR5，支持常见的加密文件、加密目录、分卷和固实包。遇到加密包，在解压时输入密码，或点「工具 → 使用密码打开」再预览。Windows 2.4.3 仍用内置 7-Zip 读取 RAR。
 
-下面的 C++17 程序只使用标准库，核对每个文件的长度和 CRC，不写出文件。返回 0 表示校验通过，2 表示暂不支持该特性，3 表示读取或校验失败。
+下面的 C++17 示例只检查未加密的单卷包。它只使用标准库，核对每个文件的长度和 CRC，不写出文件。返回 0 表示校验通过，2 表示暂不支持该特性，3 表示读取或校验失败。
 
 ```sh
 c++ -std=c++17 -O2 src/test_rar.cpp -o test-rar
 ./test-rar sample.rar
 ```
 
-Windows 开发版只用 panZip 自己的解码器读取 RAR。暂不支持加密、分卷、旧版 PPMd、RAR VM 过滤器和超过 128 MiB 的字典。
+加密包通过 Windows 自带的 CNG 接口解密。分卷可从 `.part2.rar` 或 `.r00` 打开，无需先合并。旧版编码支持 PPMd 与 LZ 切换、E8、E8E9 和 Delta 过滤器。暂不支持任意 RAR VM 程序、仅含 BLAKE2 校验的文件和超过 128 MiB 的字典。
 
 </details>
 
@@ -335,7 +335,7 @@ c++ -std=c++17 -O2 src/test_seven.cpp -o test-seven
 <details>
 <summary>运行回归测试</summary>
 
-使用 Python 3.9 或更新版本，在普通权限的 PowerShell 里运行。如果上一步编译后停在 `build` 目录，先返回仓库根目录。测试脚本会获取指定版本的 libarchive RAR 样本，并校验其 SHA-256。
+使用 Python 3.9 或更新版本，在普通权限的 PowerShell 里运行。如果上一步编译后停在 `build` 目录，先返回仓库根目录。测试脚本会获取 libarchive 和 rarfile 的指定版本样本，并校验其 SHA-256。
 
 ```powershell
 python src/test_win7.py
@@ -348,7 +348,7 @@ python src/test_rar.py
 ./src/test_pro.ps1
 ```
 
-`test_rar.py` 对照官方 7-Zip 26.06 预先解出的结果，核对 14 个 RAR 样本的文件路径和内容哈希。测试还会检查内置组件无法读取 RAR，以及遇到不支持或损坏的文件时是否清理了临时结果。
+`test_rar.py` 核对文件路径和内容哈希，检查缺卷、错卷、损坏数据与旧版过滤器。`test_pro.ps1` 用公开的测试密码验证加密目录、文件预览、选中提取和输错密码后的清理。
 
 `test_win7.py` 使用 [YY-Thunks 的 Win7 接口清单](https://github.com/Chuyu-Team/YY-Thunks/tree/6214e558dcbd9f21c78b51e45787d290701aa4b8/src/YY.Depends.Analyzer/Config)，校验下载摘要、嵌入文件、架构、系统版本和静态导入。
 

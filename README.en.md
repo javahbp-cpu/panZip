@@ -150,7 +150,7 @@ Encrypted or split 7Z archives, PPMd, unsupported methods and archives over the 
 <details>
 <summary>Which part of a split archive should I open?</summary>
 
-Keep all parts in one folder under their original names. Open a part such as `photos.7z.002` or `photos.zip.002`. Windows 2.4.3 also supports split RAR archives such as `photos.part2.rar`. The current development build does not. panZip locates the first part and reports missing numbers. If the sequence looks complete, check that the last part finished downloading.
+Keep all parts in one folder under their original names. Open a part such as `photos.7z.002`, `photos.zip.002` or `photos.part2.rar`. panZip locates the first part and reports missing numbers. If the sequence looks complete, check that the last part finished downloading.
 
 </details>
 
@@ -255,16 +255,16 @@ python src/test_rar.py
 <details>
 <summary>Build the standalone RAR decoder (development version)</summary>
 
-The current source reads common unencrypted, single-volume RAR 3.x, 4.x and RAR5 archives, including stored files, LZ compression and solid groups. Windows 2.4.3 still uses the bundled 7-Zip engine for RAR.
+The Windows development build reads common RAR 3.x, 4.x and RAR5 archives with panZip's own decoder. It supports encrypted files and filenames, solid archives and volumes named `.part2.rar` or `.r00`. Enter the password when extracting, or choose **工具 → 使用密码打开** before previewing files. Windows 2.4.3 still uses 7-Zip for RAR.
 
-This C++17 program uses only the standard library. It checks file sizes and CRCs without writing files. Exit codes are 0 for success, 2 for an unsupported feature and 3 for a read or verification failure.
+The standalone C++17 example checks unencrypted, single-volume archives using only the standard library. It verifies file sizes and CRCs without writing files. Exit codes are 0 for success, 2 for an unsupported feature and 3 for a read or verification failure.
 
 ```sh
 c++ -std=c++17 -O2 src/test_rar.cpp -o test-rar
 ./test-rar sample.rar
 ```
 
-The Windows development build uses only panZip's own decoder for RAR. It does not support encrypted or split RAR files, legacy PPMd, RAR VM filters or dictionaries over 128 MiB. Tests compare paths and content hashes for 14 archives against results previously generated with stock 7-Zip 26.06.
+Windows uses the system CNG APIs for decryption. The decoder handles PPMd/LZ transitions and standard E8, E8E9 and Delta filters. It does not run arbitrary RAR VM programs or support files with only BLAKE2 checksums or dictionaries over 128 MiB. Tests use pinned libarchive and rarfile fixtures.
 
 </details>
 

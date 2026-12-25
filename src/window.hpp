@@ -2,7 +2,8 @@
 #include "associations.hpp"
 enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120,CUSTOM_MENU,ASSOCIATIONS};
 constexpr int THREAD_BASE=600;
-constexpr UINT FINISHED=WM_APP+42;
+constexpr UINT FINISHED=WM_APP+42, RarPassword=WM_APP+93;
+atomic<Key*> pendingRarKey=nullptr;
 int dpi=96;
 // 程序使用系统 DPI 感知模式，旧版 Windows 可直接从屏幕设备上下文取得缩放值。
 int screenDpi(){
@@ -422,9 +423,10 @@ void command(int id){
   auto key=askKey();if(!key)return;
   begin(L"验证密码",[a,key](Result& r){
    auto arch=make_shared<Archive>(inspect(a->file,a->cp,key));
-   check(arch->locked||any_of(arch->files.begin(),arch->files.end(),[](auto& e){return e.enc;}),L"压缩包没有加密项目。");
+   check((arch->rar&&arch->rar->headerEncrypted)||arch->locked||any_of(arch->files.begin(),arch->files.end(),[](auto& e){return e.enc;}),L"压缩包没有加密项目。");
    auto it=find_if(arch->files.begin(),arch->files.end(),[](auto& e){return e.enc&&!e.dir;});
-   if(it!=arch->files.end())success(engine({L"t",L"-spd",L"-bso0",L"--",arch->file.wstring(),it->name},false,{},4096,key));
+   if(it!=arch->files.end()&&arch->rar)unpack(*arch,{},true,{int(it-arch->files.begin())},false,false);
+   else if(it!=arch->files.end())success(engine({L"t",L"-spd",L"-bso0",L"--",arch->file.wstring(),it->name},false,{},4096,key));
    r.opened=arch;r.msg=L"已使用密码打开";
   });return;
  }
@@ -522,6 +524,10 @@ void paintButton(DRAWITEMSTRUCT* info){
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  try{
  switch(m){
+ case RarPassword:{
+  if(auto out=pendingRarKey.exchange(nullptr);out&&!cancelTask)*out=askKey();
+  return 0;
+ }
  case extractionUI::conflictMessage:{
   if(cancelTask)return outputFiles::Cancel;
   auto result=DialogBoxParamW(appInst,MAKEINTRESOURCEW(109),w,extractionUI::conflictProc,b);
@@ -686,6 +692,7 @@ INT_PTR CALLBACK shellTaskProc(HWND w,UINT m,WPARAM a,LPARAM b){
  case WM_CLOSE:
   if(busy){command(CANCELJOB);EnableWindow(GetDlgItem(w,IDCANCEL),FALSE);}
   return TRUE;
+ case RarPassword:
  case extractionUI::conflictMessage:{
   auto result=proc(w,m,a,b);
   SetWindowLongPtrW(w,DWLP_MSGRESULT,result);return TRUE;
@@ -697,6 +704,12 @@ INT_PTR CALLBACK shellTaskProc(HWND w,UINT m,WPARAM a,LPARAM b){
 }
 int runApp(HINSTANCE inst,int show,const vector<S>& args){
  appInst=inst;OleInitialize(nullptr);
+ requestRarKey=[]{
+  Key key;Key* empty=nullptr;
+  check(pendingRarKey.compare_exchange_strong(empty,&key),L"请先完成上一次密码输入。");
+  SendMessageW(win,RarPassword,0,0);
+  pendingRarKey=nullptr;return key;
+ };
  INITCOMMONCONTROLSEX common{sizeof(common),ICC_LISTVIEW_CLASSES|ICC_PROGRESS_CLASS};InitCommonControlsEx(&common);
  dpi=screenDpi();logo=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(1),IMAGE_ICON,px(64),px(64),0);
  auto action=args.empty()?menu::Root:menu::parse(args.front());

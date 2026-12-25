@@ -69,9 +69,16 @@ inline Part part(const std::filesystem::path& path){
  unsigned width=name[start]==L'0'?unsigned(end-start):(rar?1u:3u);
  return {original.substr(0,start),original.substr(end),width,n};
 }
+inline bool legacyRarPart(const std::filesystem::path& path){
+ auto ext=path.extension().wstring();
+ if(ext.size()!=4)return false;
+ CharLowerBuffW(ext.data(),4);
+ return ext[1]==L'r'&&ext[2]>=L'0'&&ext[2]<=L'9'&&ext[3]>=L'0'&&ext[3]<=L'9';
+}
 inline bool archive(const std::filesystem::path& path){
  constexpr std::wstring_view formats=L"|.zip|.rar|.7z|.gz|.tar|.xz|.bz2|.tgz|.iso|.jar|.001|.cab|.wim|.apk|.zipx|.zst|.msi|.txz|.deb|.rpm|.tbz|.tbz2|.arj|.lzh|.lha|.dmg|.cpio|.vhd|.vhdx|.vmdk|.img|.udf|.chm|.z|.xar|.zstd|.tlz|.lzma|.br|.asar|.lz4|.uu|.uue|.xxe|.xpi|";
  auto ext=path.extension().wstring();
+ if(legacyRarPart(path))return true;
  if(ext.size()>=4&&ext[1]>=L'0'&&ext[1]<=L'9'&&part(path).number)return true;
  if(ext.empty()||ext.size()>6)return false;
  CharLowerBuffW(ext.data(),DWORD(ext.size()));

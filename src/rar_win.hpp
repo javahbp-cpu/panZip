@@ -1,13 +1,42 @@
 #pragma once
+#include "rar_crypto.hpp"
 namespace rarWin {
-inline Archive inspect(const P& path,int cp){
- Archive a;a.file=path;a.diskSize=fs::file_size(path);a.modified=fs::last_write_time(path);
- ifstream in(path,ios::binary);check(bool(in),L"无法读取 RAR 文件。");
- auto index=make_shared<fengzip::rar::Archive>(fengzip::rar::inspect(in,a.diskSize,checkpoint));
- a.bytes=index->total;a.cp=cp;
+inline P volumeName(const P& first,size_t i){
+ if(!i)return first;
+ auto part=menu::part(first);
+ if(part.number)return first.parent_path()/part.name(unsigned(i+1));
+ // 老式命名从 .rar 接到 .r00，.r99 之后是 .s00。
+ --i;check(i<900,L"RAR 分卷编号超出范围。");
+ P p=first;return p.replace_extension(S(1,wchar_t(L'r'+i/100))+to_wstring(100+i%100).substr(1));
+}
+inline void regular(const P& file){
+ DWORD attrs=GetFileAttributesW(file.c_str());
+ check(attrs!=INVALID_FILE_ATTRIBUTES,L"缺少 RAR 分卷或无法读取："+file.filename().wstring());
+ check(!(attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)),L"RAR 分卷不能是文件夹或链接。");
+}
+inline Archive inspect(const P& path,int cp,Key key,unsigned parts){
+ Archive a;a.file=path;a.cp=cp;a.key=key;
+ auto index=make_shared<fengzip::rar::Archive>();
+ auto open=rarCrypto::session(key);
+ try{
+  do{
+   auto file=volumeName(path,index->volumes);regular(file);
+   auto size=fs::file_size(file);auto modified=fs::last_write_time(file);
+   if(!index->volumes){a.diskSize=size;a.modified=modified;}
+   a.rarVolumes.emplace_back(size,modified);
+   ifstream in(file,ios::binary);check(bool(in),L"无法读取 RAR 文件。");
+   fengzip::rar::appendVolume(*index,in,size,checkpoint,open);
+  }while(index->more);
+  if(parts)check(parts>1&&parts==index->volumes,L"RAR 分卷数与目录不符，请检查分卷是否齐全。");
+ }catch(const fengzip::rar::Locked&){a.locked=true;return a;}
+ catch(const fengzip::rar::Invalid&){
+  if(index->headerEncrypted)throw S(L"RAR 密码不正确或加密目录已损坏。");
+  throw;
+ }
+ a.bytes=index->total;
  set<S> names;
  for(auto& f:index->files){
-  checkpoint();Entry e;
+  checkpoint();Entry e;e.enc=f.crypt.enabled;
   if(f.unicode.empty()){
    // RAR5 和带 Unicode 标记的旧包固定按 Unicode 读取。
    UINT encoding=f.legacyEncoding?(cp?UINT(cp):936u):CP_UTF8;
@@ -34,5 +63,25 @@ inline Archive inspect(const P& path,int cp){
   a.files.push_back(std::move(e));
  }
  a.rar=std::move(index);return a;
+}
+inline void extract(ifstream& first,const Archive& a,const vector<bool>& selected,const fengzip::rar::Writer& write){
+ ifstream next;size_t active=SIZE_MAX;
+ auto volume=[&](size_t i)->istream&{
+  if(active!=i){
+   auto file=volumeName(a.file,i);regular(file);
+   auto [size,modified]=a.rarVolumes.at(i);
+   check(fs::file_size(file)==size&&fs::last_write_time(file)==modified,L"RAR 分卷已变化，请重新打开。");
+   if(i){next=ifstream(file,ios::binary);check(bool(next),L"无法读取 RAR 分卷。");}
+   active=i;
+  }
+  return i?next:first;
+ };
+ try{
+  fengzip::rar::extract(first,*a.rar,selected,write,checkpoint,rarCrypto::session(a.key),volume);
+ }catch(const fengzip::rar::Unsupported&){throw;}
+ catch(const std::runtime_error&){
+  if(a.key&&!a.rar->five)throw S(L"RAR 密码不正确或数据损坏。");
+  throw;
+ }
 }
 } // namespace rarWin

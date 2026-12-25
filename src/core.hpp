@@ -134,6 +134,7 @@ struct Archive{
  U diskSize=0;fs::file_time_type modified;
  shared_ptr<const fengzip::seven::Archive> seven;
  shared_ptr<const fengzip::rar::Archive> rar;
+ vector<pair<U,fs::file_time_type>> rarVolumes;
  shared_ptr<Stage> inner;P tarFile;Key key;P src() const{return inner?tarFile:file;}
 };
 bool safePath(const S& name){
@@ -232,8 +233,8 @@ struct Stage{
  }
 };
 #include "native_read.hpp"
-#include "seven_win.hpp"
 #include "rar_win.hpp"
+#include "seven_win.hpp"
 #include "zip_directory.hpp"
 #include "lha_writer.hpp"
 #include "volumes.hpp"
@@ -243,11 +244,9 @@ bool layered(const P& path){
  return false;
 }
 Archive inspect(P file,int cp=0,Key key={}){
- if(lower(file.extension().wstring())==L".rar"){
-  check(!menu::part(file).number,L"暂不支持分卷 RAR。");
-  return rarWin::inspect(file,cp);
- }
- file=volumes::resolve(file);
+ unsigned parts=0;
+ file=volumes::resolve(file,&parts);
+ if(lower(file.extension().wstring())==L".rar")return rarWin::inspect(file,cp,key,parts);
  static const set<S> extra={L".asar",L".br",L".lz4",L".uu",L".uue",L".xxe"};
  auto ext=lower(file.extension().wstring());
  if(ext==L".zip"&&!key&&!cp){
@@ -431,10 +430,21 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
  pool.clear();if(error)rethrow_exception(error);
 }
 #include "publish.hpp"
+function<Key()> requestRarKey;
 P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},bool compat=false,bool gui=true,function<void(P)> scanBeforePublish={},menu::Action output=menu::Smart,const outputFiles::Ask& ask={}){
+ check(fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,L"压缩包已被其他程序改动，请重新打开。");
+ if(!a.key&&(a.rar||a.locked)&&lower(a.file.extension().wstring())==L".rar"){
+  bool encrypted=a.locked||(!subset.empty()?any_of(subset.begin(),subset.end(),[&](int i){return a.files.at(i).enc;}):
+                     any_of(a.files.begin(),a.files.end(),[](const Entry& e){return e.enc;}));
+  if(encrypted){
+   check(gui&&requestRarKey,L"加密 RAR 请在图形界面中输入密码。");
+   checkpoint();auto key=requestRarKey();check(bool(key),L"操作已取消");
+   auto unlocked=inspect(a.file,a.cp,key);
+   return unpack(unlocked,parent,test,subset,compat,gui,scanBeforePublish,output,ask);
+  }
+ }
  check(!a.locked||gui,L"加密目录需要在图形界面中输入密码。");
  if(menu::part(a.file).number)volumes::resolve(a.file);
- check(fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,L"压缩包已被其他程序改动，请重新打开。");
  vector<const Entry*> list;U sum=0;
  if(subset.empty()){for(auto& e:a.files)list.push_back(&e);}
  else for(int i:subset)list.push_back(&a.files.at(i));
