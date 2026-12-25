@@ -255,16 +255,18 @@ python src/test_rar.py
 <details>
 <summary>Build the standalone RAR decoder (development version)</summary>
 
-The Windows development build reads common RAR 3.x, 4.x and RAR5 archives with panZip's own decoder. It supports encrypted files and filenames, solid archives and volumes named `.part2.rar` or `.r00`. Enter the password when extracting, or choose **工具 → 使用密码打开** before previewing files. Windows 2.4.3 still uses 7-Zip for RAR.
+The Windows development build reads common RAR archives from 1.x through RAR5 with panZip's own decoder. It supports encrypted files and filenames in RAR 3.x and later, solid archives and volumes named `.part2.rar` or `.r00`. Enter the password when extracting, or choose **工具 → 使用密码打开** before previewing files. Windows 2.4.3 still uses 7-Zip for RAR.
 
-The standalone C++17 example checks unencrypted, single-volume archives using only the standard library. It verifies file sizes and CRCs without writing files. Exit codes are 0 for success, 2 for an unsupported feature and 3 for a read or verification failure.
+The standalone C++17 example checks unencrypted, single-volume archives using only the standard library. It verifies file sizes and checksums without writing files. Exit codes are 0 for success, 2 for an unsupported feature and 3 for a read or verification failure.
 
 ```sh
 c++ -std=c++17 -O2 src/test_rar.cpp -o test-rar
 ./test-rar sample.rar
 ```
 
-Windows uses the system CNG APIs for decryption. The decoder handles PPMd/LZ transitions and standard E8, E8E9 and Delta filters. It does not run arbitrary RAR VM programs or support files with only BLAKE2 checksums or dictionaries over 128 MiB. Tests use pinned libarchive and rarfile fixtures.
+RAR5 supports BLAKE2sp checksums. The decoder accepts dictionaries up to 64 GiB and allocates memory on demand. Tests exercise an actual back-reference of 128 MiB plus one byte. The 64 GiB test checks the header with a small payload.
+
+Legacy tests cover audio compression, PPMd model restarts and custom RAR VM filters. Filters that change the block length or exceed execution limits are unsupported.
 
 </details>
 

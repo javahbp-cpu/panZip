@@ -17,7 +17,13 @@ int main(int argc,char** argv){
   for(size_t i=0;i<counts.size();++i){
    const auto& file=index.files[i];
    require(counts[i]==file.size);
-   if(!file.directory)std::cout<<counts[i]<<" "<<file.crc<<"\n";
+   if(!file.directory){
+    std::cout<<counts[i]<<" ";
+    if(file.hasCrc)std::cout<<file.crc;
+    else if(file.hash)std::cout<<"BLAKE2sp";
+    else std::cout<<"sum16="<<file.crc;
+    std::cout<<"\n";
+   }
   }
   return 0;
  }catch(const Unsupported& e){std::cerr<<e.what()<<"\n";return 2;}

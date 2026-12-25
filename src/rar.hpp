@@ -11,7 +11,7 @@ struct Encryption{
  std::array<Byte,12> check{};
 };
 using Open=std::function<Cipher(const Encryption&)>;
-struct Slice{size_t volume;Size offset,packed;Word crc;bool partial;};
+struct Slice{size_t volume;Size offset,packed;Word crc;bool partial,hasCrc;std::optional<Digest> hash;};
 struct Item{
  size_t volume=0;
  std::vector<Slice> parts;
@@ -20,7 +20,9 @@ struct Item{
  std::u16string unicode;
  Size offset=0,packed=0,size=0,mtime=0;
  Word crc=0,dos=0;
- unsigned method=0;
+ bool hasCrc=true;
+ std::optional<Digest> hash;
+ unsigned method=0,version=0;
  size_t dictionary=0;
  bool legacyEncoding=false,directory=false,solid=false,wide=false;
 };
@@ -110,7 +112,8 @@ inline void modernFile(Cursor c,Cursor extras,Item& f){
  f.directory=flags&1;f.size=c.vint();
  auto attr=c.vint();
  if(flags&2)f.mtime=unixTime(c.le());
- if(flags&4)f.crc=c.le();else support(f.directory);
+ f.hasCrc=flags&4;
+ if(f.hasCrc)f.crc=c.le();
  Size info=c.vint(),host=c.vint();
  support(host<=1);attrs(attr,host==1,f.directory);
  f.method=unsigned((info>>7)&7);f.solid=info&64;
@@ -119,10 +122,10 @@ inline void modernFile(Cursor c,Cursor extras,Item& f){
  f.wide=version==1&&!(info&(1u<<20));
  auto power=(info>>10)&31;
  if(f.method){
-  support(power<=10);
+  support(power<=(version?19u:15u));
   Size dict=(128ull<<10)<<power;
   if(version==1)dict+=dict*((info>>15)&31)/32;
-  support(dict<=128ull<<20);f.dictionary=size_t(dict);
+  support(dict<=(64ull<<30)&&dict<=SIZE_MAX);f.dictionary=size_t(dict);
  }
  f.name=c.text(c.vint());
  require(!c.left);
@@ -131,7 +134,10 @@ inline void modernFile(Cursor c,Cursor extras,Item& f){
   auto type=field.vint();
   require(type!=5); // 文件重定向、硬链接、符号链接。
   if(type==1){require(!f.crypt.enabled);f.crypt=encryption(field,false);continue;}
-  if(type==3){
+  if(type==2){
+   support(field.vint()==0);require(!f.hash&&field.left==32);
+   std::memcpy(f.hash.emplace().data(),field.p,32);
+  }else if(type==3){
    auto times=field.vint();
    if(times&2){
     if(times&1)f.mtime=unixTime(field.le());
@@ -146,8 +152,8 @@ inline void legacyFile(Cursor c,Word flags,Item& f){
  f.size=c.le();
  unsigned host=c.byte();
  f.crc=c.le();f.dos=c.le();
- auto version=c.byte();f.method=c.byte()-0x30;
- support(f.method<=5&&(!f.method||(version>=29&&version<=36)));
+ auto version=c.byte();f.version=version;f.method=c.byte()-0x30;
+ support(f.method<=5&&(!f.method||version==15||version==20||version==26||(version>=29&&version<=36)));
  auto n=c.le(2);auto attr=c.le();
  support(host<=3);attrs(attr,host==3,f.directory);
  if(flags&0x100){f.packed|=Size(c.le())<<32;f.size|=Size(c.le())<<32;}
@@ -161,19 +167,51 @@ inline void legacyFile(Cursor c,Word flags,Item& f){
  else f.legacyEncoding=true;
  if(f.method)f.dictionary=size_t(65536)<<((flags>>5)&7);
 }
+// RAR 1.3/1.4 使用独立的 DOS 头和逐文件 16 位滚动校验。
+inline void readEarly(Archive& a,std::istream& in,Size bytes,const Byte* sig,const Poll& poll){
+ support(!a.volumes&&!(sig[6]&1));
+ Size pos=sig[4]+256u*sig[5];
+ require(pos>=7&&pos<=bytes);
+ bool solid=false;
+ while(pos<bytes){
+  if(poll)poll();
+  Byte head[21];
+  require(bytes-pos>=sizeof(head)&&bool(in.seekg(std::streamoff(pos)))&&
+          bool(in.read(reinterpret_cast<char*>(head),sizeof(head))));
+  Cursor c{head,sizeof(head)};
+  Item f;f.version=13;f.legacyEncoding=true;f.hasCrc=false;
+  f.packed=c.le();f.size=c.le();f.crc=c.le(2);
+  unsigned n=c.le(2);f.dos=c.le();f.directory=c.byte()&16;
+  support(!(c.byte()&7));
+  unsigned codec=c.byte(),name=c.byte();f.method=c.byte();
+  support(f.method<=5&&(!f.method||codec==2));
+  require(name&&n>=sizeof(head)+name&&n<=bytes-pos&&f.packed<=bytes-pos-n);
+  support(n<=a.budget&&a.files.size()<250000);a.budget-=n;
+  f.name.resize(name);
+  require(bool(in.read(f.name.data(),name))&&f.name.find('\0')==std::string::npos);
+  if(f.directory)require(!f.packed&&!f.size);
+  else if(!f.method)require(f.packed==f.size);
+  else{f.dictionary=65536;f.solid=solid;solid=sig[6]&8;}
+  f.offset=pos+n;pos=f.offset+f.packed;a.total+=f.size;
+  a.files.push_back(std::move(f));
+ }
+ ++a.volumes;
+}
 // 每卷单独校验目录和卷号，跨卷条目只累计数据区间，不在硬盘上拼临时包。
 inline void appendVolume(Archive& a,std::istream& in,Size bytes,const Poll& poll,const Open& open){
  const size_t volume=a.volumes;
  require(!volume||a.more);
  support(volume<10000);
  Byte sig[8];
- require(bytes>=8&&bool(in.read(reinterpret_cast<char*>(sig),8)));
+ require(bytes>=7&&bool(in.read(reinterpret_cast<char*>(sig),7)));
+ if(!std::memcmp(sig,"RE~^",4))return readEarly(a,in,bytes,sig,poll);
+ require(bytes>=8&&bool(in.read(reinterpret_cast<char*>(sig+7),1)));
  require(!std::memcmp(sig,"Rar!\x1a\x07",6));
  support(sig[6]==0||(sig[6]==1&&sig[7]==0));
  if(volume)require(a.five==(sig[6]==1));
  a.five=sig[6]==1;
  Size pos=a.five?8:7;
- bool main=false,ended=false,more=false,split=false,first=true;
+ bool main=false,ended=false,more=false,split=false,first=true,solid15=false;
  Encryption headers;
  while(pos<bytes){
   if(poll)poll();
@@ -261,7 +299,7 @@ inline void appendVolume(Archive& a,std::istream& in,Size bytes,const Poll& poll
    if(flags&0x8000)f.packed=c.le();
    if(type==0x73){
     require(!main&&c.left>=6);
-    split=flags&1;
+    split=flags&1;solid15=flags&8;
     if(volume)require(!(flags&0x100));
     if(flags&0x80){
      headers.enabled=true;a.headerEncrypted=true;
@@ -271,6 +309,7 @@ inline void appendVolume(Archive& a,std::istream& in,Size bytes,const Poll& poll
    }else if(type==0x74){
     require(main&&(flags&0x8000));legacyFile(c,flags,f);add=true;
     before=flags&1;after=flags&2;
+    if(f.version==15&&f.method&&!f.directory)f.solid=solid15&&a.total!=0;
    }else if(type==0x7a){
     require(main&&(flags&0x8000));c.take(15);auto n=c.le(2);c.take(4);
     auto name=c.text(n);support(name=="CMT"||name=="RR"||name=="QO");
@@ -288,14 +327,16 @@ inline void appendVolume(Archive& a,std::istream& in,Size bytes,const Poll& poll
   require(split||(!before&&!after));
   require(before==a.continuing&&(!before||first));
   first=false;
-  Slice slice{volume,f.offset,f.packed,f.crc,after};
+  // 文件最终校验不能省略。分卷中间块可只带压缩数据的校验值。
+  support(f.directory||after||f.hasCrc||f.hash);
+  Slice slice{volume,f.offset,f.packed,f.crc,after,f.hasCrc,f.hash};
   if(before){
    auto& old=a.files.back();
    require(old.name==f.name&&old.unicode==f.unicode&&old.size==f.size&&
-           old.method==f.method&&old.dictionary==f.dictionary&&old.wide==f.wide&&
+           old.method==f.method&&old.version==f.version&&old.dictionary==f.dictionary&&old.wide==f.wide&&
            old.crypt.enabled==f.crypt.enabled&&old.crypt.salt==f.crypt.salt);
    require(f.packed<=UINT64_MAX-old.packed);
-   old.parts.push_back(slice);old.packed+=f.packed;old.crc=f.crc;
+   old.parts.push_back(slice);old.packed+=f.packed;old.crc=f.crc;old.hasCrc=f.hasCrc;old.hash=f.hash;
   }else{
    require(f.size<=UINT64_MAX-a.total);a.total+=f.size;
    support(a.files.size()<250000);
@@ -321,7 +362,7 @@ inline Archive inspect(std::istream& in,Size bytes,const Poll& poll={}){
 using Writer=std::function<void(size_t,const Byte*,size_t)>;
 inline void extract(std::istream& in,const Archive& a,const std::vector<bool>& selected,
                     const Writer& write,const Poll& poll={},const Open& open={},
-                    const std::function<std::istream&(size_t)>& selectVolume={}){
+                    const std::function<std::istream&(size_t)>& selectVolume={},const Poll& beforeGrow={}){
  require(!a.more&&!a.continuing);
  require(selected.size()==a.files.size());
  // 固实包只回溯到所选文件依赖的第一个字典，跳过未选中的独立组。
@@ -334,7 +375,7 @@ inline void extract(std::istream& in,const Archive& a,const std::vector<bool>& s
   chain=needed[i]&&f.solid;
  }
  require(!chain);
- History history;
+ History history;history.window.beforeGrow=beforeGrow;
  size_t dictionary=0;
  for(size_t i=0;i<a.files.size();++i){
   const auto& f=a.files[i];
@@ -361,32 +402,36 @@ inline void extract(std::istream& in,const Archive& a,const std::vector<bool>& s
   }
   size_t part=0;Size consumed=0;
   seven::Crc piece;
+  std::optional<Blake2sp> packedHash;
   std::istream* current=nullptr;
   // 跨卷的压缩流和 CBC 链均连续，只有输入文件句柄在卷边界切换。
   Input source([&](Byte* dst,size_t count){
    Byte* begin=dst;size_t bytes=count;
    while(count){
-    Slice slice{f.volume,f.offset,f.packed,f.crc,false};
+    Slice slice{f.volume,f.offset,f.packed,f.crc,false,f.hasCrc,f.hash};
     if(!f.parts.empty()){require(part<f.parts.size());slice=f.parts[part];}
     if(!consumed){
      if(poll)poll();
+     if(slice.partial&&slice.hash)packedHash.emplace();
      require(!slice.volume||selectVolume);
      current=selectVolume?&selectVolume(slice.volume):&in;
      require(bool(current->seekg(std::streamoff(slice.offset))));
     }
     size_t n=size_t(std::min<Size>(count,slice.packed-consumed));
     require(n&&bool(current->read(reinterpret_cast<char*>(dst),n)));
-    if(slice.partial)piece.add(dst,n);
+    if(slice.partial&&slice.hasCrc)piece.add(dst,n);
+    if(packedHash)packedHash->add(dst,n);
     dst+=n;count-=n;consumed+=n;
     if(consumed==slice.packed){
-     if(slice.partial&&slice.crc!=0xffffffffu)require(piece.get()==slice.crc);
+     if(slice.partial&&slice.hasCrc&&(a.five||slice.crc!=0xffffffffu))require(piece.get()==slice.crc);
+     if(packedHash){require(packedHash->finish()==*slice.hash);packedHash.reset();}
      consumed=0;++part;piece={};
     }
    }
    if(cipher.decrypt)cipher.decrypt(begin,bytes);
   },f.packed,poll);
   Decoder decode(history,f.size,std::move(out),poll);
-  decode.run(source,!f.method,a.five,f.wide,f.crc,cipher);
+  decode.run(source,!f.method,a.five,f.wide,f.version,f.crc,cipher,f.hasCrc,f.hash);
  }
 }
 } // namespace fengzip::rar

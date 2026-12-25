@@ -45,8 +45,8 @@ inline Archive inspect(const P& path,int cp,Key key,unsigned parts){
   }else e.name.assign(f.unicode.begin(),f.unicode.end());
   replace(e.name.begin(),e.name.end(),L'/',L'\\');
   check(safePath(e.name)&&names.insert(lower(e.name)).second,L"RAR 内含不安全或重复的路径。");
-  e.dir=f.directory;e.size=f.size;e.packed=f.packed;e.offset=f.offset;e.crc=f.crc;e.hasCrc=!f.directory;
-  if(!f.directory)e.method=f.method?(index->five?L"RAR5":L"RAR3"):L"Store";
+  e.dir=f.directory;e.size=f.size;e.packed=f.packed;e.offset=f.offset;e.crc=f.crc;e.hasCrc=f.hasCrc&&!f.directory;
+  if(!f.directory)e.method=f.method?(index->five?L"RAR5":f.version<20?L"RAR1":f.version<29?L"RAR2":L"RAR3"):L"Store";
   FILETIME local{},utc{DWORD(f.mtime),DWORD(f.mtime>>32)};
   SYSTEMTIME time{};
   if(f.dos){
@@ -77,7 +77,15 @@ inline void extract(ifstream& first,const Archive& a,const vector<bool>& selecte
   return i?next:first;
  };
  try{
-  fengzip::rar::extract(first,*a.rar,selected,write,checkpoint,rarCrypto::session(a.key),volume);
+  auto beforeGrow=[]{
+   checkpoint();
+   MEMORYSTATUSEX mem{};mem.dwLength=sizeof(mem);
+   if(GlobalMemoryStatusEx(&mem)){
+    auto reserve=min<U>(mem.ullTotalPhys/8,512ull<<20);
+    check(mem.ullAvailPhys>reserve&&mem.ullAvailPageFile>(16ull<<20),L"可用内存不足，无法继续扩大 RAR 字典。");
+   }
+  };
+  fengzip::rar::extract(first,*a.rar,selected,write,checkpoint,rarCrypto::session(a.key),volume,beforeGrow);
  }catch(const fengzip::rar::Unsupported&){throw;}
  catch(const std::runtime_error&){
   if(a.key&&!a.rar->five)throw S(L"RAR 密码不正确或数据损坏。");

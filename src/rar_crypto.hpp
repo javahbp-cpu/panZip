@@ -72,14 +72,17 @@ struct Material{
   ok(BCryptFinishHash(hash.h,sum.data,20,0));
   for(unsigned i=0;i<16;++i)key.data[i]=sum.data[i^3];
  }
- Word checksum(Word crc)const{
+ Digest authenticate(const Byte* data,ULONG size)const{
   Algorithm sha(BCRYPT_SHA256_ALGORITHM,BCRYPT_ALG_HANDLE_HMAC_FLAG);
-  Hash hash;SecretBytes<32> sum;
+  Hash hash;Digest sum{};
   ok(BCryptCreateHash(sha.h,&hash.h,nullptr,0,const_cast<Byte*>(mac.data),32,0));
-  ok(BCryptHashData(hash.h,reinterpret_cast<Byte*>(&crc),4,0));
-  ok(BCryptFinishHash(hash.h,sum.data,32,0));
+  ok(BCryptHashData(hash.h,const_cast<Byte*>(data),size,0));
+  ok(BCryptFinishHash(hash.h,sum.data(),32,0));return sum;
+ }
+ Word checksum(Word crc)const{
+  auto sum=authenticate(reinterpret_cast<Byte*>(&crc),4);
   Word value=0;
-  for(unsigned i=0;i<32;++i)value^=Word(sum.data[i])<<(8*(i%4));
+  for(unsigned i=0;i<32;++i)value^=Word(sum[i])<<(8*(i%4));
   return value;
  }
 };
@@ -111,7 +114,10 @@ inline Open session(Key password){
   }
   Cipher result;
   result.decrypt=[cbc=make_shared<CBC>(e,*cache)](Byte* p,size_t n){cbc->decrypt(p,n);};
-  if(e.mac)result.checksum=[m=cache](Word crc){return m->checksum(crc);};
+  if(e.mac){
+   result.checksum=[m=cache](Word crc){return m->checksum(crc);};
+   result.authenticate=[m=cache](const Digest& hash){return m->authenticate(hash.data(),32);};
+  }
   return result;
  };
 }

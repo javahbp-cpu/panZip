@@ -2,12 +2,75 @@
 // PPMd 变体 H。模型参数参考公有领域的 PPMd7a（D. Shkarin、D. Subbotin、I. Pavlov）。
 // 使用有界上下文表，索引代替指针。负索引表示尚未展开的文本后继。
 namespace fengzip::rar {
+// PPMd 的模型重置时机取决于 12 字节单元何时用完。这里只记录虚拟偏移，
+// 真正的状态由 Node 管理，独立限制宿主内存，不按包头大小预分配。
+class PpmSpace{
+ std::vector<unsigned> free[129];
+ unsigned lo,hi,base,delay=0;
+ static unsigned units(unsigned count){
+  if(count<=1)return 0;
+  unsigned n=(count+1)/2;
+  unsigned step=n<=4?1:n<=12?2:n<=24?3:4;
+  return (n+step-1)/step*step;
+ }
+ void release(unsigned addr,unsigned n){
+  while(n){
+   unsigned k=std::min(n,128u);
+   while(units(k*2)>k)--k;
+   free[k].push_back(addr);addr+=12*k;n-=k;
+  }
+ }
+ void merge(){
+  std::vector<std::pair<unsigned,unsigned>> blocks;
+  for(unsigned i=1;i<=128;++i){
+   for(auto addr:free[i])blocks.emplace_back(addr,i);
+   free[i].clear();
+  }
+  std::sort(blocks.begin(),blocks.end());
+  unsigned start=0,count=0;
+  for(auto [addr,n]:blocks){
+   if(addr!=start+count*12||count+n>65535){release(start,count);start=addr;count=0;}
+   count+=n;
+  }
+  release(start,count);delay=255;
+ }
+ unsigned take(unsigned n,size_t text){
+  if(free[n].empty()){
+   if(hi-lo>=12*n){lo+=12*n;return lo-12*n;}
+   if(!delay)merge();
+  }
+  for(unsigned k=n;k<=128;++k)if(!free[k].empty()){
+   auto p=free[k].back();free[k].pop_back();release(p+12*n,k-n);return p;
+  }
+  --delay;
+  if(text+12*n>=base)throw Full{};
+  base-=12*n;return base;
+ }
+public:
+ struct Full{};
+ explicit PpmSpace(unsigned bytes):lo(bytes-bytes/96*84),hi(bytes),base(lo){}
+ void check(size_t text)const{if(text>=base)throw Full{};}
+ void context(size_t text){
+  if(hi>lo)hi-=12;
+  else take(1,text);
+ }
+ void resize(unsigned& address,unsigned old,unsigned now,size_t text){
+  auto a=units(old),b=units(now);
+  if(a==b)return;
+  if(b<a&&(!b||free[b].empty()))release(address+12*b,a-b);
+  else{
+   auto next=take(b,text);
+   release(address,a);address=next;
+  }
+ }
+};
 class PpmModel{
  struct State{int next;unsigned short freq;Byte value;};
  struct Node{
   int suffix;
   unsigned total;
   std::vector<State> states;
+  unsigned address=0;
   unsigned count()const{return unsigned(states.size());}
   unsigned find(Byte x)const{
    for(unsigned i=0;i<count();++i)if(states[i].value==x)return i;
@@ -32,6 +95,8 @@ class PpmModel{
  int top=1;
  unsigned missing,depth,initialEscape=0,success=0,run,initialRun;
  Byte previous=0;
+ unsigned capacity;
+ PpmSpace space;
  size_t budget;
  Word low=0,span=~Word(0),code=0;
  void charge(size_t n){support(n<=budget);budget-=n;}
@@ -44,6 +109,7 @@ class PpmModel{
   }
  }
  void rescale(Node& node,unsigned& at){
+  auto old=node.count();
   auto& v=node.states;
   std::rotate(v.begin(),v.begin()+at,v.begin()+at+1);
   unsigned escape=node.total;
@@ -56,6 +122,7 @@ class PpmModel{
   if(v.size()==1){
    do{v[0].freq=(v[0].freq+1)/2;escape/=2;}while(escape>1);
   }
+  space.resize(node.address,old,node.count(),text.size());
   node.total=(escape+1)/2;
   for(auto& s:v)node.total+=s.freq;
   at=0;
@@ -90,7 +157,7 @@ class PpmModel{
   }
   require(frequency<=128);
   while(count){
-   charge(72);
+   space.context(text.size());charge(80);
    nodes.push_back({context,0,{{raw-1,uint16_t(frequency),x}}});
    context=int(nodes.size()-1);
    pending[--count]->next=context;
@@ -104,7 +171,7 @@ class PpmModel{
    if(hit.next<0)hit.next=expand(context,hit);
    require(hit.next>0);top=hit.next;return;
   }
-  charge(1);text.push_back(hit.value);
+  charge(1);text.push_back(hit.value);space.check(text.size());
   int child=-int(text.size()+1),next=hit.next;
   if(next){
    if(next<0)next=expand(context,hit);
@@ -127,15 +194,17 @@ class PpmModel{
    unsigned freq=weight<6*scale?1+(weight>scale)+(weight>=4*scale):
                     4+(weight>=9*scale)+(weight>=12*scale)+(weight>=15*scale);
    n.total+=std::max(freq,3u);
+   space.resize(n.address,k,k+1,text.size());
    charge(16);n.states.push_back({child,uint16_t(freq),hit.value});
   }
   top=next;
  }
 public:
  PpmModel(unsigned order,unsigned mib):missing(order),depth(order),run(0u-1-std::min(order,12u)),initialRun(run),
-  budget(std::min<size_t>(128u<<20,size_t(mib)<<22)){
+  capacity(mib),space(mib<<20),budget(128u<<20){
   support(order>=2&&order<=64&&mib<=128);
   nodes.push_back({});nodes.push_back({0,257,{}});
+  space.context(0);space.resize(nodes[1].address,0,256,0);
   for(unsigned i=0;i<256;++i)nodes[1].states.push_back({0,1,Byte(i)});
   unsigned group=0,left=1;
   for(auto& index:classes){
@@ -213,7 +282,14 @@ public:
    if(index<states.size()){
     auto& hit=states[index];previous=hit.value;
     if(!missing&&hit.next>0)top=hit.next;
-    else learn(context,hit);
+    else try{learn(context,hit);}
+    catch(const PpmSpace::Full&){
+     // 只重建概率模型，算术解码器必须从原区间继续。
+     Byte value=previous;
+     auto fresh=std::make_unique<PpmModel>(depth,capacity);
+     fresh->low=low;fresh->span=span;fresh->code=code;
+     *this=std::move(*fresh);return value;
+    }
     return previous;
    }
    for(auto& s:states)masked[s.value]=true;

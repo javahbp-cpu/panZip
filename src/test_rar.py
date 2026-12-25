@@ -60,6 +60,54 @@ def stored(name, data):
                  vint(len(encoded)) + encoded) + data
 
 
+def blake2sp(data):
+    def node(level, index, last):
+        return hashlib.blake2s(fanout=8, depth=2, node_depth=level, node_offset=index,
+                               inner_size=32, last_node=last)
+
+    root = node(1, 0, True)
+    for lane in range(8):
+        leaf = node(0, lane, lane == 7)
+        for i in range(lane * 64, len(data), 512):
+            leaf.update(data[i:i + 64])
+        root.update(leaf.digest())
+    return root.digest()
+
+
+def hashed(data, crc=False, bad_hash=False, bad_crc=False):
+    digest = bytearray(blake2sp(data))
+    digest[0] ^= bad_hash
+    extra = b'\x22\x02\0' + digest
+    check = struct.pack('<I', zlib.crc32(data) ^ bad_crc) if crc else b''
+    return block(bytes([2, 3, len(extra)]) + vint(len(data)) + bytes([4 if crc else 0]) +
+                 vint(len(data)) + b'\x20' + check + b'\0\0\x01a' + extra) + data
+
+
+def long_distance(power, distance_bits=27):
+    # 先写 A 和 2**distance_bits 个 B，再从开头复制 5 字节。截断字典会丢掉 A。
+    count = 1 << distance_bits
+    table = ['0'] * 446
+    for symbol in (65, 66, 262, 305):
+        table[symbol] = '11'
+    for symbol in (306, 306 + distance_bits * 2, 386, 387, 402, 403):
+        table[symbol] = '10'
+    repeats, literals = divmod(count - 1, 4097)
+    bits = ('000100100010' + '0'*68 + ''.join(table) + '00' + '01'*(1 + literals) +
+            ('1'*11 + '0')*repeats + '101' + '0'*(distance_bits - 4))
+    tail = (len(bits)-1) % 8
+    payload = int(bits + '0'*(7-tail), 2).to_bytes((len(bits)+7)//8, 'big')
+    length = len(payload).to_bytes(2, 'little')
+    flags = 0xc8 | tail
+    stream = bytes([flags, 0x5a ^ flags ^ length[0] ^ length[1]]) + length + payload
+    check = zlib.crc32(b'A')
+    chunk = b'B' * min(count, 1 << 20)
+    for _ in range(count // len(chunk)):
+        check = zlib.crc32(chunk, check)
+    check = zlib.crc32(b'ABBBB', check)
+    return block(b'\x02\x02' + vint(len(stream)) + b'\x04' + vint(count + 6) + b'\x20' +
+                 struct.pack('<I', check) + vint(129 + (power << 10)) + b'\0\x01a') + stream
+
+
 with tempfile.TemporaryDirectory(dir=base/'build') as work:
     root = Path(work)
     # 即使临时目录不可用，RAR 也能在主进程内解码。
@@ -99,6 +147,21 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
         run('--extract', arc, root/str(version))
         assert (root/str(version)/'a').read_bytes() == b'ABA'
     print('RAR5 64/80 distance symbols PASS')
+    for count in (0, 1, 63, 64, 65, 511, 512, 513, 65537):
+        data = bytes(i % 251 for i in range(count))
+        arc.write_bytes(begin + hashed(data, crc=count % 2 == 0) + end)
+        run('--test', arc)
+    for bad in (hashed(data, True, bad_crc=True), hashed(data, True, bad_hash=True),
+                hashed(data, bad_hash=True)):
+        arc.write_bytes(begin + bad + end)
+        run('--extract', arc, root/'bad-check', ok=False)
+        assert not tree(root/'bad-check')
+    print('BLAKE2sp boundary cases, CRC + BLAKE2sp and rollback PASS')
+    for power, distance_bits, ok in ((11, 27, True), (19, 19, True), (20, 19, False),
+                                     (0, 19, False)):
+        arc.write_bytes(begin + long_distance(power, distance_bits) + end)
+        run('--test', arc, ok=ok)
+    print('128 MiB + 1 back-reference, 64 GiB declaration and invalid windows PASS')
     first = stored('资料/说明.txt', '内容'.encode())
     last = stored('资料/空文件', b'')
     arc.write_bytes(begin + first + last + end)
@@ -137,6 +200,28 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
     print('PPMd/LZ transition, E8E9/Delta and legacy comments PASS')
 
     fixtures = sample('').parent
+    for name in (
+        'Rar15.rar', 'Rar2.rar', 'Rar15.large_entry.rar', 'Rar20.large_entry.rar',
+        'Rar2.file_comment.rar', 'Rar2.main_header_comment.rar', 'Rar4.mixed.ppm_solid.rar',
+        'Rar5.crc_blake2.rar', 'Rar.Audio_program.rar', 'rar14-solid.rar', 'rar14-empty.rar',
+        'BoatModernEnglish-audio-text-unpack20.rar',
+        'BoatModernEnglish-audio-text-unpack30.rar',
+        'BoatModernEnglish-regular-unpack15-dos.rar',
+        'BoatModernEnglish-regular-unpack15-win.rar',
+        'BoatModernEnglish-regular-unpack20.rar', 'delta_64_channels.rar',
+        'generic_delta_padding_mutation.rar', 'generic_static_data_call_ret.rar',
+        'ppmd_embedded_vm_filter.rar', 'solid_e8_filter_member_offset.rar',
+        'x86_e8e9_64k_blocks_rar602.rar', 'ppmd_escape_rar300.rar', 'ppmd_lorem_rar300.rar',
+        'ppmd_lz_match_rar300.rar', 'ppmd_mixed_rar300.rar', 'ppmd_solid_rar300.rar',
+        'ppmd_solid_restarts_rar393.rar', 'rar5-blake.rar',
+    ):
+        run('--test', fixtures/name)
+    run('--extract', fixtures/'rar5-blake.rar', root/'hash')
+    expected_text = b''.join(f'{i:03}\n'.encode() for i in range(512))
+    assert sorted(p.read_bytes() for p in (root/'hash').rglob('*.txt')) == [expected_text]*2
+    run('--extract', fixtures/'audio-filter-noncanonical.rar', root/'invalid-vm', ok=False)
+    assert not tree(root/'invalid-vm')
+    print('RAR 1.x/2.x, audio, PPMd restarts, VM filters and BLAKE2sp fixtures PASS')
     for tail in ['rar3-old.r01', 'rar3-vols.part2.rar', 'rar5-vols.part3.rar']:
         dest = root/tail.replace('.', '-')
         run('--extract', fixtures/tail, dest)

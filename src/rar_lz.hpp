@@ -1,6 +1,7 @@
 #pragma once
-// RAR 3.x/5.x 的 LZ 匹配、规范 Huffman 表和滑动窗口。复用已有 CRC32。
+// RAR 1.x～5.x 的 LZ 匹配、规范 Huffman 表和滑动窗口。复用已有 CRC32。
 #include "seven_lz.hpp"
+#include "rar_blake.hpp"
 #include <deque>
 
 namespace fengzip::rar {
@@ -18,6 +19,7 @@ inline void support(bool ok){if(!ok)throw Unsupported();}
 struct Cipher{
  std::function<void(Byte*,size_t)> decrypt;
  std::function<Word(Word)> checksum;
+ std::function<Digest(const Digest&)> authenticate;
 };
 using Read=std::function<void(Byte*,size_t)>;
 class Input{
@@ -119,25 +121,56 @@ struct Tables{
   low.build(p+nc+dc,lc);repeat.build(p+nc+dc+lc,rc);valid=true;
  }
 };
+} // namespace fengzip::rar
+#include "rar_vm.hpp"
+#include "rar15.hpp"
+#include "rar20.hpp"
+namespace fengzip::rar {
 inline unsigned length(Bits& bits,unsigned slot){
  if(slot<8)return slot;
  unsigned extra=slot/4-1;
  return ((4+(slot&3))<<extra)+bits.get(extra);
 }
-// 旧包只识别内置标准过滤器，绝不执行压缩包提供的程序。
-struct LegacyProgram{unsigned type,size;};
+struct LegacyProgram{
+ unsigned type,size,count=0;
+ std::shared_ptr<VmProgram> vm;
+};
+// 大字典按实际输出逐页申请，开包时只分配页表。环形偏移按真实字典大小计算。
+class Window{
+ static constexpr size_t page=1u<<20;
+ std::vector<std::unique_ptr<Byte[]>> pages;
+ size_t capacity=0;
+public:
+ std::function<void()> beforeGrow;
+ void resize(size_t n){
+  if(n!=capacity){pages.clear();pages.resize(n/page+(n%page!=0));capacity=n;}
+ }
+ size_t size()const{return capacity;}
+ void put(size_t pos,Byte x){
+  auto& p=pages[pos/page];
+  if(!p){
+   if(beforeGrow&&capacity>(128u<<20))beforeGrow();
+   p.reset(new Byte[std::min(page,capacity-pos/page*page)]);
+  }
+  p[pos%page]=x;
+ }
+ Byte get(size_t pos)const{return pages[pos/page][pos%page];}
+};
 struct History{
  std::vector<LegacyProgram> programs;
  unsigned previous=0;
+ Size vmBytes=0,vmSteps=0;
  std::unique_ptr<PpmModel> ppm;
  unsigned escape=2;
  Tables code;
+ std::unique_ptr<Model15> v15;
+ std::unique_ptr<Tables20> v20;
  std::array<Size,4> recent{};
  unsigned last=0,low=0,reuse=0;
- Buffer window;
+ Window window;
  Size head=0;
  void reset(size_t capacity){
-  programs.clear();previous=0;ppm.reset();escape=2;
+  programs.clear();vmBytes=4u<<20;vmSteps=100000000;previous=0;v15.reset();v20.reset();ppm.reset();escape=2;
   recent.fill(0);last=low=reuse=0;head=0;code={};
   window.resize(capacity);
  }
@@ -156,7 +189,7 @@ struct History{
    base=slot<48?(Size(slot-32)<<16):(Size(slot-44)<<18);
   }
   if(n<4)return base+1+bits.get(n);
-  support(n<=32);
+  support(n<=36);
   base+=Size(bits.get(n-4))<<4;
   if(!five&&reuse)--reuse;
   else{
@@ -171,6 +204,7 @@ struct History{
 struct Filter{
  Size start;
  unsigned size,type,channels;
+ std::shared_ptr<VmCall> vm{};
  static Word number(Bits& b){
   unsigned n=b.get(2)+1;
   Word v=0;
@@ -183,6 +217,13 @@ struct Filter{
    for(unsigned c=0;c<channels;++c){
     Byte x=0;
     for(unsigned i=c;i<size;i+=channels){x=Byte(x-data[p++]);out[i]=x;}
+   }
+   data.swap(out);
+  }else if(type==4){
+   Buffer out(size);size_t p=0;
+   for(unsigned c=0;c<channels;++c){
+    AudioPredictor model;int delta=0;
+    for(unsigned i=c;i<size;i+=channels)out[i]=model.decode(data[p++],delta,false);
    }
    data.swap(out);
   }else if(type==3){
@@ -212,8 +253,16 @@ class Decoder{
  std::deque<Filter> filters;
  Buffer raw,filtered;
  seven::Crc crc;
+ std::optional<unsigned> oldSum;
+ std::optional<Blake2sp> blake;
  void send(const Byte* data,size_t n){
-  crc.add(data,n);
+  if(oldSum){
+   for(size_t i=0;i<n;++i){
+    unsigned sum=(*oldSum+data[i])&65535;
+    *oldSum=((sum<<1)|(sum>>15))&65535;
+   }
+  }else crc.add(data,n);
+  if(blake)blake->add(data,n);
   if(write)write(data,n);
  }
  void flush(){
@@ -229,7 +278,9 @@ class Decoder{
     size_t n=std::min<size_t>(size_t(produced-at),f.size-filtered.size());
     filtered.insert(filtered.end(),p,p+n);p+=n;at+=n;
     if(filtered.size()==f.size){
-     f.apply(filtered);send(filtered.data(),filtered.size());filtered.clear();filters.pop_front();
+     if(f.vm)FilterVm().apply(filtered,f.start,*f.vm,poll,h.vmSteps);
+     else f.apply(filtered);
+     send(filtered.data(),filtered.size());filtered.clear();filters.pop_front();
     }
    }
   }
@@ -237,14 +288,14 @@ class Decoder{
  }
  void emit(Byte x){
   require(produced<size);
-  h.window[size_t(h.head%h.window.size())]=x;++h.head;++produced;
+  h.window.put(size_t(h.head%h.window.size()),x);++h.head;++produced;
   raw.push_back(x);
   if(raw.size()==65536)flush();
  }
  void copy(Size d,unsigned n){
   require(d&&d<=h.head&&d<=h.window.size()&&n&&n<=size-produced);
   h.last=n;
-  while(n--)emit(h.window[size_t((h.head-d)%h.window.size())]);
+  while(n--)emit(h.window.get(size_t((h.head-d)%h.window.size())));
  }
  void filter(Bits& b){
   auto offset=Filter::number(b),n=Filter::number(b);
@@ -255,22 +306,16 @@ class Decoder{
   if(!filters.empty())support(start>=filters.back().start+filters.back().size);
   filters.push_back({start,n,kind,kind?1:b.get(5)+1});
  }
- void legacyFilter(Bits& b){
-  unsigned flags=b.get(8),bytes=(flags&7)+1;
-  if(bytes==7)bytes=b.get(8)+7;
-  else if(bytes==8)bytes=b.get(16);
-  require(bytes&&Size(bytes)*8<=b.left);
-  Size tail=b.left-Size(bytes)*8;
-  b.left-=tail;
-  auto number=[&]()->Word{
-   unsigned tag=b.get(2);
-   if(tag==0)return b.get(4);
-   if(tag==1){
-    unsigned hi=b.get(4);
-    return hi?(hi<<4)|b.get(4):0xffffff00u|b.get(8);
-   }
-   return b.get(tag==2?16:32);
-  };
+ // PPMd 和 LZ 仅过滤器字节来源不同，共用记录边界和参数校验。
+ template<class Next>
+ void legacyFilter(Next next){
+  unsigned flags=next(),bytes=(flags&7)+1;
+  if(bytes==7)bytes=next()+7;
+  else if(bytes==8){bytes=next()<<8;bytes+=next();}
+  require(bytes);
+  Input record([&](Byte* p,size_t n){while(n--)*p++=Byte(next());},bytes,poll);
+  Bits b(record,Size(bytes)*8);
+  auto number=[&](){return vmNumber(b);};
   unsigned id=h.previous;
   if(flags&128){
    unsigned ref=number();
@@ -282,7 +327,8 @@ class Decoder{
   Size offset=number();if(flags&64)offset+=258;
   bool fresh=id==h.programs.size();
   unsigned n=flags&32?number():fresh?0:h.programs[id].size;
-  unsigned regs[7]{};
+  std::array<Word,8> regs{};
+  regs[3]=0x3c000;regs[4]=n;regs[5]=fresh?0:h.programs[id].count;
   if(flags&16){
    unsigned mask=b.get(7);
    for(unsigned i=0;i<7;++i)if(mask&(1u<<i))regs[i]=number();
@@ -290,28 +336,47 @@ class Decoder{
   if(fresh){
    auto length=number();require(length&&length<=65535&&Size(length)*8<=b.left);
    Buffer code(length);
-   for(auto& byte:code)byte=Byte(b.get(8));
+   Byte check=0;
+   for(auto& byte:code){byte=Byte(b.get(8));check^=byte;}
+   require(!check);
    seven::Crc signature;signature.add(code.data(),length);
    unsigned type;
    if(length==53&&signature.get()==0xad576887)type=1;
    else if(length==57&&signature.get()==0x3cd7e57e)type=2;
    else if(length==29&&signature.get()==0x0e06077d)type=0;
-   else throw Unsupported("暂不支持此 RAR 自定义过滤器。");
-   h.programs.push_back({type,n});
+   else if(length==216&&signature.get()==0xbc85e701)type=4;
+   else type=5;
+   LegacyProgram program{type,n,0,{}};
+   if(type==5){
+    support(length<=h.vmBytes);h.vmBytes-=length;
+    program.vm=std::make_shared<VmProgram>();program.vm->code=std::move(code);
+   }
+   h.programs.push_back(std::move(program));
   }
-  support(!(flags&8)&&b.left<8&&n<=(1u<<18)&&filters.size()<8192);
-  b.get(unsigned(b.left));b.left=tail;
+  support(n<=(1u<<18)&&filters.size()<8192);
   auto& program=h.programs[id];program.size=n;
   require(n&&offset<=size-produced&&n<=size-produced-offset);
   Size start=produced+offset;
   if(!filters.empty())support(start>=filters.back().start+filters.back().size);
-  if(!program.type)require(regs[0]&&regs[0]<=256);
-  filters.push_back({start,n,program.type,regs[0]});
+  if(!program.type||program.type==4)require(regs[0]&&regs[0]<=256);
+  Filter f{start,n,program.type,regs[0]};
+  ++program.count;
+  if(program.vm){
+   f.vm=std::make_shared<VmCall>();
+   f.vm->program=program.vm;f.vm->regs=regs;
+   if(flags&8){
+    auto len=number();support(len<=8128&&len<=h.vmBytes);h.vmBytes-=len;
+    f.vm->extra.resize(len);
+    for(auto& x:f.vm->extra)x=Byte(b.get(8));
+   }
+  }else support(!(flags&8));
+  require(b.left<8);
+  filters.push_back(std::move(f));
  }
  void symbol(Bits& b,unsigned s,bool five){
   if(s<256){emit(Byte(s));return;}
   if(five&&s==256){filter(b);return;}
-  if(!five&&s==257){legacyFilter(b);return;}
+  if(!five&&s==257){legacyFilter([&](){return b.get(8);});return;}
   unsigned again=five?257:258;
   if(s==again){copy(h.recent[0],h.last);return;}
   if(s<=again+4){
@@ -365,13 +430,55 @@ class Decoder{
    auto cmd=next();
    if(!cmd)return false;
    if(cmd==2)return true;
-   if(cmd==3)throw Unsupported("暂不支持 PPMd 内嵌过滤器。");
+   if(cmd==3){legacyFilter(next);continue;}
    if(cmd==4){
     unsigned d=0;
     for(unsigned j=0;j<3;++j)d=d*256+next();
     copy(d+2,next()+32);
    }else if(cmd==5)copy(1,next()+4);
    else emit(Byte(x));
+  }
+ }
+ void version20(Input& in){
+  require(in.left()<=UINT64_MAX/8);
+  Bits b(in,in.left()*8);
+  if(!h.v20)h.v20=std::make_unique<Tables20>();
+  auto& t=*h.v20;
+  if(!t.valid)t.read(b);
+  while(produced<size){
+   if(t.channels){
+    unsigned s=t.audio[t.channel].read(b);
+    if(s==256){t.read(b);continue;}
+    emit(t.predictor[t.channel].decode(Byte(s),t.change,true));
+    t.channel=(t.channel+1)%t.channels;
+    continue;
+   }
+   unsigned s=t.literal.read(b);
+   if(s<256){emit(Byte(s));continue;}
+   if(s==269){t.read(b);continue;}
+   Size d=0;unsigned n=0;
+   if(s==256){d=h.recent[0];n=h.last;}
+   else if(s<=260){
+    d=h.recent[s-257];
+    n=2+length(b,t.repeat.read(b))+(d>=257)+(d>=8192)+(d>=262144);
+   }else if(s<=268){
+    static constexpr unsigned width[]={2,2,3,4,5,6,6,6},start[]={1,5,9,17,33,65,129,193};
+    d=start[s-261]+b.get(width[s-261]);n=2;
+   }else{
+    n=3+length(b,s-270);
+    unsigned slot=t.distance.read(b);
+    if(slot<4)d=slot+1;
+    else{
+     unsigned bits=slot/2-1;
+     d=1+((2u+(slot&1))<<bits)+b.get(bits);
+    }
+    n+=(d>=8192)+(d>=262144);
+   }
+   h.remember(d);copy(d,n);
+  }
+  if(b.left>=16){
+   unsigned s=t.channels?t.audio[t.channel].read(b):t.literal.read(b);
+   if(s==(t.channels?256u:269u))t.read(b);
   }
  }
  void legacy(Input& in,bool padded){
@@ -382,7 +489,11 @@ class Decoder{
     h.low=h.reuse=0;
     b.align();
     if(b.get(1)){
-     if(ppmBlock(b)){require(b.left<=(padded?127u:7u));return;}
+     if(ppmBlock(b)){
+      // PPMd 的末尾允许编码器预读区及 CBC 填充，仍须验证明文长度和校验值。
+      require(b.left<=(padded?31u:16u)*8);
+      return;
+     }
      continue;
     }
     h.code.read(b,false);
@@ -400,7 +511,9 @@ public:
  Decoder(History& state,Size expected,Sink sink,const Poll& cb):h(state),size(expected),write(std::move(sink)),poll(cb){
   raw.reserve(size_t(std::min<Size>(65536,size)));
  }
- void run(Input& in,bool stored,bool five,bool wide,Word expected,const Cipher& cipher={}){
+ void run(Input& in,bool stored,bool five,bool wide,unsigned version,Word expected,const Cipher& cipher,bool hasCrc,const std::optional<Digest>& hash){
+  if(version==13&&!hasCrc)oldSum=0;
+  if(hash)blake.emplace();
   bool padded=bool(cipher.decrypt);
   if(stored){
    require(in.left()>=size&&in.left()-size<=(padded?15u:0u));
@@ -411,11 +524,28 @@ public:
     send(raw.data(),n);produced+=n;
    }
   }else if(size||in.left()){
-   if(five)modern(in,wide,padded);else legacy(in,padded);
+   if(five)modern(in,wide,padded);
+   else if(version==13||version==15){
+    require(in.left()<=UINT64_MAX/8);
+    Bits b(in,in.left()*8);
+    if(!h.v15)h.v15=std::make_unique<Model15>();
+    h.v15->decode(b,size,[&](Byte x){emit(x);},[&](unsigned d,unsigned n){
+     if(!d||d>h.head){while(n--)emit(0);}
+     else copy(d,n);
+    });
+   }
+   else if(version==20||version==26)version20(in);
+   else legacy(in,padded);
    flush();
   }
   require(produced==size&&filters.empty());
-  if((cipher.checksum?cipher.checksum(crc.get()):crc.get())!=expected)throw std::runtime_error("RAR CRC 校验失败");
+  if(oldSum)require(*oldSum==expected);
+  else if(hasCrc&&(cipher.checksum?cipher.checksum(crc.get()):crc.get())!=expected)throw std::runtime_error("RAR CRC 校验失败");
+  if(hash){
+   auto digest=blake->finish();
+   if(cipher.authenticate)digest=cipher.authenticate(digest);
+   if(digest!=*hash)throw std::runtime_error("RAR BLAKE2sp 校验失败");
+  }
  }
 };
 } // namespace fengzip::rar

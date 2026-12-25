@@ -7,6 +7,31 @@ void write(P p,string data){ofstream o(p,ios::binary);o.write(data.data(),data.s
 string read(P p){ifstream f(p,ios::binary);return {istreambuf_iterator<char>(f),istreambuf_iterator<char>()};}
 string_view resource(int){throw S(L"unexpected resource");}
 #include "test_shell.hpp"
+void testRarLimits(){
+ namespace rr=fengzip::rar;
+ // 单条跳回自身的虚拟指令，验证步数耗尽和用户取消都能退出。
+ rr::VmCall call;call.program=make_shared<rr::VmProgram>();
+ call.program->code={0x40,0x40,0};
+ rr::Buffer bytes{65};
+ rr::Size budget=32;
+ bool stopped=false;
+ try{rr::FilterVm().apply(bytes,0,call,{},budget);}
+ catch(const rr::Unsupported&){stopped=true;}
+ check(stopped&&!budget&&bytes[0]==65,L"RAR VM instruction limit");
+ budget=100000;stopped=false;
+ try{rr::FilterVm().apply(bytes,0,call,[]{throw S(L"cancel");},budget);}
+ catch(const S& s){stopped=s==L"cancel";}
+ check(stopped&&budget==100000,L"RAR VM cancellation");
+ rr::Window window;unsigned pages=0;
+ window.beforeGrow=[&]{if(++pages>2)throw S(L"memory");};
+ window.resize(64ull<<30);
+ window.put(0,42);window.put(window.size()-1,99);
+ check(pages==2&&window.get(0)==42&&window.get(window.size()-1)==99,L"RAR sparse pages");
+ stopped=false;
+ try{window.put(1u<<20,0);}catch(const S& s){stopped=s==L"memory";}
+ check(stopped&&pages==3,L"RAR low memory stop");
+ cout<<"RAR VM limits, cancellation and sparse dictionary PASS"<<endl;
+}
 void testRarPassword(const P& dir){
  auto base=home/L"build/v11";
  auto key=make_shared<Secret>(),other=make_shared<Secret>();
@@ -49,7 +74,7 @@ void testRarPassword(const P& dir){
    unpack(open,{},true,{3},false,false);
   }
  }
- for(auto name:{L"rar3-comment-hpsw.rar",L"rar3-comment-psw.rar",L"rar5-hpsw.rar",L"rar5-psw.rar"})
+ for(auto name:{L"rar3-comment-hpsw.rar",L"rar3-comment-psw.rar",L"rar5-hpsw.rar",L"rar5-psw.rar",L"rar5-psw-blake.rar"})
   unpack(inspect(base/name,0,key),{},true,{},false,false);
  // 复用真实 RAR5 文件头和密文，只改变分卷边界，不重新压缩或加密。
  auto original=read(base/L"rar5-psw.rar");
@@ -340,7 +365,12 @@ int wmain(int argc,wchar_t** argv){
   cancelTask=true;bool cancelled=false;
   try{unpack(solid,dir/L"cancelled");}catch(const S& msg){cancelled=msg==L"操作已取消";}
   cancelTask=false;check(cancelled&&fs::is_empty(dir/L"cancelled"),L"7z cancel");
+  testRarLimits();
   testRarPassword(dir);
+  auto early=inspect(home/L"build/v11/rar14-solid.rar");
+  check(early.files.size()==3&&!early.files.back().hasCrc,L"RAR 1.4 checksum metadata");
+  auto tail=unpack(early,dir/L"rar14-tail",false,{2});
+  check(fs::file_size(tail)==12&&!fs::exists(tail.parent_path()/early.files[0].name),L"RAR 1.4 solid selection");
   auto rar=inspect(home/L"build/v11/test_read_format_rar5_stored.rar");
   check(rar.rar&&rar.files.size()==1,L"native RAR directory");
   auto rarCoded=inspect(rar.file,936);

@@ -1,4 +1,4 @@
-"""Download the optional, pinned libarchive and rarfile test fixtures. No samples are executed."""
+"""Download the optional, pinned RAR test fixtures. No samples are executed."""
 import binascii
 import hashlib
 import pathlib
@@ -9,7 +9,41 @@ dest.mkdir(exist_ok=True, parents=True)
 ref = '2d3a853910193791ca11e71784542603e17f4924'
 prefix = f'https://raw.githubusercontent.com/libarchive/libarchive/{ref}/libarchive/test/'
 rarfile = 'https://raw.githubusercontent.com/markokr/rarfile/d2f7df6fc843dae356fd6b0a85971dc36fd6e757/test/files/'
+sharp = 'https://raw.githubusercontent.com/adamhathcock/sharpcompress/1df21259e46c72fd96f276493720e4e472ee98f5/tests/TestArchives/Archives/'
+junrar = 'https://raw.githubusercontent.com/junrar/junrar/51ea7dc09262bd56cd191159acddea31bee65c5b/src/test/resources/com/github/junrar/'
+rars = 'https://raw.githubusercontent.com/bitplane/rars/e63e1922815b7f3998cc3b73f0f96d92f88f4ce7/crates/rars/tests/fixtures/rar15_40/'
 samples = {
+    'Rar15.rar': '7CDF566B4B162AC3BF2E5E8476CB87E247A312CC8C36B8842B17E66ABA2CAB72',
+    'Rar2.rar': '41560E58FA58B80325589F7649FEFC37AC374D57FFEE8E30BA3F3CCC56D292E9',
+    'Rar15.large_entry.rar': 'AAFBCF78E3BDC0D87E9B32A4C9C170D5A7061054AF502F902780FCE102FC80D7',
+    'Rar20.large_entry.rar': '8F9A0B05631E2F91B414B8DC26903C2928DA7AB01E0E5F77C3E3295DE872CB6A',
+    'Rar2.file_comment.rar': 'A02C4EF933EBC1BB50092619BC45CAF3C2FDEA8650500D9742252B6A93F6A4E6',
+    'Rar2.main_header_comment.rar': '313845534EF3ACD7441E3A5A5FE14662A2E8A53ADAAD7E5705DCE788F27B1CDC',
+    'Rar4.mixed.ppm_solid.rar': '41B3F54FBB487EF60F3EC68F02126E1BAEDF22DE8F69BB0B82BA8549A0DAD41A',
+    'Rar5.crc_blake2.rar': 'E01BF809BCFBE18E9C7E8FD3372FBAE5C02DDFFBE81E5E8DC55C270B7BF214F8',
+    'Rar.Audio_program.rar': '35AF42ED2DBDDDBA16D6BEB8385A85C5D4B2AE881D0F08707BD391723F870D2C',
+    'rar14-solid.rar': '9034D38D8512118F2712DD5D82C45A2AC702098F320088A296535586896E801D',
+    'rar14-empty.rar': 'FAA4DDB2144651AED00E45E14071E8AD6D443B94D04A8299727313692F03C15E',
+    'BoatModernEnglish-audio-text-unpack20.rar': '4144B4063F2F7C997B28B0BF42DC16CDB42EC913F271EECC47CD07B71335396E',
+    'BoatModernEnglish-audio-text-unpack30.rar': 'E7C6736027E069E35E0E431B52339D263D0C7807602440672627EECF4B44D2A6',
+    'BoatModernEnglish-regular-unpack15-dos.rar': '9C1DEB8E11BAA6FA1658C453B26A128A8437CEFCBDEEF3F4BCC499F6F7720A98',
+    'BoatModernEnglish-regular-unpack15-win.rar': 'D60BB4720A49148D928728D70215B4F8A6B6AC68E838F09FA776D626EB0CBAE6',
+    'BoatModernEnglish-regular-unpack20.rar': '3BAA87E8E4F44628655D64954A03E79B28ABF84261EBA6B21E7244F27C104B79',
+    'audio-filter-noncanonical.rar': '644A760ACD2ED102C982743679419C401BB12878B5E41D451246DCFB9A1DC239',
+    'delta_64_channels.rar': '2FE5FE22AC155FF37CCBD9BCB6CD2B2226927E098E8F10EE58C76CE78098C05C',
+    'generic_delta_padding_mutation.rar': '9376DD0C31F8B8C335921352B471B3549AA1E53167CCE9A3484FB364251FB2E8',
+    'generic_static_data_call_ret.rar': '78D56C7B9C566F72EB5FA3859DF0B27CE090ACF539E7F7A991FF6B71138D767B',
+    'ppmd_embedded_vm_filter.rar': '056B52147FD317608D5F6891A4259402BDC9D1638B85FEAE13740B5A72DA90A9',
+    'solid_e8_filter_member_offset.rar': '539FD33190E27D589F7148B522CB665926EC2F804E91F289144931A73F06D3CB',
+    'x86_e8e9_64k_blocks_rar602.rar': 'B6E656673F68F96CCCCF4DF98B691649F8B6411D896D9C30A590A4031A8CF16B',
+    'ppmd_escape_rar300.rar': 'FFA325591AE0EBF81AAE256597A74DD6AECCB2FE94F27D1FDB418178C62A1103',
+    'ppmd_lorem_rar300.rar': '2C263BF552DE74D0A4D36142AE83FE44563A6FC18D1910B0FFCCE3958AA24574',
+    'ppmd_lz_match_rar300.rar': '8C556E62A0718C7FB12CC76A0CC9AE270D7A123BA0F27FFEDA9BA489725ADC95',
+    'ppmd_mixed_rar300.rar': '3242BE7C327E3B33B3CA6FB618F721CC5CA55D1303D97080063B523B0CB8C21E',
+    'ppmd_solid_rar300.rar': 'BE1C3A34306B184BBD6C18D2BB44A98013EDAD3E7097E25D04D256B0ADA1E242',
+    'ppmd_solid_restarts_rar393.rar': '3DFD9ABA519D56E78242E962B6F2D91EA9ACDCFAD3CD1D5495416B72CBACD9F2',
+    'rar5-blake.rar': 'ADF5771968BD2DD44B1554728858F8D5BF84FA9E29ABE2682F1BC979B7D03069',
+    'rar5-psw-blake.rar': '6F6914979DFDC56B323F362F8FBEAD9AB70105B5F8590B7D3A6FA3A7CDD9540C',
     'rar3-comment-hpsw.rar': '29C61403D1E7CEC0B15EB7E33CFA217CEBD56BF1A4A78A2642715ECA474350B2',
     'rar3-comment-psw.rar': 'FFB9B41571AC4D56EBF9A5CE5323740EA6150D66823B66ABF7566F8DD2639803',
     'rar5-hpsw.rar': '9AFF93DFD85B1E44DAEEF233105831999A2076299997B7790E1CF1FD557A4457',
@@ -56,8 +90,22 @@ for name, digest in samples.items():
     path = dest / name
     if path.exists():
         data = path.read_bytes()
-    elif name.startswith('rar'):
-        with urllib.request.urlopen(rarfile + name, timeout=30) as response:
+    elif not name.startswith('test_read_format_'):
+        if name.startswith('Rar'):
+            source = sharp
+        elif name.startswith('Boat'):
+            source = junrar + 'audio/'
+        elif name.startswith('audio-filter'):
+            source = junrar + 'vm/'
+        elif name.startswith('rar14-'):
+            source = junrar
+        elif name.startswith('rar'):
+            source = rarfile
+        elif name.startswith('ppmd_') and name != 'ppmd_embedded_vm_filter.rar':
+            source = rars + 'ppmd/'
+        else:
+            source = rars + 'rarvm/'
+        with urllib.request.urlopen(source + name, timeout=30) as response:
             data = response.read(2000000)
     else:
         with urllib.request.urlopen(prefix + name + '.uu', timeout=20) as response:
