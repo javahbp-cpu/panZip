@@ -1,5 +1,5 @@
 #include "extras.hpp"
-enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH};
+enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120};
 constexpr int THREAD_BASE=600;
 constexpr UINT FINISHED=WM_APP+42;
 int dpi=96;
@@ -11,7 +11,7 @@ int screenDpi(){
 int px(int n){return MulDiv(n,dpi,96);}
 HFONT body,small,symbol,big;
 HICON logo;
-HWND pathBar,statusLine,welcomeOpen,welcomeNew,welcomeSearch;
+HWND pathBar,statusLine,welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks;
 vector<HWND> buttons;
 shared_ptr<Archive> current;
 vector<int> visible;
@@ -20,6 +20,7 @@ int sortKey=-1;
 S status=L"就绪",action;
 P lastResult;
 #include "search_dialog.hpp"
+#include "task_dialog.hpp"
 ULONGLONG started;
 struct DocumentEdit{shared_ptr<Stage> stage; P path;S name;U size=0;fs::file_time_type modified;};
 struct Result{shared_ptr<DocumentEdit> document;S msg,error;P path;shared_ptr<Archive> opened;shared_ptr<Preview> view;};
@@ -35,11 +36,12 @@ void layout(){
  }
  bool empty=!current;
  for(auto c:{pathBar,query,listBox})ShowWindow(c,empty?SW_HIDE:SW_SHOW);
- for(auto c:{welcomeOpen,welcomeNew,welcomeSearch}){ShowWindow(c,empty?SW_SHOW:SW_HIDE);EnableWindow(c,!busy);}
+ for(auto c:{welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks}){ShowWindow(c,empty?SW_SHOW:SW_HIDE);EnableWindow(c,!busy);}
  int cy=(height+px(36))/2;
- MoveWindow(welcomeOpen,width/2-px(210),cy+px(48),px(132),px(34),TRUE);
- MoveWindow(welcomeNew,width/2-px(66),cy+px(48),px(132),px(34),TRUE);
- MoveWindow(welcomeSearch,width/2+px(78),cy+px(48),px(132),px(34),TRUE);
+ MoveWindow(welcomeOpen,width/2-px(282),cy+px(48),px(132),px(34),TRUE);
+ MoveWindow(welcomeNew,width/2-px(138),cy+px(48),px(132),px(34),TRUE);
+ MoveWindow(welcomeSearch,width/2+px(6),cy+px(48),px(132),px(34),TRUE);
+ MoveWindow(welcomeTasks,width/2+px(150),cy+px(48),px(132),px(34),TRUE);
  MoveWindow(pathBar,px(14),px(80),width-px(235),px(20),TRUE);
  MoveWindow(query,width-px(206),px(80),px(192),px(20),TRUE);
  MoveWindow(listBox,0,px(109),width,height-px(141),TRUE);
@@ -255,6 +257,11 @@ void command(int id){
   else{updates::checker.start(win,true);setStatus(L"正在检查更新…");}
   return;
  }
+ if(id==TASK_CENTER){
+  extraction::Dialog d;
+  check(DialogBoxParamW(appInst,MAKEINTRESOURCEW(106),win,extraction::dialogProc,(LPARAM)&d)!=-1,L"无法打开解压任务窗口。");
+  return;
+ }
  if(id==CROSS_SEARCH){
   archiveSearch::Dialog d;
   auto rc=DialogBoxParamW(appInst,MAKEINTRESOURCEW(105),win,archiveSearch::dialogProc,(LPARAM)&d);
@@ -274,7 +281,7 @@ void command(int id){
   RECT rc;GetWindowRect(GetDlgItem(win,id==NEWZIP&&GetFocus()==welcomeNew?111:id),&rc);POINT pos={rc.left,rc.bottom};
   if(id==ARCHIVE_MENU)popup({{ARCHIVE_ADD,L"添加文件…"},{ARCHIVE_RENAME,L"重命名…\tF2"},{ARCHIVE_DELETE,L"从包中删除…\tDel"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑 UTF-8 文本…\tCtrl+Enter"},{0,L""},{COMMENT,L"查看注释"}},pos);
   else if(id==NEWZIP)popup({{ADD_DIR,L"压缩文件夹…"},{100,L"压缩文件…\tCtrl+N"},{0,L""},{SECURE_FILES,L"加密压缩文件…（AES-256）"},{SECURE_DIR,L"加密压缩文件夹…"},{0,L""},{ADV_DIR,L"高级压缩文件夹…"},{ADV,L"高级压缩文件…（加密、分卷）"}},pos);
-  else popup({{CROSS_SEARCH,L"跨压缩包搜索…\tCtrl+Shift+F"},{0,L""},{CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},{BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{ZIP_THREADS,L"ZIP 解压线程"},{0,L""},{UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},{CPAUTO,L"文件名编码    自动"},{CPGB,L"文件名编码    简体中文 GBK"},{CPUTF,L"文件名编码    UTF-8"},{CPJP,L"文件名编码    日文 Shift-JIS"},{0,L""},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{SHELLMENU,L"资源管理器右键菜单…"},{AUTO_UPDATE,L"自动更新"},{CHECK_UPDATE,L"检查更新"},{HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于 panZip"}},pos);return;
+  else popup({{TASK_CENTER,L"解压任务…\tCtrl+J"},{CROSS_SEARCH,L"跨压缩包搜索…\tCtrl+Shift+F"},{0,L""},{CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},{BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{ZIP_THREADS,L"ZIP 解压线程"},{0,L""},{UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},{CPAUTO,L"文件名编码    自动"},{CPGB,L"文件名编码    简体中文 GBK"},{CPUTF,L"文件名编码    UTF-8"},{CPJP,L"文件名编码    日文 Shift-JIS"},{0,L""},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{SHELLMENU,L"资源管理器右键菜单…"},{AUTO_UPDATE,L"自动更新"},{CHECK_UPDATE,L"检查更新"},{HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于 panZip"}},pos);return;
  }
  if(id==SECURE_FILES){compressFiles(choose(false,true),false,true);return;}
  if(id==SECURE_DIR){auto p=pickFolder(L"选择要加密的文件夹");if(!p.empty())compressFiles({p},false,true);return;}
@@ -282,7 +289,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   1.9.0   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   2.0.0   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
  if(id==SHELLMENU){shellIntegration(win);return;}
  if(id==HELPDOC||id==LICENSES){
   Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";
@@ -413,6 +420,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    buttons.push_back(child(L"BUTTON",n.c_str(),BS_OWNERDRAW|WS_TABSTOP,i));
   welcomeOpen=child(L"BUTTON",L"打开压缩包…",BS_PUSHBUTTON|WS_TABSTOP,110);
   welcomeNew=child(L"BUTTON",L"新建压缩包 ▾",BS_PUSHBUTTON|WS_TABSTOP,111);
+  welcomeTasks=child(L"BUTTON",L"解压任务…",BS_PUSHBUTTON|WS_TABSTOP,TASK_CENTER);
   welcomeSearch=child(L"BUTTON",L"跨压缩包搜索…",BS_PUSHBUTTON|WS_TABSTOP,CROSS_SEARCH);
   pathBar=child(L"EDIT",L"",ES_AUTOHSCROLL|ES_READONLY,58);
   query=child(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,59);
@@ -582,7 +590,7 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
     bool ctrl=GetKeyState(VK_CONTROL)<0;
     if(ctrl&&msg.wParam=='A'&&msg.hwnd==listBox){ListView_SetItemState(listBox,-1,LVIS_SELECTED,LVIS_SELECTED);continue;}
     if(msg.hwnd==listBox&&(msg.wParam==VK_F2||msg.wParam==VK_DELETE||(ctrl&&msg.wParam==VK_RETURN))){command(msg.wParam==VK_F2?ARCHIVE_RENAME:msg.wParam==VK_DELETE?ARCHIVE_DELETE:ARCHIVE_EDIT);continue;}
-    int cmd=ctrl?(msg.wParam=='O'?OPEN:msg.wParam=='N'?100:msg.wParam=='F'?(GetKeyState(VK_SHIFT)<0?CROSS_SEARCH:FINDITEM):msg.wParam=='W'?CLEAR:msg.wParam=='E'?EXTRACT:0):msg.wParam==VK_F4?VIEW:msg.wParam==VK_F5?TEST:msg.wParam==VK_RETURN&&msg.hwnd==listBox?VIEW:0;
+    int cmd=ctrl?(msg.wParam=='J'?TASK_CENTER:msg.wParam=='O'?OPEN:msg.wParam=='N'?100:msg.wParam=='F'?(GetKeyState(VK_SHIFT)<0?CROSS_SEARCH:FINDITEM):msg.wParam=='W'?CLEAR:msg.wParam=='E'?EXTRACT:0):msg.wParam==VK_F4?VIEW:msg.wParam==VK_F5?TEST:msg.wParam==VK_RETURN&&msg.hwnd==listBox?VIEW:0;
     if(cmd){command(cmd);continue;}
     if(msg.wParam==VK_ESCAPE){if(busy)command(CANCELJOB);else SetWindowTextW(query,L"");continue;}
    }catch(...){warning(failure());continue;}

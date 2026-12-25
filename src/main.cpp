@@ -25,6 +25,7 @@ void prepareEngine(const P& dir){
 #ifndef CORE_TEST
 #include "shell_install.hpp"
 #include "update.hpp"
+#include "resume.hpp"
 #include "window.hpp"
 #endif
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
@@ -47,13 +48,21 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
    auto value=args[0].substr(10);
    if(value.empty()||value.size()>2||value.find_first_not_of(L"0123456789")!=S::npos)return 2;
    requestedThreads=stoul(value);
-   if(!requestedThreads||requestedThreads>fengzip::maxThreads||args.size()<3||(args[1]!=L"--test"&&args[1]!=L"--extract"))return 2;
+   if(!requestedThreads||requestedThreads>fengzip::maxThreads||args.size()<3||(args[1]!=L"--test"&&args[1]!=L"--extract"&&args[1]!=L"--resume"))return 2;
    args.erase(args.begin());
   }
   if(args.size()>=2&&args[0].starts_with(L"--")){
    P file=fs::absolute(args[1]);
    if(args[0]==L"--test")unpack(inspect(file),{},true,{},false,false);
    else if(args[0]==L"--extract"&&args.size()==3)unpack(inspect(file),fs::absolute(args[2]),false,{},false,false);
+#ifndef CORE_TEST
+   else if(args[0]==L"--resume"&&args.size()==3){
+    auto a=inspect(file);resumeZip::Progress progress;
+    resumeZip::run(a,fs::absolute(args[2]),progress);
+    auto info="reused_files="+to_string(progress.reused.load())+"\n";DWORD n;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),info.data(),DWORD(info.size()),&n,nullptr);
+   }
+#endif
    else if(args[0]==L"--repair"&&args.size()==3)repairZip(file,fs::absolute(args[2]));
    else if(args[0]==L"--pack"&&args.size()>=3){vector<P> paths;for(size_t i=2;i<args.size();i++)paths.push_back(fs::absolute(args[i]));pack(paths,file);}
    else return 2;

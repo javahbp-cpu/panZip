@@ -30,7 +30,7 @@ using S=wstring;
 using U=uint64_t;
 P home,engineDir,executable;
 function<void()> ensureEngine=[]{};
-atomic_bool cancelTask=false;
+atomic_bool cancelTask=false,pausedTask=false;
 atomic<U> doneBytes=0, totalBytes=0;
 atomic<int> workers=0;
 unsigned requestedThreads=0;
@@ -46,7 +46,11 @@ S sizeText(U n){
 }
 void check(bool ok,S reason){if(!ok)throw reason;}
 void check(bool ok,const wchar_t* reason){if(!ok)throw S(reason);}
-void checkpoint(){check(!cancelTask,L"操作已取消");}
+void checkpoint(){
+ // 暂停只在内置解码器的安全边界生效，取消始终优先。
+ while(pausedTask&&!cancelTask)Sleep(40);
+ check(!cancelTask,L"操作已取消");
+}
 struct Handle {
  HANDLE h=nullptr;
  Handle(HANDLE x=nullptr):h(x){}
@@ -267,8 +271,13 @@ bool mappedZipWrite(HANDLE file,const unsigned char* data,DWORD size){
 }
 void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing){
  vector<const Entry*> todo;set<P> dirs;U maxIn=0,maxOut=0;
+ P lastDir;
  for(auto e:entries){
-  P p=root/e->name;if(!testing)dirs.insert(e->dir?p:p.parent_path());
+  // 同一目录下连续的文件只需登记一次父目录，完整性测试不构造输出路径。
+  if(!testing){
+   P dir=root/e->name;if(!e->dir)dir=dir.parent_path();
+   if(dir!=lastDir){dirs.insert(dir);lastDir=std::move(dir);}
+  }
   if(!e->dir){todo.push_back(e);maxIn=max(maxIn,e->packed);if(e->method==L"Deflate")maxOut=max(maxOut,e->size);}
  }
  for(auto& dir:dirs){checkpoint();fs::create_directories(dir);}
@@ -335,6 +344,26 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
  };
  vector<jthread> pool;for(unsigned i=0;i<count;i++)pool.emplace_back(work);pool.clear();if(error)rethrow_exception(error);
 }
+P publishTree(const Archive& a,const P& parent,const P& temp,menu::Action output){
+ auto it=fs::directory_iterator(temp);check(it!=fs::directory_iterator{},L"压缩包中没有能提取的内容。");
+ P from=it->path();bool single=++it==fs::directory_iterator{};
+ // 已有同名目录时生成新名称，禁止将临时目录合并进用户文件。
+ if(output==menu::Here){
+  // 先完成校验再移动顶层项目。重名时保留两份，不合并目录。
+  vector<P> paths;for(auto& item:fs::directory_iterator(temp))paths.push_back(item.path());
+  for(auto& path:paths){
+   auto dest=uniqueName(parent/path.filename(),fs::is_directory(path));
+   check(MoveFileW(path.c_str(),dest.c_str()),L"有项目未能保存，已移出的文件会保留。");
+  }
+  return parent;
+ }
+ if(output==menu::Folder)single=false;
+ if(!single)from=temp;
+ S stem=a.file.stem().wstring();if(a.inner&&lower(stem).ends_with(L".tar"))stem.resize(stem.size()-4);if(!safePath(stem))stem=L"解压结果";
+ P dest=uniqueName(parent/(single?from.filename():P(stem)),fs::is_directory(from));
+ check(MoveFileW(from.c_str(),dest.c_str()),L"无法保存结果，请检查目标目录是否可写。");
+ return dest;
+}
 P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},bool compat=false,bool gui=true,function<void(P)> scanBeforePublish={},menu::Action output=menu::Smart){
  check(!a.locked||gui,L"加密目录需要在图形界面中输入密码。");
  check(fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,L"压缩包已被其他程序改动，请重新打开。");
@@ -372,24 +401,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  checkpoint();if(test)return {};
  if(scanBeforePublish)scanBeforePublish(temp);
  checkpoint();
- auto it=fs::directory_iterator(temp);check(it!=fs::directory_iterator{},L"压缩包中没有能提取的内容。");
- P from=it->path();bool single=++it==fs::directory_iterator{};
- // 已有同名目录时生成新名称，禁止将临时目录合并进用户文件。
- if(output==menu::Here){
-  // 先完成校验再移动顶层项目。重名时保留两份，不合并目录。
-  vector<P> paths;for(auto& item:fs::directory_iterator(temp))paths.push_back(item.path());
-  for(auto& path:paths){
-   auto dest=uniqueName(parent/path.filename(),fs::is_directory(path));
-   check(MoveFileW(path.c_str(),dest.c_str()),L"有项目未能保存，已移出的文件会保留。");
-  }
-  return parent;
- }
- if(output==menu::Folder)single=false;
- if(!single)from=temp;
- S stem=a.file.stem().wstring();if(a.inner&&lower(stem).ends_with(L".tar"))stem.resize(stem.size()-4);if(!safePath(stem))stem=L"解压结果";
- P dest=uniqueName(parent/(single?from.filename():P(stem)),fs::is_directory(from));
- check(MoveFileW(from.c_str(),dest.c_str()),L"无法保存结果，请检查目标目录是否可写。");
- return dest;
+ return publishTree(a,parent,temp,output);
 }
 P pack(const vector<P>& files,P dest,bool advanced=false,Key key={}){
  check(!files.empty(),L"请选择文件");P dir=files.front().parent_path();

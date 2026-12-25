@@ -17,8 +17,8 @@ P pickFolder(S title,P initial={},HWND owner=win){
  }
  return path;
 }
-vector<P> choose(bool archives,bool multi){
- vector<wchar_t> buf(65536);OPENFILENAMEW of{sizeof(of)};of.hwndOwner=win;of.lpstrFile=buf.data();of.nMaxFile=DWORD(buf.size());
+vector<P> choose(bool archives,bool multi,HWND owner=win){
+ vector<wchar_t> buf(65536);OPENFILENAMEW of{sizeof(of)};of.hwndOwner=owner;of.lpstrFile=buf.data();of.nMaxFile=DWORD(buf.size());
  of.lpstrFilter=archives?L"压缩文件\0*.zip;*.7z;*.rar;*.tar;*.gz;*.tgz;*.bz2;*.xz;*.iso;*.jar;*.cab;*.wim;*.001;*.apk;*.zipx;*.zst;*.lzma;*.xpi;*.msi;*.deb;*.rpm;*.txz;*.tbz;*.tbz2;*.tlz;*.lzma;*.arj;*.lzh;*.lha;*.exe;*.dmg;*.cpio;*.vhd;*.vhdx;*.vmdk;*.img;*.udf;*.chm;*.z;*.xar;*.zstd;*.br;*.asar;*.lz4;*.uu;*.uue;*.xxe\0所有文件\0*.*\0":L"所有文件\0*.*\0";
  of.lpstrTitle=archives?L"打开压缩包":L"选择要压缩的文件";
  of.Flags=OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR|(multi?OFN_ALLOWMULTISELECT:0);

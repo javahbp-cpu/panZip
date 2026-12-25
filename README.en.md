@@ -8,7 +8,7 @@
 </h1>
 
 <p align="center">
-  Search across ZIP, 7Z and RAR archives and extract just the files you need.<br>Free portable Windows EXE. No installation or admin rights required.
+  Resume interrupted ZIP extractions. Search across ZIP, 7Z and RAR archives.<br>Free portable Windows EXE. No installation or admin rights required.
 </p>
 
 <p align="center">
@@ -18,8 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
-  Windows x64 · 5.7 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v1.9.0">SHA-256</a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.0.0/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
+  Windows x64 · 5.8 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v2.0.0">SHA-256</a>
 </p>
 
 <p align="center">
@@ -28,6 +28,23 @@
   <a href="#linux">Linux</a> &nbsp;·&nbsp;
   <a href="https://github.com/javahbp-cpu/panZip/issues">Issues</a>
 </p>
+
+## Resume an interrupted ZIP extraction
+
+Press **Ctrl + J** to open the task window. Add a ZIP, leave **ZIP 断点续解** checked and click **开始** (Start). If panZip closes, add the same ZIP again, choose the same destination and click Start. panZip skips files whose size and CRC match the archive.
+
+![panZip 2.0 showing the queue, speed and estimated time remaining](./assets/panzip-tasks.png)
+
+You can queue several archives. If one fails, panZip moves on to the next. Double-click a task for details and click **重试失败项** to retry only failed entries.
+
+<details>
+<summary>Which archives support resume? Where is progress stored?</summary>
+
+- The parallel ZIP engine supports unencrypted Store and Deflate entries up to 256 MiB each, both compressed and uncompressed. Incomplete files restart from the beginning.
+- The destination folder holds a `.panZip-*.partial` directory until extraction succeeds. Keep other files out of it. To discard progress, stop the task and delete its partial directory.
+- You can pause the built-in 7Z decoder during a session. After exit, 7Z starts over. Compatibility mode cannot pause. Regular and context menu extraction do not save progress.
+
+</details>
 
 ## Search across archives
 
@@ -48,7 +65,7 @@ The Windows app searches filenames in ZIP, 7Z, RAR, ZIPX, TAR, JAR and APK files
 
 ## Extraction benchmarks
 
-panZip 1.8.2 extracted the 20.15 GiB ZIP64 archive in **58.65 seconds**, finishing **82.15 seconds** ahead of Bandizip 8.03 Beta. On the small 7Z archive, panZip and 7-Zip took nearly the same time.
+In a separate single run, panZip 2.0.0 extracted the **20.15 GiB** ZIP64 archive from scratch in **37.67 seconds**. The four-tool comparison below shows the earlier 1.8.2 run, which took 58.65 seconds.
 
 [![Extraction times for four tools in seconds for ZIP64 and milliseconds for ZIP and 7Z](./assets/benchmark-en.svg)](./benchmarks/README.md)
 
@@ -58,7 +75,7 @@ Each result comes from one timed run on the same Windows PC. Timing stopped at p
 
 ## How to open RAR, 7Z and ZIP files
 
-On Windows 7 SP1, 10 or 11 (x64), download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip.exe) and run it from a folder you can write to. Drag an archive into the window or press `Ctrl + O` to open it. The interface is in Simplified Chinese.
+On Windows 7 SP1, 10 or 11 (x64), download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.0/panZip.exe) and run it from a folder you can write to. Drag an archive into the window or press `Ctrl + O` to open it. The interface is in Simplified Chinese.
 
 | Task | How |
 | --- | --- |
@@ -129,7 +146,7 @@ Press `F5` to check the archive. Try **工具 → 兼容模式解压** for compa
 <details>
 <summary>Why does Windows show an unknown publisher?</summary>
 
-Windows may show an unknown publisher warning because the EXE has no Authenticode signature. Before running it, compare the result of the following command with the [release checksum](https://github.com/javahbp-cpu/panZip/releases/tag/v1.9.0).
+Windows may show an unknown publisher warning because the EXE has no Authenticode signature. Before running it, compare the result of the following command with the [release checksum](https://github.com/javahbp-cpu/panZip/releases/tag/v2.0.0).
 
 ```powershell
 Get-FileHash ./panZip.exe -Algorithm SHA256
@@ -153,10 +170,11 @@ Since version 1.8.1, panZip uses the current Windows user’s manual proxy and b
 ./panZip.exe --pack "reports.zip" "reports"
 ./panZip.exe --threads=8 --test "reports.zip"
 ./panZip.exe --extract "photos.7z" "output"
+./panZip.exe --resume "reports.zip" "output"
 ./panZip.exe --repair "damaged.zip" "recovered"
 ```
 
-Wait for the process to finish and check for exit code 0. Use the desktop app for encrypted archives.
+Run the same `--resume` command again to resume a supported ZIP. Wait for the process to finish and check for exit code 0. Use the desktop app for encrypted archives.
 
 </details>
 
@@ -168,9 +186,9 @@ Use `uname -m` to choose a build. DEB and RPM packages include DDE and Peony 3 i
 
 | CPU | DEB | RPM | Portable |
 | --- | --- | --- | --- |
-| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-amd64.tar.gz) |
-| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-arm64.tar.gz) |
-| LoongArch64 (new ABI) | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/panZip-1.5.1-linux-loong64.tar.gz) |
+| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.0/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.0/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.0/panZip-1.5.1-linux-amd64.tar.gz) |
+| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.0/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.0/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.0/panZip-1.5.1-linux-arm64.tar.gz) |
+| LoongArch64 (new ABI) | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.0/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.0/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.0/panZip-1.5.1-linux-loong64.tar.gz) |
 
 This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction and AES-256 ZIP creation. It uses libarchive for 7Z and has no automatic updater. [Library versions and Linux build instructions in Chinese](./linux/README.md)
 
@@ -187,6 +205,8 @@ pwsh -File ./src/build.ps1
 python src/test_win7.py
 python src/prepare_samples.py
 python src/test_portable.py
+python src/test_resume.py
+./src/test_tasks.ps1
 python src/test_seven.py
 ./src/test_pro.ps1
 ```
@@ -211,4 +231,4 @@ Use a seekable binary stream with `inspect` and a callback with `extract`. The d
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-See **工具 → 第三方许可** for license notices. [Matching 7-Zip source archive](https://github.com/javahbp-cpu/panZip/releases/download/v1.9.0/7z2606-src.tar.xz).
+See **工具 → 第三方许可** for license notices. [Matching 7-Zip source archive](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.0/7z2606-src.tar.xz).

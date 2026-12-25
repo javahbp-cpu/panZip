@@ -1,0 +1,212 @@
+#pragma once
+namespace extraction {
+enum {Add=1300,Remove,Resume,Rows,Label,Folder,Browse,Bar,Status,Pause,Stop,Retry};
+constexpr UINT Finished=WM_APP+62;
+enum State{Waiting,Running,Stopped,Failed,Complete};
+struct Job{P file;State state=Waiting;S detail;int cp=0;};
+struct Dialog{
+ HWND w=nullptr,list=nullptr;
+ vector<Job> jobs;
+ int active=-1;
+ bool closing=false,retrying=false;
+ enum Mode{Reading,Regular,Direct,Durable};
+ atomic<Mode> mode=Reading;
+ resumeZip::Progress progress;
+ U since=0,baseline=0;
+ P dest,saved;
+ S error;
+ jthread worker;
+
+ void status(const S& s){SetDlgItemTextW(w,Status,s.c_str());}
+ int selected()const{return ListView_GetNextItem(list,-1,LVNI_SELECTED);}
+ void enable(){
+  bool idle=active<0;
+  for(int id:{Add,Folder,Browse,Resume})EnableWindow(GetDlgItem(w,id),idle);
+  EnableWindow(GetDlgItem(w,Remove),idle&&selected()>=0);
+  EnableWindow(GetDlgItem(w,IDOK),idle&&any_of(jobs.begin(),jobs.end(),[](auto& j){return j.state==Waiting||j.state==Stopped;}));
+  EnableWindow(GetDlgItem(w,Retry),idle&&any_of(jobs.begin(),jobs.end(),[](auto& j){return j.state==Failed;}));
+  EnableWindow(GetDlgItem(w,Stop),!idle&&!cancelTask);
+  EnableWindow(GetDlgItem(w,Pause),!idle&&!cancelTask&&mode>=Direct);
+  SetDlgItemTextW(w,Pause,pausedTask?L"继续":L"暂停");
+ }
+ void layout(){
+  RECT r;GetClientRect(w,&r);
+  auto move=[&](int id,int x,int y,int dx,int dy){MoveWindow(GetDlgItem(w,id),x,y,dx,dy,TRUE);};
+  int m=px(14),width=r.right-2*m,bottom=r.bottom-m-px(30),right=r.right-m;
+  move(Add,m,m,px(120),px(30));move(Remove,m+px(128),m,px(76),px(30));
+  move(Resume,right-px(124),m,px(124),px(30));
+  move(Rows,m,px(54),width,bottom-px(168));
+  int space=width-GetSystemMetrics(SM_CXVSCROLL)-px(10);
+  ListView_SetColumnWidth(list,0,space*34/100);
+  ListView_SetColumnWidth(list,1,px(106));
+  ListView_SetColumnWidth(list,2,space-space*34/100-px(106));
+  move(Label,m,bottom-px(99),px(56),px(23));
+  move(Folder,m+px(58),bottom-px(104),width-px(146),px(28));
+  move(Browse,right-px(80),bottom-px(104),px(80),px(28));
+  move(Bar,m,bottom-px(64),width,px(10));
+  move(Status,m,bottom-px(43),width,px(36));
+  move(IDOK,m,bottom,px(84),px(30));move(Pause,m+px(92),bottom,px(84),px(30));
+  move(Stop,m+px(184),bottom,px(84),px(30));move(Retry,m+px(276),bottom,px(110),px(30));
+  move(IDCANCEL,right-px(84),bottom,px(84),px(30));
+ }
+ void row(int i,S state){
+  auto& job=jobs[i];
+  ListView_SetItemText(list,i,1,state.data());
+  auto detail=job.detail.empty()?job.file.parent_path().wstring():job.detail;
+  replace(detail.begin(),detail.end(),L'\n',L' ');
+  ListView_SetItemText(list,i,2,detail.data());
+ }
+ void add(const vector<P>& paths){
+  set<S> seen;
+  for(auto& j:jobs)seen.insert(lower(j.file.wstring()));
+  for(auto& path:paths){
+   auto file=fs::absolute(path).lexically_normal();
+   if(!seen.insert(lower(file.wstring())).second)continue;
+   if(field(GetDlgItem(w,Folder)).empty())SetDlgItemTextW(w,Folder,file.parent_path().c_str());
+   auto name=file.filename().wstring();
+   LVITEMW item{};item.mask=LVIF_TEXT;item.iItem=int(jobs.size());item.pszText=name.data();
+   jobs.push_back({file});ListView_InsertItem(list,&item);row(item.iItem,L"等待");
+  }
+  enable();
+ }
+ void init(HWND dialog){
+  w=dialog;list=GetDlgItem(w,Rows);
+  SetWindowTheme(list,L"Explorer",nullptr);
+  ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
+  int i=0;
+  for(auto name:{L"压缩包",L"状态",L"位置或说明"}){
+   LVCOLUMNW c{};c.mask=LVCF_TEXT|LVCF_WIDTH;c.pszText=(LPWSTR)name;c.cx=px(120);
+   ListView_InsertColumn(list,i,&c);++i;
+  }
+  CheckDlgButton(w,Resume,BST_CHECKED);
+  SendDlgItemMessageW(w,Folder,EM_SETCUEBANNER,TRUE,(LPARAM)L"选择保存位置");
+  layout();
+  if(current){add({current->file});jobs.front().cp=current->cp;}
+  enable();
+  status(L"普通 ZIP 停止后可续解。下次添加原包，选同一目录，点击「开始」。");
+ }
+ void tick(){
+  if(cancelTask){status(L"正在停止…");return;}
+  auto m=mode.load();
+  EnableWindow(GetDlgItem(w,Pause),m>=Direct);
+  if(m<Direct){status(m==Reading?L"正在读取压缩包…":L"正在解压，当前格式不支持暂停或续解。");return;}
+  U total=totalBytes,done=min(doneBytes.load(),total);
+  int percent=total?int(done*100.0/total):0;
+  SendDlgItemMessageW(w,Bar,PBM_SETPOS,percent,0);
+  S msg=to_wstring(percent)+L"%    "+sizeText(done)+L" / "+sizeText(total);
+  if(pausedTask){status(L"暂停中    "+msg);return;}
+  if(progress.checking){since=0;status(L"正在校验已有文件    已复用 "+to_wstring(progress.reused.load())+L" 个");return;}
+  U now=GetTickCount64(),written=done-min(done,progress.reusedBytes.load());
+  if(!since){since=now;baseline=written;}
+  if(now>since&&written>baseline){
+   U speed=U((written-baseline)*1000.0/(now-since));
+   if(speed&&done<total){
+    U seconds=(total-done-1)/speed+1;
+    msg+=L"    "+sizeText(speed)+L"/s    预计还需 ";
+    if(seconds>=60)msg+=to_wstring(seconds/60)+L" 分 ";
+    msg+=to_wstring(seconds%60)+L" 秒";
+   }
+  }
+  status(msg+(m==Durable?L"    可断点续解":L"    停止后需重新解压"));
+ }
+ void next(int first){
+  // 顺序处理各个压缩包，包内仍按原有线程策略并行。重试不触碰已成功的项目。
+  int i=first;
+  for(;i<int(jobs.size());++i){
+   auto state=jobs[i].state;
+   if(retrying?state==Failed:state==Waiting||state==Stopped)break;
+  }
+  if(i==int(jobs.size())){
+   auto count=[&](State s){return count_if(jobs.begin(),jobs.end(),[=](auto& j){return j.state==s;});};
+   status(L"已完成 "+to_wstring(count(Complete))+L" 个    失败 "+to_wstring(count(Failed))+L" 个    双击任务查看详情");
+   enable();return;
+  }
+  auto& job=jobs[i];
+  bool resume=IsDlgButtonChecked(w,Resume)==BST_CHECKED;
+  cancelTask=false;pausedTask=false;mode=Reading;since=0;
+  doneBytes=0;totalBytes=0;workers=0;progress.checking=false;progress.reused=0;progress.reusedBytes=0;
+  saved.clear();error.clear();
+  worker=jthread([this,file=job.file,cp=job.cp,resume]{
+   try{
+    checkpoint();auto a=inspect(file,cp);checkpoint();
+    bool durable=resume&&resumeZip::supported(a);
+    mode=durable?Durable:(a.fast||a.seven)?Direct:Regular;
+    saved=durable?resumeZip::run(a,dest,progress):unpack(a,dest);
+   }catch(...){error=failure();}
+   PostMessageW(w,Finished,0,0);
+  });
+  active=i;job.state=Running;job.detail.clear();row(i,L"正在解压");ListView_EnsureVisible(list,i,FALSE);
+  SendDlgItemMessageW(w,Bar,PBM_SETPOS,0,0);
+  SetTimer(w,1,180,nullptr);enable();tick();
+ }
+ void finish(){
+  if(active<0)return;
+  worker.join();KillTimer(w,1);
+  bool stopped=cancelTask.exchange(false);pausedTask=false;
+  int i=exchange(active,-1);auto& job=jobs[i];
+  if(!saved.empty()){
+   job.state=Complete;lastResult=saved;job.detail=saved.wstring();
+   if(progress.reused)job.detail=L"复用 "+to_wstring(progress.reused.load())+L" 个文件    "+job.detail;
+   row(i,L"已完成");SendDlgItemMessageW(w,Bar,PBM_SETPOS,100,0);
+  }else if(stopped){
+   job.state=Stopped;job.detail=mode==Durable?L"用原包和同一目录继续":L"需重新解压";row(i,L"已停止");
+  }else{
+   job.state=Failed;job.detail=error;row(i,L"失败");
+  }
+  if(closing){EndDialog(w,0);return;}
+  if(stopped){enable();status(L"队列已停止。点击「开始」继续未完成的任务。");return;}
+  next(i+1);
+ }
+ void command(int id){
+  if(id==IDCANCEL||id==Stop){
+   if(active<0){if(id==IDCANCEL)EndDialog(w,0);return;}
+   closing|=id==IDCANCEL;cancelTask=true;pausedTask=false;enable();tick();return;
+  }
+  if(active>=0){
+   if(id==Pause&&!cancelTask&&mode>=Direct){
+    pausedTask=!pausedTask;since=0;
+    row(active,pausedTask?L"暂停中":L"正在解压");enable();tick();
+   }
+   return;
+  }
+  if(id==Add)add(choose(true,true,w));
+  else if(id==Remove&&selected()>=0){
+   int i=selected();ListView_DeleteItem(list,i);jobs.erase(jobs.begin()+i);enable();
+   status(L"已从列表移除，磁盘上的文件不变。");
+  }else if(id==Browse){
+   auto path=pickFolder(L"选择解压目录",field(GetDlgItem(w,Folder)),w);
+   if(!path.empty())SetDlgItemTextW(w,Folder,path.c_str());
+  }else if(id==IDOK||id==Retry){
+   dest=field(GetDlgItem(w,Folder));check(dest.is_absolute(),L"请选择解压目录。");
+   retrying=id==Retry;next(0);
+  }
+ }
+};
+inline INT_PTR CALLBACK dialogProc(HWND w,UINT msg,WPARAM a,LPARAM b){
+ auto d=(Dialog*)GetWindowLongPtrW(w,GWLP_USERDATA);
+ try{
+  if(msg==WM_INITDIALOG){
+   d=(Dialog*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);d->init(w);return TRUE;
+  }
+  if(!d)return FALSE;
+  if(msg==WM_GETMINMAXINFO){((MINMAXINFO*)b)->ptMinTrackSize={px(590),px(370)};return TRUE;}
+  if(msg==WM_SIZE&&d->list&&a!=SIZE_MINIMIZED){d->layout();return TRUE;}
+  if(msg==WM_CLOSE){d->command(IDCANCEL);return TRUE;}
+  if(msg==WM_COMMAND&&HIWORD(a)==BN_CLICKED){d->command(LOWORD(a));return TRUE;}
+  if(msg==WM_TIMER&&a==1&&d->active>=0){d->tick();return TRUE;}
+  if(msg==Finished){d->finish();return TRUE;}
+  if(msg==WM_NOTIFY){
+   auto hdr=(NMHDR*)b;if(hdr->hwndFrom!=d->list)return FALSE;
+   if(hdr->code==LVN_ITEMCHANGED)d->enable();
+   if(hdr->code==NM_DBLCLK){
+    int i=((NMITEMACTIVATE*)b)->iItem;
+    if(size_t(i)<d->jobs.size()){
+     auto& j=d->jobs[i];auto text=j.file.wstring()+L"\n\n"+j.detail;
+     MessageBoxW(w,text.c_str(),L"任务详情",MB_OK);
+    }
+   }
+  }
+ }catch(...){warning(failure(),w);}
+ return FALSE;
+}
+} // namespace extraction
