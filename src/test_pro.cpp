@@ -336,6 +336,19 @@ int wmain(int argc,wchar_t** argv){
      fs::remove(target);
     }
     check(disk.direct(512u<<10)==bool(disk.page),L"direct path eligibility");
+    Entry aligned{};aligned.size=disk.chunk;aligned.method=L"Store";
+    writes.direct=true;
+    size_t capacity=0;unique_ptr<unsigned char[]> owned;
+    auto data=ZipReader::buffer(owned,capacity,aligned.size,writes.alignment(aligned));
+    check(data&&uintptr_t(data)%disk.pageAlignment==0&&writes.cost(aligned)==capacity-1,L"queue accounts for alignment");
+    memset(data,'q',aligned.size);
+    size_t shift=data-owned.get();
+    if(disk.page)memset(disk.page.get(),0x5a,disk.chunk);
+    auto target=dir/L"aligned.bin";
+    writeBulkZip(writes,disk,target,{&aligned,std::move(owned),shift});
+    check(read(target)==string(aligned.size,'q'),L"aligned output or cached fallback");
+    if(disk.page)check(disk.page.get()[0]==0x5a&&disk.page.get()[disk.chunk-1]==0x5a,L"full block bypasses scratch page");
+    fs::remove(target);
     disk.pending=disk.limit;
     check(!disk.fits(1)&&disk.direct(1)==bool(disk.page),L"use direct when cache full");
    }
@@ -352,6 +365,8 @@ int wmain(int argc,wchar_t** argv){
     ZipReader shared(archive.file);
     auto raw=shared.read(e,nullptr,true);
     check(!shared.in&&raw==shared.out.get()&&!memcmp(raw,bytes.data(),bytes.size()),L"shared input without private copy");
+    raw=shared.read(e,nullptr,true,ZipWritePacer::pageAlignment);
+    check(!shared.in&&uintptr_t(raw)%ZipWritePacer::pageAlignment==0&&!memcmp(raw,bytes.data(),bytes.size()),L"aligned shared input decode");
     for(int n:{0,1,2}){
      auto bad=e;
      if(!n)bad.crc^=1;else if(n==1)bad.packed--;else bad.packed++;
@@ -395,6 +410,9 @@ int wmain(int argc,wchar_t** argv){
     auto large=dir/L"split.bin";string payload((17u<<20)+131,'z');payload.back()='b';write(large,payload);
     for(auto level:{0u,3u}){
      auto sample=inspect(pack({large},dir/L"write.zip",false,{},PackOptions{level,0}));
+     ZipReader alignedReader(sample.file);
+     auto decoded=alignedReader.read(sample.files.front(),nullptr,false,ZipWritePacer::pageAlignment);
+     check(uintptr_t(decoded)%ZipWritePacer::pageAlignment==0&&!memcmp(decoded,payload.data(),payload.size()),L"aligned store and deflate");
      auto out=dir/to_wstring(level);
      sample.diskSize=bulkZipBytes;doneBytes=0;
      fastExtract(sample,{&sample.files.front()},out,false);

@@ -319,8 +319,17 @@ struct ZipReader{
  explicit ZipReader(const P& file):f(CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr)){
   check(f.h!=INVALID_HANDLE_VALUE,L"无法读取源文件");
  }
+ // 直写时让解码结果落在对齐地址上。仍由原始指针持有内存，普通读取无需额外空间。
+ static unsigned char* buffer(unique_ptr<unsigned char[]>& bytes,size_t& capacity,size_t size,size_t alignment){
+  if(capacity<size+alignment){
+   bytes.reset(new unsigned char[size+alignment]);capacity=size+alignment;
+  }
+  if(alignment==1)return bytes.get();
+  void* p=bytes.get();size_t space=capacity;
+  return static_cast<unsigned char*>(std::align(alignment,size+1,p,space));
+ }
  // 返回空指针表示已直接写入并校验映射文件。
- const unsigned char* read(const Entry& e,HANDLE mapped=nullptr,bool shareInput=false){
+ const unsigned char* read(const Entry& e,HANDLE mapped=nullptr,bool shareInput=false,size_t alignment=1){
   LARGE_INTEGER where;where.QuadPart=e.offset;
   check(SetFilePointerEx(f,where,nullptr,FILE_BEGIN),L"ZIP 偏移无效");
   unsigned char head[30];readExact(f,head,30);auto word=[&](int i){return head[i]+256*head[i+1];};
@@ -335,28 +344,27 @@ struct ZipReader{
     LARGE_INTEGER length{};
     if(GetFileSizeEx(f,&length)&&start<=U(length.QuadPart)&&e.packed<=U(length.QuadPart)-start){
      if(!dec){dec.reset(libdeflate_alloc_decompressor());check(dec!=nullptr,L"可用内存不足");}
-     if(oc<e.size+1)out.reset(new unsigned char[oc=e.size+1]);
+     auto decoded=buffer(out,oc,e.size,alignment);
      auto view=static_cast<const unsigned char*>(MapViewOfFile(source,FILE_MAP_READ,DWORD(base>>32),DWORD(base),SIZE_T(skip+e.packed)));
      if(view){
-      auto result=panZipInflateView(out.get(),DWORD(e.size),dec.get(),view+skip,DWORD(e.packed),e.crc);
+      auto result=panZipInflateView(decoded,DWORD(e.size),dec.get(),view+skip,DWORD(e.packed),e.crc);
       bool released=UnmapViewOfFile(view)!=FALSE;
       if(result==-1)throw S(L"解码失败\n")+e.name;
       if(result==-2)throw S(L"CRC 校验失败\n")+e.name;
       check(result==1&&released,L"无法读取 ZIP 数据，请检查源文件所在磁盘。");
-      return out.get();
+      return decoded;
      }
     }
    }
   }
-  if(ic<e.packed+1)in.reset(new unsigned char[ic=e.packed+1]);
-  readExact(f,in.get(),DWORD(e.packed));auto data=in.get();
+  auto data=buffer(in,ic,e.packed,word(8)==0?alignment:1);
+  readExact(f,data,DWORD(e.packed));
   if(word(8)==8){
    if(!dec){dec.reset(libdeflate_alloc_decompressor());check(dec!=nullptr,L"可用内存不足");}
    if(mapped&&mappedZipWrite(mapped,data,e,dec.get()))return nullptr;
-   if(oc<e.size+1)out.reset(new unsigned char[oc=e.size+1]);
+   data=buffer(out,oc,e.size,alignment);
    size_t used=0;
-   check(libdeflate_deflate_decompress_ex(dec.get(),in.get(),e.packed,out.get(),e.size,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==e.packed,L"解码失败\n"+e.name);
-   data=out.get();
+   check(libdeflate_deflate_decompress_ex(dec.get(),in.get(),e.packed,data,e.size,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==e.packed,L"解码失败\n"+e.name);
   }else check(e.size==e.packed,L"ZIP 数据长度不符");
   if(libdeflate_crc32(0,data,e.size)!=e.crc)throw S(L"CRC 校验失败\n")+e.name;
   if(mapped&&word(8)==0&&mappedZipWrite(mapped,data,e,nullptr))return nullptr;

@@ -125,6 +125,7 @@ struct ZipWaiter {
  }
 };
 struct ZipWritePacer:ZipDiskModel {
+ static constexpr DWORD pageAlignment=4096;
  ZipWaiter waiter;
  Handle volume;
  using Clock=chrono::steady_clock;
@@ -146,7 +147,7 @@ struct ZipWritePacer:ZipDiskModel {
    DWORD sectors,free,total;
    wchar_t type[32]{};
    if(GetDriveTypeW(path)==DRIVE_FIXED&&GetVolumeInformationW(path,nullptr,0,nullptr,nullptr,nullptr,type,32)&&
-      !wcscmp(type,L"NTFS")&&GetDiskFreeSpaceW(path,&sectors,&sector,&free,&total)&&sector&&sector<=4096&&chunk%sector==0)
+      !wcscmp(type,L"NTFS")&&GetDiskFreeSpaceW(path,&sectors,&sector,&free,&total)&&sector&&sector<=pageAlignment&&chunk%sector==0)
     page.reset(static_cast<unsigned char*>(VirtualAlloc(nullptr,chunk,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE)));
    volume.h=CreateFileW(device,0,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr);
   }
@@ -234,7 +235,12 @@ struct ZipWritePacer:ZipDiskModel {
 struct ZipWriteQueue {
  U limit=clamp<U>(zipAvailableMemory()/16,ZipWritePacer::chunk,128ull<<20);
  static constexpr size_t slots=256;
- struct Job {const Entry* entry;unique_ptr<unsigned char[]> bytes;};
+ struct Job {
+  const Entry* entry;
+  unique_ptr<unsigned char[]> bytes;
+  size_t shift=0;
+  const unsigned char* data()const{return bytes.get()+shift;}
+ };
  SRWLOCK guard=SRWLOCK_INIT;
  CONDITION_VARIABLE ready=CONDITION_VARIABLE_INIT,room=CONDITION_VARIABLE_INIT,stop=CONDITION_VARIABLE_INIT;
  deque<Job> jobs;
@@ -265,7 +271,9 @@ struct ZipWriteQueue {
  bool fits(U size)const{
   return active<slots&&(!active||(size<=limit&&reserved<=limit-size));
  }
- static U cost(const Entry& e){return e.size+(e.method==L"Deflate"?e.packed:0);}
+ bool direct=false;
+ size_t alignment(const Entry& e)const{return direct&&e.size>=ZipWritePacer::chunk/2?ZipWritePacer::pageAlignment:1;}
+ U cost(const Entry& e)const{return e.size+(e.method==L"Deflate"?e.packed:0)+alignment(e)-1;}
  const Entry* claim(const vector<const Entry*>& todo){
   lock_guard hold(*this);
   while(!error&&next<todo.size()&&!fits(cost(*todo[next])))wait(room);
@@ -320,10 +328,15 @@ void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const 
     pacer.refresh();
     // 尾块填零到扇区边界，写完后恢复 ZIP 的精确长度。
     DWORD count=roundUp(n);
-    memcpy(pacer.page.get(),job.bytes.get()+offset,n);
-    memset(pacer.page.get()+n,0,count-n);
+    // 同步写入期间队列仍持有原缓冲，只有尾块补零或地址未对齐时才中转。
+    auto source=job.data()+offset;
+    if(count!=n||reinterpret_cast<uintptr_t>(source)%ZipWritePacer::pageAlignment){
+     memcpy(pacer.page.get(),source,n);
+     memset(pacer.page.get()+n,0,count-n);
+     source=pacer.page.get();
+    }
     auto start=ZipWritePacer::Clock::now();
-    check(WriteFile(dest,pacer.page.get(),count,&written,nullptr)&&written==count,L"文件写入失败，请检查磁盘空间。");
+    check(WriteFile(dest,source,count,&written,nullptr)&&written==count,L"文件写入失败，请检查磁盘空间。");
     pacer.directBytes+=count;
     double elapsed=chrono::duration<double>(ZipWritePacer::Clock::now()-start).count();
     pacer.service(count,elapsed);
@@ -331,7 +344,7 @@ void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const 
     pacer.yieldDisk(count,elapsed,wait);
    }else{
     pacer.admit(n,wait);
-    check(WriteFile(dest,job.bytes.get()+offset,n,&written,nullptr)&&written==n,L"文件写入失败，请检查磁盘空间。");
+    check(WriteFile(dest,job.data()+offset,n,&written,nullptr)&&written==n,L"文件写入失败，请检查磁盘空间。");
    }
    offset+=n;doneBytes+=n;
   }
@@ -360,15 +373,18 @@ void bulkExtract(const P& file,const vector<const Entry*>& todo,const P& root,un
     queue.checkRun();
     // 避免把上个 Deflate 文件的大输入缓冲当作小 Store 文件长期留在队列。
     if(reader.ic>e->packed+1&&e->method==L"Store"){reader.in.reset();reader.ic=0;}
-    bool shareInput=ZipWriteQueue::cost(*e)>queue.limit&&e->packed>=queue.limit/2;
-    auto data=reader.read(*e,nullptr,shareInput);
+    bool shareInput=queue.cost(*e)>queue.limit&&e->packed>=queue.limit/2;
+    auto data=reader.read(*e,nullptr,shareInput,queue.alignment(*e));
     // Store 直接移交输入，Deflate 只移交完成 CRC 校验的输出。
-    if(data==reader.in.get()){
-     reader.ic=0;queue.submit({e,std::move(reader.in)});
-    }else{
+    bool stored=e->method==L"Store";
+    auto& bytes=stored?reader.in:reader.out;
+    size_t shift=data-bytes.get();
+    if(stored)reader.ic=0;
+    else{
+     reader.oc=0;
      if(reader.ic>(1u<<20)){reader.in.reset();reader.ic=0;}
-     reader.oc=0;queue.submit({e,std::move(reader.out)});
     }
+    queue.submit({e,std::move(bytes),shift});
    }
   }catch(...){queue.fail(current_exception());}
  };
@@ -378,12 +394,13 @@ void bulkExtract(const P& file,const vector<const Entry*>& todo,const P& root,un
   // 当前任务线程专职顺序写盘。启动部分线程后若创建失败，也要先唤醒再 join。
   ZipBackground priority(true);
   pacer.start(root);
+  queue.direct=bool(pacer.page);
   for(unsigned i=0;i<count;++i)pool.emplace_back(decode);
   for(size_t i=0;i<todo.size();++i){
    auto job=queue.take();
    queue.checkRun();
    writeBulkZip(queue,pacer,root/job.entry->name,job);
-   job.bytes.reset();queue.release(ZipWriteQueue::cost(*job.entry));
+   job.bytes.reset();queue.release(queue.cost(*job.entry));
   }
  }catch(...){queue.fail(current_exception());}
  pool.clear();
