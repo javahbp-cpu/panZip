@@ -1,4 +1,4 @@
-# panZip 2.2.0 性能实测
+# panZip 2.3.0 性能实测
 
 ![压缩与解压用时](../assets/benchmark.svg)
 
@@ -8,26 +8,17 @@ Windows 11 x64 · Core Ultra 7 270K Plus · 24 个逻辑处理器
 
 <a id="pack"></a>
 
-## ZIP 压缩包大小
-
-| 默认设置 | 压缩后 |
-| --- | ---: |
-| panZip 2.2.0 | 45.30 MiB |
-| Bandizip 8.03 Beta | 45.47 MiB |
-| 7-Zip 26.06 | 43.21 MiB |
-
 ## 原始记录
 
-| 测试 | panZip 2.2.0 | 同机对照 |
+| 测试 | panZip 2.3.0 | 同机对照 |
 | --- | --- | --- |
-| 创建 ZIP | [256 个文件](./pack-2.2.0.json) | [Bandizip、7-Zip](./pack-2.1.0.json) |
-| 解压 ZIP 和固实 7Z | [128 MiB](./results-2.2.0-release.json) | [三款软件](./results-pre-zip64.json) |
-| 解压 ZIP64 | [20.15 GiB](./large-2.2.0-release.json) | [三款软件](./large-original.json) |
+| 创建 ZIP | [256 个文件](./pack-2.3.0.json) | [Bandizip、7-Zip](./pack-2.1.0.json) |
+| 解压 ZIP 和固实 7Z | [128 MiB](./results-2.3.0-release.json) | [三款软件](./results-pre-zip64.json) |
 
 <details>
 <summary>复测方法 / Reproduce</summary>
 
-小样本用固定种子 170 生成，混合随机字节、重复块和文本记录。各项预热一次。解压时使用 Deflate ZIP 和单个 LZMA2 固实块的 7Z。大包从一块 NVMe SSD 解压到另一块，不预热。大包未公开，复测时请换成自己的可信 ZIP。
+小样本用固定种子 170 生成，混合随机字节、重复块和文本记录。各项预热一次。解压时使用 Deflate ZIP 和单个 LZMA2 固实块的 7Z。如需自行测试大包，可用下方的 `large.py`，请留足临时空间。
 
 在仓库根目录用 Python 3.9 或更高版本运行，按实际位置修改工具路径。只测 panZip 解压时，可以用 `--panzip-only` 替代 Bandizip 和 WinRAR 参数。
 

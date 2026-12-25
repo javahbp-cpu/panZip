@@ -174,7 +174,8 @@ INT_PTR CALLBACK vaultDlg(HWND w,UINT m,WPARAM a,LPARAM){
  SecureZeroMemory(pwd.data(),pwd.size()*2);return TRUE;
 }
 struct Preview{S title,text,entry;string data;double zoom=1.0;bool editing=false,lf=false,bom=false;IStream* stream=nullptr;unique_ptr<Gdiplus::Image> image;
- ~Preview(){image.reset();if(stream)stream->Release();}
+ ULONG_PTR graphics=0;
+ ~Preview(){image.reset();if(stream)stream->Release();if(graphics)Gdiplus::GdiplusShutdown(graphics);}
 };
 INT_PTR CALLBACK viewDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  auto p=(Preview*)GetWindowLongPtrW(w,GWLP_USERDATA);
@@ -251,7 +252,10 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  p.title=L"预览 · "+e.name;
  if(pic){
   check(!p.editing,L"仅可编辑文本。");p.stream=SHCreateMemStream((BYTE*)r.data.data(),(UINT)r.data.size());check(p.stream,L"图像加载失败");
+  Gdiplus::GdiplusStartupInput input;
+  check(Gdiplus::GdiplusStartup(&p.graphics,&input,nullptr)==Gdiplus::Ok,L"无法初始化图像预览。");
   p.image.reset(Gdiplus::Image::FromStream(p.stream));
+  check(p.image!=nullptr,L"图像加载失败。");
   U pixels=U(p.image->GetWidth())*p.image->GetHeight();
   check(p.image->GetLastStatus()==Gdiplus::Ok&&pixels&&pixels<=64000000,L"图像格式或尺寸不支持。");
  }else{

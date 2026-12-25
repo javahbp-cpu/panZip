@@ -65,7 +65,7 @@ int wmain(int argc,wchar_t** argv){
   write(work/L"args.tmp",utf8(S(argv[2])+L"\n"+argv[3]));fs::rename(work/L"args.tmp",work/L"received");return 0;
  }
  if(argc!=2)return 1;home=fs::absolute(argv[1]);engineDir=home/L"build/7zip-26.06";OleInitialize(nullptr);
- Gdiplus::GdiplusStartupInput startup;ULONG_PTR token;Gdiplus::GdiplusStartup(&token,&startup,nullptr);
+
  try{
   Stage scratch(home/L"build");auto dir=scratch.path;auto source=dir/L"素材";fs::create_directory(source);
   testShell(dir);
@@ -90,12 +90,49 @@ int wmain(int argc,wchar_t** argv){
    string bytes((1u<<20)+97,'a');bytes.front()='b';bytes.back()='c';
    auto data=reinterpret_cast<const unsigned char*>(bytes.data());
    Handle file(CreateFileW(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
-   check(file.h!=INVALID_HANDLE_VALUE&&mappedZipWrite(file,data,DWORD(bytes.size())),L"map ZIP output");
+   Entry stored{};stored.size=bytes.size();
+   check(file.h!=INVALID_HANDLE_VALUE&&mappedZipWrite(file,data,stored,nullptr,true),L"map ZIP output");
    file.close();check(read(path)==bytes,L"mapped bytes");
    Handle writeOnly(CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,TRUNCATE_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
-   check(writeOnly.h!=INVALID_HANDLE_VALUE&&!mappedZipWrite(writeOnly,data,DWORD(bytes.size())),L"require map fallback");
+   check(writeOnly.h!=INVALID_HANDLE_VALUE&&!mappedZipWrite(writeOnly,data,stored,nullptr,true),L"require map fallback");
    writeOnly.close();check(fs::remove(path),L"mapped file released");
-   cout<<"mapped ZIP output, exact length, write-only fallback PASS"<<endl;
+   auto original=dir/L"large.dat";write(original,bytes);
+   auto archive=inspect(pack({original},dir/L"deflate.zip"));auto e=archive.files.at(0);
+   check(e.method==L"Deflate",L"deflate fixture");ZipReader reader(archive.file);
+   auto output=[&](DWORD access){return CreateFileW(path.c_str(),access,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);};
+   file.h=output(GENERIC_READ|GENERIC_WRITE);
+   check(!reader.read(e,file)&&!reader.out,L"inflate directly without output buffer");
+   file.close();check(read(path)==bytes,L"direct mapped output");
+   for(int i=0;i<3;i++){
+    auto bad=e;if(!i)bad.crc^=1;else if(i==1)bad.packed--;else bad.packed++;
+    file.h=output(GENERIC_READ|GENERIC_WRITE);bool rejected=false;
+    try{reader.read(bad,file);}catch(const S& err){rejected=err.starts_with(i?L"解码失败":L"CRC");}
+    file.close();check(rejected,L"mapped input accepted: "+to_wstring(i));
+    check(fs::file_size(path)==0,L"bad mapped data not reusable");
+   }
+   // 复用小样本走大包路径，避免测试时写入数 GiB 数据。
+   archive.diskSize=2ull<<30;auto damaged=e;damaged.crc^=1;
+   int before=GetThreadPriority(GetCurrentThread());
+   {
+    ZipBackground priority(true);
+    check(priority.active,L"background mode");
+   }
+   vector<Entry> copies(4,e);vector<const Entry*> entries;
+   for(size_t i=0;i<copies.size();i++){copies[i].name=to_wstring(i);entries.push_back(&copies[i]);}
+   auto batch=dir/L"paced";
+   fastExtract(archive,entries,batch,false);
+   check(workers>0&&workers<=2&&GetThreadPriority(GetCurrentThread())==before,L"bulk worker limit and priority");
+   for(auto& item:copies)check(read(batch/item.name)==bytes,L"paced output");
+   requestedThreads=3;fastExtract(archive,entries,dir/L"manual",false);requestedThreads=0;
+   check(workers==3,L"explicit worker count");
+   auto scratch=dir/L"bad-entry";bool failed=false;
+   try{fastExtract(archive,{&damaged},scratch,false);}catch(const S& err){failed=err.starts_with(L"CRC");}
+   check(failed&&fs::is_empty(scratch)&&GetThreadPriority(GetCurrentThread())==before,L"no corrupt output in repair directory");
+   writeOnly.h=output(GENERIC_WRITE);
+   auto fallback=reader.read(e,writeOnly);
+   check(fallback&&!memcmp(fallback,data,bytes.size()),L"buffer fallback");
+   writeOnly.close();check(fs::remove(path),L"release mapped output");
+   cout<<"Bulk ZIP priority, auto/manual workers, mapped store/deflate, exact length, CRC, truncated/trailing input, write-only fallback PASS"<<endl;
   }
   write(source/L"说明.txt","original\n");write(source/L"auxiliary.bin","123");write(dir/L"added.txt","new");
   testSearch(dir,source);
@@ -170,5 +207,5 @@ int wmain(int argc,wchar_t** argv){
   cout<<"damaged ZIP directory recovered PASS"<<endl;
   try{scan(pic.file);cout<<"Defender on benign ZIP completed"<<endl;}catch(const S& e){cout<<"Defender unavailable: "<<utf8(e)<<endl;}
  }catch(const S& e){cerr<<utf8(e)<<endl;return 2;}catch(const exception& e){cerr<<e.what()<<endl;return 3;}
- Gdiplus::GdiplusShutdown(token);OleUninitialize();return 0;
+ OleUninitialize();return 0;
 }

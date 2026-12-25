@@ -281,14 +281,25 @@ bool zipFastSeek(const P& source){
  return DeviceIoControl(disk,IOCTL_STORAGE_QUERY_PROPERTY,&query,sizeof(query),&info,sizeof(info),&bytes,nullptr)
         &&bytes>=sizeof(info)&&!info.IncursSeekPenalty;
 }
-bool mappedZipWrite(HANDLE file,const unsigned char* data,DWORD size){
+extern "C" int panZipInflateView(void*,DWORD,libdeflate_decompressor*,const void*,DWORD,DWORD);
+bool mappedZipWrite(HANDLE file,const unsigned char* data,const Entry& entry,libdeflate_decompressor* dec,bool paced){
+ DWORD size=DWORD(entry.size);
  Handle mapping(CreateFileMappingW(file,nullptr,PAGE_READWRITE,0,size,nullptr));
  if(!mapping.h)return false;
  void* view=MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,size);
  if(!view)return false;
- bool copied=panZipCopyView(view,data,size)!=0;
+ int result=dec?panZipInflateView(view,size,dec,data,DWORD(entry.packed),entry.crc):panZipCopyView(view,data,size);
+ // 让大包每个文件的写入跟上解码，避免累积数 GiB 脏页后系统盘集中回写。
+ bool flushed=result!=1||!paced||FlushViewOfFile(view,size);
  bool unmapped=UnmapViewOfFile(view)!=0;
- check(copied&&unmapped,L"文件映射写入失败，请检查磁盘。");
+ if(result!=1&&unmapped){
+  // 续解只复用完整文件，不能让解码异常留下长度正确的临时文件。
+  mapping.close();
+  check(SetFilePointerEx(file,LARGE_INTEGER{},nullptr,FILE_BEGIN)&&SetEndOfFile(file),L"无法清空校验失败的文件。");
+ }
+ if(result==-1)throw S(L"解码失败\n")+entry.name;
+ if(result==-2)throw S(L"CRC 校验失败\n")+entry.name;
+ check(result==1&&flushed&&unmapped,L"文件映射写入失败，请检查磁盘。");
  return true;
 }
 // 每个工作线程或一次全文搜索共用同一读取句柄及缓冲区。下一次读取前数据有效。
@@ -299,7 +310,8 @@ struct ZipReader{
  explicit ZipReader(const P& file):f(CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr)){
   check(f.h!=INVALID_HANDLE_VALUE,L"无法读取源文件");
  }
- const unsigned char* read(const Entry& e){
+ // 返回空指针表示已直接写入并校验映射文件。
+ const unsigned char* read(const Entry& e,HANDLE mapped=nullptr,bool paced=false){
   LARGE_INTEGER where;where.QuadPart=e.offset;
   check(SetFilePointerEx(f,where,nullptr,FILE_BEGIN),L"ZIP 偏移无效");
   unsigned char head[30];readExact(f,head,30);auto word=[&](int i){return head[i]+256*head[i+1];};
@@ -309,17 +321,25 @@ struct ZipReader{
   readExact(f,in.get(),DWORD(e.packed));auto data=in.get();
   if(word(8)==8){
    if(!dec){dec.reset(libdeflate_alloc_decompressor());check(dec!=nullptr,L"可用内存不足");}
+   if(mapped&&mappedZipWrite(mapped,data,e,dec.get(),paced))return nullptr;
    if(oc<e.size+1)out.reset(new unsigned char[oc=e.size+1]);
    size_t used=0;
    check(libdeflate_deflate_decompress_ex(dec.get(),in.get(),e.packed,out.get(),e.size,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==e.packed,L"解码失败\n"+e.name);
    data=out.get();
   }else check(e.size==e.packed,L"ZIP 数据长度不符");
   if(libdeflate_crc32(0,data,e.size)!=e.crc)throw S(L"CRC 校验失败\n")+e.name;
+  if(mapped&&word(8)==0&&mappedZipWrite(mapped,data,e,nullptr,paced))return nullptr;
   return data;
  }
 };
+// 仅降低当前解压线程的 CPU、磁盘和内存优先级，不改变窗口或其他进程。
+struct ZipBackground {
+ bool active;
+ explicit ZipBackground(bool enable):active(enable&&SetThreadPriority(GetCurrentThread(),THREAD_MODE_BACKGROUND_BEGIN)){}
+ ~ZipBackground(){if(active)SetThreadPriority(GetCurrentThread(),THREAD_MODE_BACKGROUND_END);}
+};
 void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing){
- vector<const Entry*> todo;set<P> dirs;U maxIn=0,maxOut=0;
+ vector<const Entry*> todo;set<P> dirs;U maxIn=0,maxOut=0,outputBytes=0;
  P lastDir;
  for(auto e:entries){
   // 同一目录下连续的文件只需登记一次父目录，完整性测试不构造输出路径。
@@ -327,7 +347,7 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
    P dir=root/e->name;if(!e->dir)dir=dir.parent_path();
    if(dir!=lastDir){dirs.insert(dir);lastDir=std::move(dir);}
   }
-  if(!e->dir){todo.push_back(e);maxIn=max(maxIn,e->packed);if(e->method==L"Deflate")maxOut=max(maxOut,e->size);}
+  if(!e->dir){todo.push_back(e);outputBytes+=e->size;maxIn=max(maxIn,e->packed);if(e->method==L"Deflate")maxOut=max(maxOut,e->size);}
  }
  for(auto& dir:dirs){checkpoint();fs::create_directories(dir);}
  sort(todo.begin(),todo.end(),[](auto l,auto r){return l->offset<r->offset;});
@@ -336,7 +356,9 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
  unsigned count=fengzip::workerCount(todo.size(),maxIn+maxOut+(1ull<<20),requestedThreads);
  // 小文件写盘时，太多线程会争用同一目录。只限制自动模式，手动上限仍为 64。
  if(!testing&&!requestedThreads&&max(maxIn,maxOut)<=(1u<<20))count=min(count,12u);
- const bool canMap=!testing&&a.diskSize>=(128u<<20)&&localZipOutput(root);
+ const bool bulk=!testing&&(outputBytes>=(2ull<<30)||a.diskSize>=(2ull<<30));
+ if(bulk&&!requestedThreads)count=min(count,2u);
+ const bool canMap=!testing&&(bulk||a.diskSize>=(128u<<20))&&localZipOutput(root);
  // SSD 先写小文件，避免集中建文件时与大批映射页回写争用磁盘。
  // 机械盘和无法识别的设备保留原始偏移顺序。
  if(canMap&&max(maxIn,maxOut)>=(1u<<20)&&zipFastSeek(a.file)){
@@ -345,23 +367,34 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
  workers=count;
  auto work=[&]{
   try{
+   ZipBackground priority(bulk);
    ZipReader reader(a.file);
    while(!failed){
     checkpoint();size_t index=pos++;if(index>=todo.size())break;
-    const auto& e=*todo[index];auto data=reader.read(e);
+    const auto& e=*todo[index];
+    bool mapped=canMap&&e.size>=(1u<<20);
+    auto data=mapped?nullptr:reader.read(e);
     if(!testing){
      P path=root/e.name;
      // 大文件只顺序写入一次，提示系统及时回收已写回的缓存页。
      DWORD attrs=e.size>=(1u<<20)?FILE_FLAG_SEQUENTIAL_SCAN:FILE_ATTRIBUTE_NORMAL;
-     bool mapped=canMap&&e.size>=(1u<<20);
      auto create=[&](DWORD access){return CreateFileW(path.c_str(),access,0,nullptr,CREATE_NEW,attrs,nullptr);};
      DWORD access=GENERIC_WRITE|FILE_WRITE_ATTRIBUTES;
-     Handle dest(create(mapped?access|GENERIC_READ:access));
+     Handle dest(create(mapped?access|GENERIC_READ|DELETE:access));
      if(dest.h==INVALID_HANDLE_VALUE&&mapped&&GetLastError()==ERROR_ACCESS_DENIED){
-      mapped=false;dest.h=create(access);
+      mapped=false;data=reader.read(e);dest.h=create(access);
      }
      if(dest.h==INVALID_HANDLE_VALUE)throw S(L"无法新建文件，可能有重名或权限限制。\n")+e.name;
-     if(!mapped||!mappedZipWrite(dest,data,DWORD(e.size))){
+     if(mapped){
+      try{data=reader.read(e,dest,bulk);}
+      catch(...){
+       // 修复 ZIP 会跳过坏条目继续打包，禁止把未通过校验的文件留在目录里。
+       FILE_DISPOSITION_INFO discard{TRUE};
+       check(SetFileInformationByHandle(dest,FileDispositionInfo,&discard,sizeof(discard)),L"无法清理未通过校验的文件。");
+       throw;
+      }
+     }
+     if(data){
       // 创建映射可能改变文件指针，退回常规写入时从头开始。
       if(mapped)check(SetFilePointerEx(dest,LARGE_INTEGER{},nullptr,FILE_BEGIN),L"无法定位输出文件。");
       DWORD written=0;

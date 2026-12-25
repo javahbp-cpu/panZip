@@ -8,7 +8,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.1.0",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.2.0",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  auto sync=[&]{return shell::syncEnabled(dir,source,dll);};
  check(!sync()&&!fs::exists(dir),L"never enabled");
@@ -36,6 +36,54 @@ void testShellSync(const P& root){
  check(sync()&&shell::registered(dir)&&!fs::exists(legacy),L"legacy menu sync");
  check(shell::remove(dir),L"remove synced legacy menu");
  cout<<"Menu sync: disabled, foreign, incomplete, conflict, retry, repeat, removal and legacy PASS"<<endl;
+}
+void testAssociations(const P& root){
+ using namespace associations;
+ TestRegistry registry;
+ S choice=L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.zip\\UserChoice";
+ put(choice,L"ProgId",L"Other.App");put(classes+L".zip",nullptr,L"Other.Zip");
+ P app=root/L"中文 & spaces/panZip.exe",moved=root/L"new location/便携.exe";
+ registerApp(app);registerApp(app);registerApp(moved);
+ check(get(registeredApps,L"panZip")==capabilities,L"registered application");
+ for(auto ext:extensions){
+  S id=get(capabilities+L"\\FileAssociations",ext);
+  check(id==S(L"panZip.Archive")+ext,L"capability");
+  DWORD type=0,size=0;
+  check(!RegGetValueW(HKEY_CURRENT_USER,(classes+ext+L"\\OpenWithProgids").c_str(),id.c_str(),RRF_RT_ANY,&type,nullptr,&size)
+        &&type==REG_NONE&&size==0,L"OpenWithProgids");
+  S cmd=get(classes+id+L"\\shell\\open\\command"),path=(root/L"测试 A & B").wstring()+ext;
+  cmd.replace(cmd.find(L"%1"),2,path);
+  int n=0;auto args=CommandLineToArgvW(cmd.c_str(),&n);
+  check(args&&n==3&&args[0]==moved&&menu::parse(args[1])==menu::Open&&args[2]==path,L"double click command");LocalFree(args);
+ }
+ check(get(choice,L"ProgId")==L"Other.App"&&get(classes+L".zip")==L"Other.Zip"&&get(classes+L".rar").empty(),L"defaults unchanged");
+ auto other=classes+L"panZip.Archive.7z\\shell\\open\\command";
+ put(other,nullptr,L"other.exe");
+ bool rejected=false;try{registerApp(app);}catch(const S&){rejected=true;}
+ check(rejected&&get(other)==L"other.exe"&&get(capabilities,L"Executable")==moved.wstring(),L"foreign command");
+ cout<<"File associations: ZIP RAR 7Z, quoted paths, repeat, move, defaults and conflict PASS"<<endl;
+}
+void testLazyList(const vector<P>& files){
+ WNDCLASSW wc{};wc.hInstance=appInst;wc.lpfnWndProc=proc;wc.lpszClassName=L"panZipTest";
+ check(RegisterClassW(&wc),L"window class");
+ auto w=CreateWindowW(wc.lpszClassName,L"panZip",WS_OVERLAPPEDWINDOW,0,0,900,600,nullptr,nullptr,appInst,nullptr);
+ check(w&&!IsWindowVisible(w)&&!listBox&&!query&&statusLine,L"lazy home");
+ for(auto& file:files){
+  load(file);
+  U end=GetTickCount64()+10000;
+  while(busy){
+   MSG msg;
+   if(PeekMessageW(&msg,w,FINISHED,FINISHED,PM_REMOVE))DispatchMessageW(&msg);
+   else Sleep(1);
+   check(GetTickCount64()<end,L"archive load timeout");
+  }
+  check(current&&current->file==file&&!current->files.empty(),L"open selected archive");
+  check(listBox&&ListView_GetItemCount(listBox)==int(current->files.size())&&Header_GetItemCount(ListView_GetHeader(listBox))==6,L"archive list");
+  SetWindowTextW(query,L"no-such-file");check(!ListView_GetItemCount(listBox),L"filter");
+  command(CLEAR);check(!current&&visible.empty()&&GetWindowTextLengthW(query)==0,L"home again");
+ }
+ DestroyWindow(w);
+ cout<<"Hidden home, ZIP/7Z/RAR lazy file list, filter, close and reopen PASS"<<endl;
 }
 void testEngineCleanup(const P& root){
  auto saved=engineDir;
@@ -190,6 +238,7 @@ int wmain(){
   InitCommonControlsEx(&classes);
   dpi=screenDpi();home=fs::current_path();engineDir=home/L"7zip-26.06";
   Stage stage(home);
+  testAssociations(stage.path);
   testShellSync(stage.path);
   testEngineCleanup(stage.path);
   testPacking(stage.path);
@@ -235,6 +284,9 @@ int wmain(){
   command(t::Retry);wait(idle);
   check(d.jobs[1].state==t::Complete&&!fs::exists(out/L"资料 (4)")&&fs::exists(out/L"资料 (3)/399"),L"retry");
   DestroyWindow(w);
+  P rar=stage.path/L"资料 & 样本.rar";
+  fs::copy_file(home/L"v11/test_read_format_rar5_stored.rar",rar);
+  testLazyList({zip,seven,rar});
   cout<<"Task dialog: duplicate, pause, continue, stop, resume, 7Z, failure, retry only PASS"<<endl;
  }catch(...){cerr<<utf8(failure())<<endl;return 2;}
  return 0;
