@@ -690,7 +690,8 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
   check(w,L"无法打开主窗口。");
   if(action!=menu::Customize){ShowWindow(w,show);UpdateWindow(w);SetTimer(w,updates::timer,1000,nullptr);}
  }
- if(!integration::syncShell(executable))setStatus(L"右键菜单暂未同步，下次打开时重试。");
+ auto event=action==menu::Root||action==menu::Open?integration::ShellEvent::OpenApp:integration::ShellEvent::ExplorerCommand;
+ if(!integration::syncShell(executable,event))setStatus(L"右键菜单暂未同步，下次打开时重试。");
  if(action==menu::Customize){menuEditor::show();DestroyWindow(win);}
  else if(action!=menu::Root){
   try{

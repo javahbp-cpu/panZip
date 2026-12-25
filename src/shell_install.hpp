@@ -149,25 +149,37 @@ bool install(const P& dir,const P& source,string_view dll,const P& expectedPrev=
  }
  return true;
 }
+// 只有用户主动移除才记为关闭。升级清理旧版、安装失败回滚都不能改变偏好。
+constexpr wchar_t menuPreference[]=L"ExplorerMenu";
+bool applyMenuChoice(bool enable,const P& dir,const P& source,string_view dll){
+ auto old=legacy(source);
+ bool clean=true;
+ if(enable){
+  clean=install(dir,source,dll);
+  put(menu::settings,menuPreference,L"1");
+ }else{
+  put(menu::settings,menuPreference,L"0");
+  auto prev=previousFolder(dir);
+  clean=integration::remove(prev.empty()?dir:prev);
+ }
+ removeLegacy(old);
+ return clean;
+}
 }
 inline void shellIntegration(HWND parent){
  using namespace integration;
  Handle lock(CreateMutexW(nullptr,FALSE,L"Local\\FengZip.Shell.2A103E05"));
  check(lock.h&&GetLastError()!=ERROR_ALREADY_EXISTS,L"另一个窗口正在更改右键菜单。");
  auto dir=folder(),prev=previousFolder(dir);bool active=prev.empty()&&registered(dir);
- auto old=legacy(executable);
- bool upgrade=!active&&(!prev.empty()||!old.empty());
+ bool upgrade=!active&&(!prev.empty()||!legacy(executable).empty());
  auto title=L"资源管理器右键菜单";
- auto prompt=active?L"移除当前用户的 panZip 右键菜单？":
+ auto prompt=active?L"移除当前用户的 panZip 右键菜单？移除后，重新打开或更新 panZip 都不会自动添加。":
   upgrade?L"将资源管理器右键菜单升级至 panZip 2.4.0？\n\n是：将程序和组件复制到本地应用目录，替换旧菜单\n否：只移除旧菜单\n取消：保持原样":
   L"为当前用户添加 panZip 子菜单？\n会将主程序和菜单组件复制到本地应用目录，不修改默认应用。\nWindows 11 请在「显示更多选项」中使用。";
  int answer=MessageBoxW(parent,prompt,title,(upgrade?MB_YESNOCANCEL:MB_YESNO)|MB_ICONQUESTION);
  if(answer!=IDYES&&!(upgrade&&answer==IDNO))return;
- bool enable=!active&&answer==IDYES,clean=true;
- if(enable)clean=install(dir,executable,resource(210));
- else if(!prev.empty())clean=integration::remove(prev);
- else if(active)clean=integration::remove(dir);
- removeLegacy(old);
+ bool enable=!active&&answer==IDYES;
+ bool clean=applyMenuChoice(enable,dir,executable,enable?resource(210):string_view{});
  SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);
  MessageBoxW(parent,enable?(clean?L"已添加 panZip 子菜单。Windows 11 请按 Shift + F10 或选择「显示更多选项」。":L"已升级右键菜单，部分旧组件仍被占用。请在重新登录后检查本地应用目录。"):
   clean?L"已移除右键菜单。":L"已注销菜单，部分文件仍被占用。请关闭相关窗口后检查本地应用目录。",title,MB_OK);

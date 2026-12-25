@@ -10,8 +10,30 @@ void testShellSync(const P& root){
  P source=path,dir=root/L"panZip/Shell"/updates::version;
  P old=dir.parent_path()/L"2.3.3",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
- auto sync=[&]{return shell::syncEnabled(dir,source,dll);};
- check(!sync()&&!fs::exists(dir),L"never enabled");
+ using Event=shell::ShellEvent;
+ auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
+ check(!sync(Event::ExplorerCommand)&&!sync(Event::AfterUpdate)&&!fs::exists(dir),L"no first install in background");
+ auto order=menu::defaults();order[1]|=menu::hidden;swap(order[0],order[4]);
+ check(menu::writeOrder(order),L"customize before first launch");
+ shell::put(shell::classes+L".zip",nullptr,L"Other.Zip");
+ shell::put(shell::verb,L"MUIVerb",L"Other");
+ check(!sync()&&shell::get(shell::verb,L"MUIVerb")==L"Other",L"keep existing verb");
+ shell::drop(shell::verb);
+ auto legacyKey=shell::classes+L"*\\shell\\FengZip.Pack";
+ shell::put(legacyKey+L"\\command",nullptr,quote(source.wstring())+L" /pack \"%1\"");
+ fs::create_directories(dir);
+ ofstream(dir/L"panZip.exe")<<"keep";
+ bool conflictKept=false;
+ try{sync();}catch(const S&){conflictKept=true;}
+ check(conflictKept&&fs::file_size(dir/L"panZip.exe")==4&&!shell::registered(dir)&&!shell::legacy(source).empty(),L"default install rollback");
+ fs::remove(dir/L"panZip.exe");
+ check(sync()&&shell::registered(dir)&&shell::legacy(source).empty(),L"default menu on first launch and legacy cleanup");
+ check(shell::get(shell::verb,L"Icon")== (dir/L"panZip.exe").wstring()+L",0"&&fs::exists(shell::shellLibrary(dir)),L"first launch icon and library");
+ check(!sync()&&menu::readOrder()==order&&shell::get(shell::classes+L".zip")==L"Other.Zip",L"repeat preserves menu and associations");
+ check(shell::applyMenuChoice(false,dir,source,{})&&!sync()&&!sync(Event::AfterUpdate)&&!fs::exists(dir),L"explicit opt-out persists");
+ check(shell::applyMenuChoice(true,dir,source,dll)&&shell::registered(dir)&&!sync()&&menu::readOrder()==order,L"manual re-enable");
+ check(shell::remove(dir)&&shell::defaultMenuAllowed(),L"internal cleanup is not opt-out");
+ cout<<"Default Explorer menu, startup retry, associations, customization and opt-out PASS"<<endl;
  shell::install(old,source,dll);
  shell::put(shell::handler,nullptr,L"other.dll");
  check(!sync()&&shell::get(shell::handler)==L"other.dll",L"foreign menu");
@@ -25,9 +47,9 @@ void testShellSync(const P& root){
  try{sync();}catch(const S&){failed=true;}
  check(failed&&fs::file_size(conflict)==4&&shell::registered(old)&&fs::exists(old/L"panZip.exe"),L"sync rollback");
  fs::remove(conflict);
- check(sync()&&!fs::exists(old)&&shell::registered(dir),L"retry menu sync");
+ check(sync(Event::AfterUpdate)&&!fs::exists(old)&&shell::registered(dir),L"retry menu sync");
  check(!sync()&&fs::file_size(conflict)==fs::file_size(source),L"idempotent");
- check(shell::remove(dir)&&!sync()&&!fs::exists(dir),L"stay disabled");
+ check(shell::applyMenuChoice(false,dir,source,{})&&!sync()&&!fs::exists(dir),L"stay disabled");
  // 模拟 Explorer 跨版本持有旧菜单，覆盖上次升级已删掉 EXE 的情况。
  shell::install(old,source,dll);
  auto from=old/L"panZip.exe";
