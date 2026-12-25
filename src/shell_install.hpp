@@ -13,8 +13,10 @@ S get(const S& key,LPCWSTR name=nullptr){
  if(rc==ERROR_FILE_NOT_FOUND||rc==ERROR_PATH_NOT_FOUND)return {};
  check(rc==ERROR_SUCCESS,L"无法读取当前用户的系统集成设置。");return value;
 }
+inline DWORD registrationError=0;
 void put(const S& key,LPCWSTR name,const S& value){
- check(RegSetKeyValueW(HKEY_CURRENT_USER,key.c_str(),name,REG_SZ,value.c_str(),DWORD(2*(value.size()+1)))==ERROR_SUCCESS,L"无法保存当前用户的系统集成设置。");
+ auto rc=RegSetKeyValueW(HKEY_CURRENT_USER,key.c_str(),name,REG_SZ,value.c_str(),DWORD(2*(value.size()+1)));
+ if(rc!=ERROR_SUCCESS){registrationError=rc;throw S(L"无法保存当前用户的系统集成设置。Windows 错误 ")+to_wstring(rc);}
 }
 void drop(const S& key){
  auto rc=RegDeleteKeyW(HKEY_CURRENT_USER,key.c_str());
@@ -38,9 +40,9 @@ void removeLegacy(const vector<S>& keys){
 P folder(){
  PWSTR raw=nullptr;
  check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)),L"无法获取本地应用目录。");
- P base(raw);CoTaskMemFree(raw);return base/L"panZip"/L"Shell"/L"2.5.2";
+ P base(raw);CoTaskMemFree(raw);return base/L"panZip"/L"Shell"/L"2.5.3";
 }
-constexpr const wchar_t* earlierVersions[]={L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1",L"2.0.2",L"2.1.0",L"2.2.0",L"2.3.0",L"2.3.1",L"2.3.2",L"2.3.3",L"2.4.0",L"2.4.1",L"2.4.2",L"2.4.3",L"2.5.0",L"2.5.1"};
+constexpr const wchar_t* earlierVersions[]={L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1",L"2.0.2",L"2.1.0",L"2.2.0",L"2.3.0",L"2.3.1",L"2.3.2",L"2.3.3",L"2.4.0",L"2.4.1",L"2.4.2",L"2.4.3",L"2.5.0",L"2.5.1",L"2.5.2"};
 P previousFolder(const P& dir){
  if(get(verb,L"ExplorerCommandHandler")!=guid)return {};
  auto dll=P(get(handler));
@@ -253,6 +255,7 @@ bool install(const P& dir,const P& source,string_view dll,const P& expectedPrev=
  bool single=compatible();
  auto app=dir/L"panZip.exe",lib=dir/L"panZipShell.dll";
  fs::create_directories(dir);
+ registrationError=0;
  bool newApp=false,newLib=false;
  try{
   if(fs::exists(lib)){
@@ -261,13 +264,17 @@ bool install(const P& dir,const P& source,string_view dll,const P& expectedPrev=
    check(f.read(old.data(),old.size())&&old==dll,L"已有其他版本的菜单组件。");
   }else{
    Handle file(CreateFileW(lib.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
+   if(file.h==INVALID_HANDLE_VALUE)registrationError=GetLastError();
    check(file.h!=INVALID_HANDLE_VALUE,L"无法写入菜单组件。");newLib=true;
    DWORD written=0;check(WriteFile(file,dll.data(),DWORD(dll.size()),&written,nullptr)&&written==dll.size(),L"无法保存菜单组件。");
   }
   if(fs::exists(app)){
    check(sameProgram(app,source),L"已有不同的菜单程序，请先移除旧版。");
   }else{
-   check(CopyFileW(source.c_str(),app.c_str(),TRUE),L"无法复制主程序，请检查可用空间。");newApp=true;
+   if(!CopyFileW(source.c_str(),app.c_str(),TRUE)){
+    registrationError=GetLastError();throw S(L"无法复制主程序，请检查可用空间。");
+   }
+   newApp=true;
   }
   // 各项齐备后再切换 COM 路径，修复时只补本程序拥有的注册项和文件。
   check(previousFolder(dir)==prev,L"右键菜单配置已改变。");

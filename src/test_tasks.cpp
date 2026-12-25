@@ -2,13 +2,57 @@
 #include "main.cpp"
 #include <iostream>
 #include "test_registry.hpp"
+void testEvidence(){
+ using namespace menuCheck::evidence;
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\2.5.3"));
+ U time=parseLocal(L"2026-12-25 20:11:30");
+ Window period{time-10,time+10};
+ check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
+ S stamp=L"2026-12-25 20:11:30",head=L"时间,操作进程,目标文件,处理结果,概要\r\n";
+ auto log=[&](const S& file,const S& action,const S& when){
+  return analyze(head+when+L",C:\\Windows\\explorer.exe,\""+file+L"\","+action+L",\"a,b\"\r\n",target,period);
+ };
+ auto hit=log(target.dll,L"已阻止",stamp);
+ check(hit.hits==1&&hit.text().find(L"sample_name")==S::npos,L"full path and redaction");
+ for(auto action:{L"仅记录",L"已允许",L"放行",L"阻止失败",L"未拦截",L"自动处理"})
+  check(!log(target.dll,action,stamp).hits,L"non-block action");
+ check(!log(target.dll,L"已拦截",L"2026-12-24 20:11:30").hits,L"stale");
+ check(!log(target.dll+L".bak",L"阻止",stamp).hits&&!log(L"D:\\other\\panZipShell.dll",L"拦截",stamp).hits,L"path collision");
+ check(!log(L"panZipShell.dll",L"已阻止",stamp).suspect.empty(),L"partial evidence");
+ check(!analyze(L"时间,目标,处理方式\n"+stamp+L","+target.dll+L",阻止",target,period).hits,L"configuration only");
+ S tab=L"时间\t目标路径\t操作结果\r\n"+stamp+L"\t"+target.app+L"\t已隔离";
+ check(analyze(logText(utf8(tab)),target,period).hits==1,L"UTF-8 TSV");
+ string utf16="\xff\xfe";utf16.append((const char*)tab.data(),tab.size()*sizeof(wchar_t));
+ check(analyze(logText(utf16),target,period).hits==1,L"UTF16 TSV");
+ auto n=WideCharToMultiByte(936,0,tab.data(),int(tab.size()),nullptr,0,nullptr,nullptr);
+ string gbk(n,0);WideCharToMultiByte(936,0,tab.data(),int(tab.size()),gbk.data(),n,nullptr,nullptr);
+ check(analyze(logText(gbk),target,period).hits==1,L"GBK TSV");
+ S rec=L"时间："+stamp+L"\n操作对象：HKCU\\"+integration::verb+L"\n防御结果：阻止";
+ check(analyze(rec,target,period).hits==1&&!analyze(L"其他内容",target,period).hits,L"text record");
+ menuCheck::evidence::Result events;
+ map<unsigned,S> data;
+ auto add=[&](int source,int id){classify(events,target,logs[source].provider,id,time,[&](unsigned i){return data[i];});};
+ data[1]=target.dll;add(1,3076);add(1,3077);
+ data.clear();data[17]=target.app;add(0,8003);add(0,8004);
+ data.clear();data[7]=target.app;add(2,1121);
+ data[6]=target.app;add(2,1121);add(2,1122);add(2,1123);
+ data.clear();data[21]=L"file:_"+target.dll;data[30]=L"Quarantine";data[32]=L"5";add(2,1117);
+ data[32]=L"0x00000000";add(2,1117);add(2,1116);
+ check(events.hits==5&&events.text().find(L"sample_name")==S::npos,L"Windows audit, target, failed action");
+ for(auto& source:logs){
+  menuCheck::evidence::Result r;auto end=now();scan(r,target,{end-600,end},source);
+  check(!r.notes.empty()||r.hits,L"event status");
+  cout<<utf8(r.notes);
+ }
+ cout<<"Menu evidence: event providers, audit exclusions, scope, redaction, CSV, TSV, text and encoding PASS"<<endl;
+}
 // 用临时 HKCU 和测试目录模拟旧菜单，不碰机器上已安装的副本。
 void testShellSync(const P& root){
  namespace shell=integration;
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.5.1",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.5.2",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -37,6 +81,13 @@ void testShellSync(const P& root){
  check(view&&GetDlgItem(view,1705)&&GetDlgItem(view,1704)&&GetWindowTextLengthW(GetDlgItem(view,1702))>40,L"diagnosis dialog");
  SendMessageW(view,WM_COMMAND,1703,0);
  check(GetWindowTextLengthW(GetDlgItem(view,1701))>5,L"diagnostic summary");
+ SendMessageW(view,WM_COMMAND,1706,0);
+ check(!IsWindowEnabled(GetDlgItem(view,1707)),L"observation active");
+ shell::put(shell::verb,L"MUIVerb",L"test");
+ SendMessageW(view,WM_COMMAND,1706,0);
+ auto session=reinterpret_cast<menuCheck::Diagnosis*>(GetWindowLongPtrW(view,DWLP_USER));
+ check(session&&session->compared&&session->difference.find(L"注册项")!=S::npos&&IsWindowEnabled(GetDlgItem(view,1707)),L"before/after");
+ shell::drop(shell::verb);
  DestroyWindow(view);
  flags(false,true);
  updates::enable(false);requestedThreads=64;flags(false,false);requestedThreads=0;updates::enable(true);
@@ -442,6 +493,7 @@ int wmain(){
   dpi=screenDpi();home=fs::current_path();engineDir=home/L"7zip-26.06-norar";
   Stage stage(home);
   testAssociations(stage.path);
+  testEvidence();
   testShellSync(stage.path);
   testEngineCleanup(stage.path);
   testExplorerJobs(stage.path);

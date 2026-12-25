@@ -18,8 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip.exe"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
-  Windows x64 · 6.5 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v2.5.2">SHA-256</a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.5.3/panZip.exe"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
+  Windows x64 · 6.5 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v2.5.3">SHA-256</a>
 </p>
 
 <p align="center">
@@ -107,7 +107,7 @@ One timed run per tool on the same PC and samples. Other tools use earlier resul
 
 ## How to open RAR, 7Z and ZIP files
 
-On Windows 7 SP1, 10 or 11 (x64), download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip.exe) and run it from a folder you can write to. Drag an archive into the window or press `Ctrl + O` to open it. The interface is in Simplified Chinese.
+On Windows 7 SP1, 10 or 11 (x64), download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.3/panZip.exe) and run it from a folder you can write to. Drag an archive into the window or press `Ctrl + O` to open it. The interface is in Simplified Chinese.
 
 | Task | How |
 | --- | --- |
@@ -132,7 +132,7 @@ panZip adds the Explorer submenu the first time you open the app or when an auto
 - Encrypt ZIP files with AES-256, hide file names in encrypted 7Z archives, split large archives into volumes or recover intact entries from damaged ZIP files.
 - Rename entries with `F2` or edit UTF-8 text with `Ctrl + Enter` in unencrypted ZIP, ZIPX and 7Z archives. panZip keeps a backup before writing changes.
 
-Windows 2.5.2 opens encrypted and split RAR archives directly. Keep the parts together and open any volume. Choose **工具 → 使用密码打开** to preview encrypted files.
+Windows 2.5.3 opens encrypted and split RAR archives directly. Keep the parts together and open any volume. Choose **工具 → 使用密码打开** to preview encrypted files.
 
 Parallel ZIP extraction supports up to 64 workers for archives with multiple files. The ZIP worker limit does not apply to 7Z.
 
@@ -184,7 +184,7 @@ Press `F5` to check the archive. Try **工具 → 兼容模式解压** for compa
 <details>
 <summary>Why does Windows show an unknown publisher?</summary>
 
-Windows may show an unknown publisher warning because the EXE has no Authenticode signature. Before running it, compare the result of the following command with the [release checksum](https://github.com/javahbp-cpu/panZip/releases/tag/v2.5.2).
+Windows may show an unknown publisher warning because the EXE has no Authenticode signature. Before running it, compare the result of the following command with the [release checksum](https://github.com/javahbp-cpu/panZip/releases/tag/v2.5.3).
 
 ```powershell
 Get-FileHash ./panZip.exe -Algorithm SHA256
@@ -199,7 +199,9 @@ The app checks GitHub on startup and every 30 minutes. Choose **下载更新** t
 
 **暂不更新** skips reminders for that version. To reconsider, use **工具 → 检查更新**. Turn scheduled checks off under **工具 → 自动检查更新**. Explorer compression and extraction jobs and command-line tasks skip these checks.
 
-If the menu is missing or a command fails, open **工具 → 右键菜单诊断**. Use **菜单设置** to make changes, **重新检查** to check again or **复制报告** to copy the local report. No report is uploaded automatically. If files are missing, choose **修复**. If Shift + F10 still shows no panZip entry, choose **切换兼容菜单** for a fixed menu that works with one file or folder at a time. Switch back for multiple selections and custom commands. Removing the menu keeps it off across updates since 2.4.1.
+If the menu is missing or a command fails, open **工具 → 右键菜单诊断**. Choose **开始复现**, try the menu in Explorer, then choose **结束复现**. panZip compares the two snapshots and checks Windows events from that interval. **导入火绒日志** accepts common CSV, TSV and field-based text exports up to 8 MiB. Choose **复制报告** to copy the local report. No logs are uploaded.
+
+Use **菜单设置** to make changes. If files are missing, choose **修复**. If Shift + F10 still shows no panZip entry, choose **切换兼容菜单** for a fixed menu that works with one file or folder at a time. Switch back for multiple selections and custom commands. Removing the menu keeps it off across updates since 2.4.1.
 
 panZip uses the current Windows user’s manual proxy and bypass list. If an older version times out, download the new EXE once.
 
@@ -228,9 +230,9 @@ Use `uname -m` to choose a build. DEB and RPM packages include DDE and Peony 3 i
 
 | CPU | DEB | RPM | Portable |
 | --- | --- | --- | --- |
-| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-amd64.tar.gz) |
-| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-arm64.tar.gz) |
-| LoongArch64 (new ABI) | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.2/panZip-1.5.1-linux-loong64.tar.gz) |
+| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.3/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.3/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.3/panZip-1.5.1-linux-amd64.tar.gz) |
+| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.3/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.3/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.3/panZip-1.5.1-linux-arm64.tar.gz) |
+| LoongArch64 (new ABI) | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.3/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.3/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.3/panZip-1.5.1-linux-loong64.tar.gz) |
 
 This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction and AES-256 ZIP creation. It uses libarchive for 7Z and has no automatic updater. [Library versions and Linux build instructions in Chinese](./linux/README.md)
 
@@ -261,7 +263,7 @@ python src/test_rar.py
 <details>
 <summary>Build the standalone RAR decoder</summary>
 
-Windows 2.5.2 reads common RAR archives from 1.x through RAR5 with panZip's own decoder. It supports encrypted files, encrypted filenames in RAR 3.x and later, solid archives and volumes named `.part2.rar` or `.r00`. Enter the password when extracting, or choose **工具 → 使用密码打开** before previewing files. The bundled 7-Zip engine has its RAR module disabled.
+Windows 2.5.3 reads common RAR archives from 1.x through RAR5 with panZip's own decoder. It supports encrypted files, encrypted filenames in RAR 3.x and later, solid archives and volumes named `.part2.rar` or `.r00`. Enter the password when extracting, or choose **工具 → 使用密码打开** before previewing files. The bundled 7-Zip engine has its RAR module disabled.
 
 The standalone C++17 example checks unencrypted, single-volume archives using only the standard library. It verifies file sizes and checksums without writing files. Exit codes are 0 for success, 2 for an unsupported feature and 3 for a read or verification failure.
 
@@ -294,7 +296,7 @@ Use a seekable binary stream with `inspect` and a callback with `extract`. The d
 
 panZip's own code is licensed under the [GNU General Public License, version 3 only](./LICENSE) (`GPL-3.0-only`). You may use and modify it, including for commercial purposes. When distributing original or modified versions, keep the license and copyright notices and provide corresponding source as required by GPLv3. You do not need to publish changes you make solely for your own use.
 
-Third-party components retain their own license terms. The 7-Zip components bundled with Windows 2.5.2 use LGPL and BSD licenses.
+Third-party components retain their own license terms. The 7-Zip components bundled with Windows 2.5.3 use LGPL and BSD licenses.
 
 ## Third-party components
 

@@ -1,17 +1,22 @@
 #pragma once
 #include <tlhelp32.h>
+#include "menu_evidence.hpp"
 
 namespace menuCheck {
 using namespace integration;
 struct Report{
  S details,advice;
  int issues=0;
- bool restricted=false;
+ bool restricted=false,oldOnly=false;
+ S settingsState,fileState,loaderState;
  void add(const S& label,const S& text,const S& tip={}){
   if(!tip.empty()){
    if(advice.empty())advice=tip;
    ++issues;
   }
+  if(label==L"桌面进程"||label==L"当前组件")loaderState+=text;
+  else if(label==L"菜单程序"||label==L"菜单组件"||label==L"组件校验")fileState+=text;
+  else if(label!=L"系统"&&label!=L"panZip")settingsState+=text;
   details+=(tip.empty()?L"    ":L"!  ")+label+L"    "+text+L"\r\n";
  }
  S summary()const{
@@ -70,6 +75,7 @@ void explorer(Report& r,const P& lib,bool standard){
    if(pathMatches(item.szExePath,lib))current=true;else old=true;
   }
  }while(Module32NextW(snapshot,&item));
+ r.oldOnly=old&&standard&&!current;
  if(old)r.add(L"桌面进程",L"检测到其他路径的菜单组件",standard&&!current?L"请保存工作，重新登录 Windows 后再检查菜单。":L"");
  if(standard)r.add(L"当前组件",current?L"桌面进程已加载":L"桌面进程暂未加载，不能据此判定拦截");
 }
@@ -214,23 +220,125 @@ Report inspectMenu(const P& dir,const P& source,string_view dll,bool system=true
  if(!r.advice.empty())r.details+=L"\r\n\r\n建议    "+r.advice;
  return r;
 }
-void refreshReport(HWND w){
- auto r=inspectMenu(folder(),executable,resource(210));
- SetDlgItemTextW(w,1704,L"复制报告");
- SetDlgItemTextW(w,1701,r.summary().c_str());SetDlgItemTextW(w,1702,r.details.c_str());
+// 比较时只公开哪一组状态发生了变化，不保存真实文件名、进程命令行或安全日志。
+struct Snapshot{
+ S registry,components,loader;
+ static Snapshot capture(const P& dir,const Report& r){
+  Snapshot x;
+  for(auto& key:{verb,handler,singleKeys[0],singleKeys[1]}){
+   HKEY k=nullptr;FILETIME stamp{};
+   auto error=RegOpenKeyExW(HKEY_CURRENT_USER,key.c_str(),0,KEY_QUERY_VALUE,&k);
+   if(!error){
+    error=RegQueryInfoKeyW(k,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,&stamp);
+    RegCloseKey(k);
+   }
+   x.registry+=to_wstring(error)+L":"+to_wstring(stamp.dwHighDateTime)+L":"+to_wstring(stamp.dwLowDateTime)+L";";
+  }
+  for(auto& path:{dir/L"panZip.exe",shellLibrary(dir)}){
+   WIN32_FILE_ATTRIBUTE_DATA a{};
+   bool ok=GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&a)!=FALSE;
+   x.components+=to_wstring(ok)+L":"+to_wstring(a.nFileSizeLow)+L":"+to_wstring(a.ftLastWriteTime.dwHighDateTime)+L":"+to_wstring(a.ftLastWriteTime.dwLowDateTime)+L";";
+  }
+  x.registry+=r.settingsState;x.components+=r.fileState;x.loader=r.loaderState;
+  return x;
+ }
+ S compare(const Snapshot& after)const{
+  S out;
+  if(registry!=after.registry)out+=L"注册项或菜单配置  ";
+  if(components!=after.components)out+=L"组件文件  ";
+  if(loader!=after.loader)out+=L"桌面资源管理器加载状态  ";
+  return out.empty()?L"复现前后未发现上述状态变化。\r\n":L"已确认变化    "+out+L"（无法据此识别修改者）\r\n";
+ }
+};
+void permissionChecks(Report& report,const P& dir){
+ // 仅请求访问权限，不创建文件、不写入注册表。
+ if(GetFileAttributesW(dir.c_str())!=INVALID_FILE_ATTRIBUTES){
+  Handle h(CreateFileW(dir.c_str(),FILE_ADD_FILE,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,
+                       FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+  if(h.h==INVALID_HANDLE_VALUE){
+   auto err=GetLastError();report.add(L"目录权限",L"未能取得新建文件权限，错误 "+to_wstring(err),policyTip);
+  }else report.add(L"目录权限",L"允许创建文件");
+ }
+ for(auto& key:{verb,handler}){
+  HKEY k=nullptr;
+  auto e=RegOpenKeyExW(HKEY_CURRENT_USER,key.c_str(),0,KEY_SET_VALUE,&k);
+  if(!e)RegCloseKey(k);
+  else if(e!=ERROR_FILE_NOT_FOUND&&e!=ERROR_PATH_NOT_FOUND)
+   report.add(L"注册表权限",S(key==verb?L"菜单入口":L"组件注册项")+L"无法取得写权限，错误 "+to_wstring(e),policyTip);
+ }
+ if(registrationError)report.add(L"本次运行",L"菜单写入曾失败，Windows 错误 "+to_wstring(registrationError),settingsTip);
 }
+struct Diagnosis{
+ Report report;
+ Snapshot before;
+ evidence::Window range{};
+ bool watching=false,compared=false;
+ S difference;
+ evidence::Result events,imported;
+ void show(HWND w)const{
+  using namespace evidence;
+  S details=L"检查时段    "+clockText(range.start)+L" 至 "+clockText(range.end)+L"\r\n"+difference;
+  S title;
+  if(watching)title=L"请在资源管理器选中文件，按 Shift + F10 复现问题，然后点「结束复现」。";
+  else if(events.hits||imported.hits)title=L"已确认有命中的安全记录。请对照时间与目标，核实是否与这次故障有关。";
+  else if(report.restricted)title=L"已确认存在菜单限制。请查看下方策略信息。";
+  else if(!imported.suspect.empty())title=L"高度疑似存在拦截。请在火绒安全日志中核对完整目标路径。";
+  else if(report.oldOnly)title=L"高度疑似仍在加载其他路径的组件。请核对菜单设置。";
+  else if(report.issues)title=report.summary();
+  else title=L"暂未确定原因。看不到菜单时，请点击「开始复现」或导入火绒安全日志。";
+  if(!watching){
+   if(!events.hits&&!imported.hits&&imported.suspect.empty())details+=L"暂未确定    尚无匹配的安全软件阻止证据。\r\n";
+   details+=events.text()+imported.text();
+   if(report.restricted)details+=L"已确认    检测到系统菜单限制，详见下方。\r\n";
+   if(report.oldOnly)details+=L"高度疑似    桌面进程仍加载其他路径的组件，未见当前版本。\r\n";
+  }
+  details+=L"\r\n"+report.details;
+  SetDlgItemTextW(w,1701,title.c_str());SetDlgItemTextW(w,1702,details.c_str());
+  SetDlgItemTextW(w,1704,L"复制报告");SetDlgItemTextW(w,1706,watching?L"结束复现":L"开始复现");
+  for(int id:{1703,1705,1707})EnableWindow(GetDlgItem(w,id),!watching);
+ }
+ void refresh(HWND w,bool start=false){
+  auto dir=folder();
+  auto until=evidence::now();
+  report=inspectMenu(dir,executable,resource(210));permissionChecks(report,dir);
+  auto state=Snapshot::capture(dir,report);
+  imported={};difference.clear();events={};
+  compared=watching&&!start;
+  if(start){before=state;range.start=evidence::now();range.end=range.start;}
+  else{
+   if(compared)difference=before.compare(state);
+   else range.start=until-600;
+   range.end=until;
+   evidence::Targets targets(dir);
+   for(auto& log:evidence::logs)evidence::scan(events,targets,range,log);
+  }
+  watching=start;show(w);
+ }
+ void load(HWND w){
+  auto text=evidence::openLog(w);if(text.empty())return;
+  imported=evidence::analyze(text,evidence::Targets(folder()),range);
+  show(w);
+ }
+};
 INT_PTR CALLBACK dialog(HWND w,UINT msg,WPARAM wp,LPARAM){
+ auto d=reinterpret_cast<Diagnosis*>(GetWindowLongPtrW(w,DWLP_USER));
  try{
-  if(msg==WM_INITDIALOG){refreshReport(w);return TRUE;}
-  if(msg==WM_COMMAND)switch(LOWORD(wp)){
+  if(msg==WM_INITDIALOG){
+   d=new Diagnosis;SetWindowLongPtrW(w,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
+   d->refresh(w);return TRUE;
+  }
+  if(msg==WM_NCDESTROY){SetWindowLongPtrW(w,DWLP_USER,0);delete d;return FALSE;}
+  if(msg==WM_COMMAND&&d)switch(LOWORD(wp)){
    case IDCANCEL:case IDOK:EndDialog(w,0);return TRUE;
-   case 1703:refreshReport(w);return TRUE;
+   case 1706:d->refresh(w,!d->watching);return TRUE;
+   case 1707:d->load(w);return TRUE;
+   case 1703:d->refresh(w);return TRUE;
    case 1704:{
     auto report=GetDlgItem(w,1702);auto before=GetClipboardSequenceNumber();
     SendMessageW(report,EM_SETSEL,0,-1);SendMessageW(report,WM_COPY,0,0);SendMessageW(report,EM_SETSEL,0,0);
     SetDlgItemTextW(w,1704,GetClipboardSequenceNumber()!=before?L"已复制":L"重试复制");return TRUE;
    }
-   case 1705:shellIntegration(w);refreshReport(w);return TRUE;
+   case 1705:shellIntegration(w);d->refresh(w);return TRUE;
   }
  }catch(...){MessageBoxW(w,failure().c_str(),L"右键菜单诊断",MB_ICONWARNING);return TRUE;}
  return FALSE;
