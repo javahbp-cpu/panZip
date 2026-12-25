@@ -4,7 +4,7 @@
 #include "test_registry.hpp"
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\2.5.3"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\2.5.4"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -52,7 +52,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.5.2",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.5.3",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -87,6 +87,12 @@ void testShellSync(const P& root){
  SendMessageW(view,WM_COMMAND,1706,0);
  auto session=reinterpret_cast<menuCheck::Diagnosis*>(GetWindowLongPtrW(view,DWLP_USER));
  check(session&&session->compared&&session->difference.find(L"注册项")!=S::npos&&IsWindowEnabled(GetDlgItem(view,1707)),L"before/after");
+ check(session->observer.hosts.empty(),L"observation ended");
+ SendMessageW(view,WM_COMMAND,1706,0);
+ check(!session->observer.hosts.count(GetCurrentProcessId()),L"diagnostic self-check excluded");
+ session->observer.deadline=0;
+ SendMessageW(view,WM_TIMER,menuCheck::Observer::timer,0);
+ check(!session->watching&&session->observer.hosts.empty(),L"observation timeout");
  shell::drop(shell::verb);
  DestroyWindow(view);
  flags(false,true);
@@ -483,7 +489,50 @@ void testExtraction(const P& root){
  }
  cout<<"Smart extraction, resume cleanup, name conflicts, space and text search PASS"<<endl;
 }
-int wmain(){
+// 在单独的非交互桌面打开真实的 Win32 弹出菜单，不触碰用户的资源管理器。
+int popupChild(bool match){
+ HWND owner=CreateWindowW(L"STATIC",L"",WS_POPUP,0,0,20,20,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+ auto menu=CreatePopupMenu();
+ if(!owner||!menu||!AppendMenuW(menu,MF_STRING,1,match?L"pan&Zip":L"panZip-other"))return 2;
+ if(!SetTimer(owner,1,1000,[](HWND,UINT,UINT_PTR,DWORD){EndMenu();}))return 3;
+ TrackPopupMenu(menu,TPM_NONOTIFY|TPM_RETURNCMD,50,50,0,owner,nullptr);
+ KillTimer(owner,1);DestroyMenu(menu);DestroyWindow(owner);
+ return 0;
+}
+void testPopup(){
+ S name=L"panZip-test-"+to_wstring(GetCurrentProcessId());
+ auto desk=CreateDesktopW(name.c_str(),nullptr,nullptr,0,GENERIC_ALL,nullptr);
+ check(desk!=nullptr,L"isolated desktop");
+ bool ok=false;
+ thread worker([&]{
+  if(!SetThreadDesktop(desk))return;
+  for(bool positive:{false,true}){
+   wchar_t exe[32768]{};GetModuleFileNameW(nullptr,exe,32768);
+   S line=quote(exe)+(positive?L" --popup-yes":L" --popup-no");
+   STARTUPINFOW si{sizeof(si)};si.lpDesktop=name.data();PROCESS_INFORMATION pi{};
+   if(!CreateProcessW(exe,line.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi))return;
+   Handle process(pi.hProcess),child(pi.hThread);
+   menuCheck::Observer observer;
+   auto& channel=observer.hosts[pi.dwProcessId];
+   if(!channel.start(pi.dwProcessId))return;
+   for(int i=0;i<80&&WaitForSingleObject(process,50)==WAIT_TIMEOUT;++i)observer.sample();
+   auto p=observer.result.popup;
+   cout<<"Popup matched="<<positive<<" seen="<<p.seen<<" readable="<<p.readable<<" found="<<p.found<<" visible="<<p.visible<<endl;
+   if(WaitForSingleObject(process,1000)!=WAIT_OBJECT_0||!p.readable||p.found!=positive||p.visible!=positive)return;
+  }
+  ok=true;
+ });
+ worker.join();CloseDesktop(desk);
+ check(ok,L"cross-process popup observation");
+ menuCheck::Observation o;o.standard=o.connected=true;
+ check(o.text().find(L"未捕获本版")!=S::npos,L"no calls");
+ o.calls.flags=menuTrace::Enabled;
+ check(!o.popup.visible&&o.summary().find(L"尚未确认显示")!=S::npos,L"enabled is not visible");
+ o.calls={menuTrace::Invoked|menuTrace::Failed,E_ACCESSDENIED};
+ check(o.text().find(L"0x80070005")!=S::npos,L"invocation HRESULT");
+}
+int wmain(int argc,wchar_t** argv){
+ if(argc==2&&S(argv[1]).starts_with(L"--popup-"))return popupChild(S(argv[1])==L"--popup-yes");
  namespace t=extraction;
  try{
   appInst=GetModuleHandleW(nullptr);
@@ -493,6 +542,7 @@ int wmain(){
   dpi=screenDpi();home=fs::current_path();engineDir=home/L"7zip-26.06-norar";
   Stage stage(home);
   testAssociations(stage.path);
+  testPopup();
   testEvidence();
   testShellSync(stage.path);
   testEngineCleanup(stage.path);

@@ -2,6 +2,7 @@
 #include "shell_install.hpp"
 
 #include "test_registry.hpp"
+#include "menu_trace.hpp"
 IShellItemArray* selectionOf(vector<P> files){
  vector<PIDLIST_ABSOLUTE> ids;
  for(auto& file:files){
@@ -45,7 +46,7 @@ void testShell(const P& root){
  }
  for(auto version:{"1.3.0","1.4.0","1.5.0","1.6.0","1.7.0"}){
   TestRegistry test;
-  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/2.5.3";
+  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/2.5.4";
   auto setupLegacy=[&]{
    fs::create_directories(prev);
    write(prev/L"FengZip.exe","old");write(prev/L"FengZipShell.dll","old");
@@ -66,15 +67,17 @@ void testShell(const P& root){
   check(integration::remove(prev)&&!fs::exists(prev),L"remove legacy menu");
   cout<<"shell "<<version<<" upgrade and failure rollback PASS"<<endl;
  }
- for(auto version:{"1.7.1","1.8.0","1.8.1","1.8.2","1.9.0","2.0.0","2.0.1","2.0.2","2.1.0","2.2.0","2.3.0","2.3.1","2.3.2","2.3.3","2.4.0","2.4.1","2.4.2","2.4.3","2.5.0","2.5.1","2.5.2"}){
+ for(auto version:{"1.7.1","1.8.0","1.8.1","1.8.2","1.9.0","2.0.0","2.0.1","2.0.2","2.1.0","2.2.0","2.3.0","2.3.1","2.3.2","2.3.3","2.4.0","2.4.1","2.4.2","2.4.3","2.5.0","2.5.1","2.5.2","2.5.3"}){
   TestRegistry test;
-  auto prev=root/L"panZip/Shell"/version,next=root/L"panZip/Shell/2.5.3";
+  auto prev=root/L"panZip/Shell"/version,next=root/L"panZip/Shell/2.5.4";
   integration::install(prev,self,dll);
   check(integration::previousFolder(next)==prev,L"detect panZip menu");
   check(integration::install(next,self,dll)&&!fs::exists(prev)&&integration::registered(next),L"upgrade panZip menu");
   check(integration::remove(next),L"remove panZip menu");
   cout<<"shell "<<version<<" upgrade PASS"<<endl;
  }
+ menuTrace::Reader trace,duplicate;
+ check(trace.start(GetCurrentProcessId())&&!duplicate.start(GetCurrentProcessId()),L"exclusive observation");
  HMODULE mod=LoadLibraryW((app/L"panZipShell.dll").c_str());check(mod,L"load dll");
  auto factory=(decltype(&DllGetClassObject))GetProcAddress(mod,"DllGetClassObject");
  auto unload=(decltype(&DllCanUnloadNow))GetProcAddress(mod,"DllCanUnloadNow");
@@ -84,6 +87,9 @@ void testShell(const P& root){
  f->Release();check(unload()==S_FALSE,L"lifetime");
  EXPCMDFLAGS flags;cmd->GetFlags(&flags);check(flags==ECF_HASSUBCOMMANDS,L"submenu");
  auto plain=selectionOf({a,b}),archives=selectionOf({zip,seven}),only=selectionOf({zip});
+ EXPCMDSTATE rootState;
+ check(cmd->GetState(nullptr,TRUE,&rootState)==S_OK&&rootState==ECS_HIDDEN,L"hidden without selection");
+ check(cmd->GetState(only,TRUE,&rootState)==S_OK&&rootState==ECS_ENABLED,L"root enabled");
  PWSTR label=nullptr;check(SUCCEEDED(cmd->GetTitle(plain,&label))&&S(label)==L"panZip",L"menu title");CoTaskMemFree(label);
  PWSTR icon=nullptr;check(SUCCEEDED(cmd->GetIcon(plain,&icon))&&S(icon)==(app/L"panZip.exe").wstring()+L",0",L"icon");CoTaskMemFree(icon);
  {
@@ -101,6 +107,13 @@ void testShell(const P& root){
   item->Release();
  }
  commands->Release();
+ {
+  using namespace menuTrace;
+  auto observed=trace.read();
+  check(observed.flags==(Created|Properties|Title|Enabled|Hidden|Enumerated|Returned|Available|Extract|Invoked|Started)&&!observed.error,L"menu trace");
+  check(cmd->Invoke(nullptr,nullptr)==E_INVALIDARG&&(trace.read().flags&Failed)&&trace.read().error==E_INVALIDARG,L"invoke failure");
+  cout<<"Shell trace: activation, title, selection, enumeration, dispatch and failure PASS"<<endl;
+ }
  auto order=menu::defaults();swap(order[0],order[7]);order[1]|=menu::hidden;
  check(menu::writeOrder(order)&&SUCCEEDED(cmd->EnumSubCommands(&commands)),L"menu reorder");
  for(auto value:order)if(!(value&menu::hidden)){

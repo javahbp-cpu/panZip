@@ -7,7 +7,7 @@ using namespace integration;
 struct Report{
  S details,advice;
  int issues=0;
- bool restricted=false,oldOnly=false;
+ bool restricted=false,oldOnly=false,standard=false;
  S settingsState,fileState,loaderState;
  void add(const S& label,const S& text,const S& tip={}){
   if(!tip.empty()){
@@ -172,6 +172,7 @@ Report inspectMenu(const P& dir,const P& source,string_view dll,bool system=true
   else r.add(L"菜单模式",single?L"兼容菜单，仅支持单选":L"标准菜单");
   if(!legacy(source).empty())r.add(L"旧版菜单",L"存在旧版单项命令",settingsTip);
  });
+ r.standard=!off&&!single&&!previous;
  if(system)explorer(r,shellLibrary(dir),!off&&!single);
  policies(r,single);
  if(!off&&!previous){
@@ -218,6 +219,7 @@ Report inspectMenu(const P& dir,const P& source,string_view dll,bool system=true
  r.details+=L"\r\n在 Windows 11 上，选中文件后按 Shift + F10 或点“显示更多选项”。\r\n";
  if(!single)r.details+=r.restricted?L"请检查系统策略和防护日志。":L"解压命令只对支持的压缩包显示。仍看不到菜单时，请检查防护日志或试用兼容菜单。";
  if(!r.advice.empty())r.details+=L"\r\n\r\n建议    "+r.advice;
+ r.details+=L"\r\n";
  return r;
 }
 // 比较时只公开哪一组状态发生了变化，不保存真实文件名、进程命令行或安全日志。
@@ -268,7 +270,11 @@ void permissionChecks(Report& report,const P& dir){
  }
  if(registrationError)report.add(L"本次运行",L"菜单写入曾失败，Windows 错误 "+to_wstring(registrationError),settingsTip);
 }
+}
+#include "menu_observer.hpp"
+namespace menuCheck {
 struct Diagnosis{
+ Observer observer;
  Report report;
  Snapshot before;
  evidence::Window range{};
@@ -279,14 +285,16 @@ struct Diagnosis{
   using namespace evidence;
   S details=L"检查时段    "+clockText(range.start)+L" 至 "+clockText(range.end)+L"\r\n"+difference;
   S title;
-  if(watching)title=L"请在资源管理器选中文件，按 Shift + F10 复现问题，然后点「结束复现」。";
+  if(watching)title=L"单选本地 ZIP，按 Shift + F10 停留一秒。看到 panZip 请展开，再点「结束复现」。";
   else if(events.hits||imported.hits)title=L"已确认有命中的安全记录。请对照时间与目标，核实是否与这次故障有关。";
   else if(report.restricted)title=L"已确认存在菜单限制。请查看下方策略信息。";
   else if(!imported.suspect.empty())title=L"高度疑似存在拦截。请在火绒安全日志中核对完整目标路径。";
   else if(report.oldOnly)title=L"高度疑似仍在加载其他路径的组件。请核对菜单设置。";
   else if(report.issues)title=report.summary();
+  else if(compared)title=observer.result.summary();
   else title=L"暂未确定原因。看不到菜单时，请点击「开始复现」或导入火绒安全日志。";
   if(!watching){
+   if(compared)details+=observer.result.text()+L"\r\n";
    if(!events.hits&&!imported.hits&&imported.suspect.empty())details+=L"暂未确定    尚无匹配的安全软件阻止证据。\r\n";
    details+=events.text()+imported.text();
    if(report.restricted)details+=L"已确认    检测到系统菜单限制，详见下方。\r\n";
@@ -300,11 +308,12 @@ struct Diagnosis{
  void refresh(HWND w,bool start=false){
   auto dir=folder();
   auto until=evidence::now();
+  if(watching)observer.stop(w);
   report=inspectMenu(dir,executable,resource(210));permissionChecks(report,dir);
   auto state=Snapshot::capture(dir,report);
   imported={};difference.clear();events={};
   compared=watching&&!start;
-  if(start){before=state;range.start=evidence::now();range.end=range.start;}
+  if(start){observer.start(w,report.standard);before=state;range.start=evidence::now();range.end=range.start;}
   else{
    if(compared)difference=before.compare(state);
    else range.start=until-600;
@@ -326,6 +335,11 @@ INT_PTR CALLBACK dialog(HWND w,UINT msg,WPARAM wp,LPARAM){
   if(msg==WM_INITDIALOG){
    d=new Diagnosis;SetWindowLongPtrW(w,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
    d->refresh(w);return TRUE;
+  }
+  if(msg==WM_TIMER&&wp==Observer::timer&&d&&d->watching){
+   if(GetTickCount64()>=d->observer.deadline)d->refresh(w);
+   else d->observer.sample();
+   return TRUE;
   }
   if(msg==WM_NCDESTROY){SetWindowLongPtrW(w,DWLP_USER,0);delete d;return FALSE;}
   if(msg==WM_COMMAND&&d)switch(LOWORD(wp)){

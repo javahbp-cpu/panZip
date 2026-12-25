@@ -5,6 +5,7 @@
 #include <atomic>
 #include <memory>
 #include "shell_actions.hpp"
+#include "menu_trace.hpp"
 
 namespace {
 using namespace menu;
@@ -47,11 +48,14 @@ class Command final:public ComObject<IExplorerCommand>{
 public:
  explicit Command(Action a):id(a){}
  HRESULT STDMETHODCALLTYPE GetTitle(IShellItemArray*,LPWSTR* out) override{
-  return out?SHStrDupW(items[id].title,out):E_POINTER;
+  auto hr=out?SHStrDupW(items[id].title,out):E_POINTER;
+  if(id==Root&&SUCCEEDED(hr))menuTrace::mark(menuTrace::Title);
+  return hr;
  }
  HRESULT STDMETHODCALLTYPE GetIcon(IShellItemArray*,LPWSTR* out) override{
   if(!out)return E_POINTER;
   *out=nullptr;if(id!=Root)return E_NOTIMPL;
+  menuTrace::mark(menuTrace::Properties);
   try{return SHStrDupW((application().wstring()+L",0").c_str(),out);}catch(...){return E_FAIL;}
  }
  HRESULT STDMETHODCALLTYPE GetToolTip(IShellItemArray*,LPWSTR* out) override{if(out)*out=nullptr;return E_NOTIMPL;}
@@ -61,6 +65,15 @@ public:
  }
  HRESULT STDMETHODCALLTYPE GetState(IShellItemArray* files,BOOL slow,EXPCMDSTATE* state) override{
   if(!state)return E_POINTER;
+  auto hr=selectionState(files,slow,state);
+  if(id==Root){
+   if(FAILED(hr))menuTrace::mark(menuTrace::StateFailed,hr);
+   else menuTrace::mark(*state==ECS_ENABLED?menuTrace::Enabled:menuTrace::Hidden);
+  }else if(hr==S_OK&&*state==ECS_ENABLED)
+   menuTrace::mark(menuTrace::Available|(id>=Here&&id<=Smart?menuTrace::Extract:0));
+  return hr;
+ }
+ HRESULT selectionState(IShellItemArray* files,BOOL slow,EXPCMDSTATE* state){
   *state=ECS_HIDDEN;
   try{
    DWORD n=0;if(!files||FAILED(files->GetCount(&n))||!n)return S_OK;
@@ -84,6 +97,12 @@ public:
   }catch(...){return E_FAIL;}
  }
  HRESULT STDMETHODCALLTYPE Invoke(IShellItemArray* files,IBindCtx*) override{
+  menuTrace::mark(menuTrace::Invoked);
+  auto hr=launch(files);
+  menuTrace::mark(SUCCEEDED(hr)?menuTrace::Started:menuTrace::Failed,hr);
+  return hr;
+ }
+ HRESULT launch(IShellItemArray* files){
   try{
    DWORD n=0;if(id==Root||!files||FAILED(files->GetCount(&n))||!n||(id==Open&&n!=1)||(id==Separate&&n<2))return E_INVALIDARG;
    auto exe=application();wstring cmd=L"\""+exe.wstring()+L"\" "+items[id].arg;
@@ -100,6 +119,7 @@ public:
  }
  HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS* flags) override{
   if(!flags)return E_POINTER;
+  if(id==Root)menuTrace::mark(menuTrace::Properties);
   *flags=id==Root?ECF_HASSUBCOMMANDS:ECF_DEFAULT;return S_OK;
  }
  HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand** out) override;
@@ -119,6 +139,7 @@ public:
    if(!out[i]){while(i)out[--i]->Release();return E_OUTOFMEMORY;}
    ++i;++index;
   }
+  if(i)menuTrace::mark(menuTrace::Returned);
   if(fetched)*fetched=i;
   return i==n?S_OK:S_FALSE;
  }
@@ -135,14 +156,18 @@ public:
 HRESULT Command::EnumSubCommands(IEnumExplorerCommand** out){
  if(!out)return E_POINTER;
  *out=nullptr;if(id!=Root)return E_NOTIMPL;
- *out=new(std::nothrow) Commands();return *out?S_OK:E_OUTOFMEMORY;
+ *out=new(std::nothrow) Commands();
+ if(*out)menuTrace::mark(menuTrace::Enumerated);
+ return *out?S_OK:E_OUTOFMEMORY;
 }
 class Factory final:public ComObject<IClassFactory>{
  HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer,REFIID iid,void** out) override{
   if(!out)return E_POINTER;
   *out=nullptr;if(outer)return CLASS_E_NOAGGREGATION;
   auto c=new(std::nothrow) Command(Root);if(!c)return E_OUTOFMEMORY;
-  auto hr=c->QueryInterface(iid,out);c->Release();return hr;
+  auto hr=c->QueryInterface(iid,out);c->Release();
+  if(SUCCEEDED(hr))menuTrace::mark(menuTrace::Created);
+  return hr;
  }
  HRESULT STDMETHODCALLTYPE LockServer(BOOL lock) override{locks+=lock?1:-1;return S_OK;}
 };
