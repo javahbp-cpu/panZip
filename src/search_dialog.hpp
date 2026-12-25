@@ -20,7 +20,7 @@ struct Dialog{
  int selected()const{return ListView_GetNextItem(list,-1,LVNI_SELECTED);}
  void status(const S& text){SetDlgItemTextW(w,Status,text.c_str());}
  void enable(){
-  for(int id:initializer_list<int>{Folder,Browse,Term,Recursive,IDOK})EnableWindow(GetDlgItem(w,id),!operation);
+  for(int id:initializer_list<int>{Folder,Browse,Term,Recursive,NameLabel,IDOK})EnableWindow(GetDlgItem(w,id),!operation);
   for(int id:{Show,Extract,Open})EnableWindow(GetDlgItem(w,id),!operation&&selected()>=0);
   EnableWindow(GetDlgItem(w,Stop),operation!=0);
  }
@@ -31,8 +31,8 @@ struct Dialog{
   move(PathLabel,m,m+px(5),px(62),px(22));
   move(Folder,left,m,width-px(164),px(28));
   move(Browse,r.right-m-px(90),m,px(90),px(28));
-  move(NameLabel,m,m+px(42),px(62),px(22));
-  move(Term,left,m+px(37),width-px(300),px(28));
+  move(NameLabel,m,m+px(37),px(90),px(96));
+  move(Term,m+px(98),m+px(37),width-px(334),px(28));
   move(Recursive,r.right-m-px(226),m+px(37),px(130),px(28));
   move(IDOK,r.right-m-px(90),m+px(37),px(90),px(28));
   move(Rows,m,px(92),width,bottom-px(137));
@@ -50,17 +50,25 @@ struct Dialog{
   w=dialog;list=GetDlgItem(w,Rows);
   SetWindowTheme(list,L"Explorer",nullptr);
   ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
+  ListView_SetImageList(list,ImageList_Create(px(2),px(26),ILC_COLOR32,1,1),LVSIL_SMALL);
   int col=0;
   for(auto name:{L"文件名",L"所在压缩包",L"包内目录",L"大小"}){
    LVCOLUMNW c{};c.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;c.pszText=(LPWSTR)name;c.cx=px(120);
    c.fmt=col==3?LVCFMT_RIGHT:LVCFMT_LEFT;ListView_InsertColumn(list,col,&c);col++;
   }
-  SendDlgItemMessageW(w,Term,EM_SETCUEBANNER,TRUE,(LPARAM)L"输入文件名的一部分，例如 合同 或 .xlsx");
+  for(auto name:{L"文件名",L"文本内容"})SendDlgItemMessageW(w,NameLabel,CB_ADDSTRING,0,(LPARAM)name);
+  SendDlgItemMessageW(w,NameLabel,CB_SETITEMHEIGHT,WPARAM(-1),px(23));
+  SendDlgItemMessageW(w,NameLabel,CB_SETCURSEL,0,0);
   SendDlgItemMessageW(w,Folder,EM_SETCUEBANNER,TRUE,(LPARAM)L"选择或输入要搜索的文件夹");
   if(current)SetDlgItemTextW(w,Folder,current->file.parent_path().c_str());
   CheckDlgButton(w,Recursive,BST_CHECKED);
   layout();enable();
-  status(L"按文件名搜索 ZIP、7Z、RAR、ZIPX、TAR、JAR 和 APK。双击结果预览图片或文本。");
+  hint();
+ }
+ bool content(){return SendDlgItemMessageW(w,NameLabel,CB_GETCURSEL,0,0)==1;}
+ void hint(){
+  SendDlgItemMessageW(w,Term,EM_SETCUEBANNER,TRUE,(LPARAM)(content()?L"输入正文关键词":L"例如 合同 或 .xlsx"));
+  status(content()?L"搜索 2 MiB 以内的常见文本文件，跳过加密内容。":L"双击搜索结果可预览图片或文本。");
  }
  void display(LVITEMW& item){
   if(size_t(item.iItem)>=rows.size()||!(item.mask&LVIF_TEXT)||!item.pszText)return;
@@ -84,8 +92,10 @@ struct Dialog{
  }
  void report(S label){
   flush();
-  status(label+L"    已检查 "+to_wstring(stats.scanned.load())+L" 个包    找到 "+to_wstring(rows.size())+
-   L" 个文件    跳过 "+to_wstring(stats.skipped.load())+L" 项    目录加密 "+to_wstring(stats.locked.load())+L" 个包");
+  S message=label+L"    已检查 "+to_wstring(stats.scanned.load())+L" 个包    找到 "+to_wstring(rows.size())+L" 个文件";
+  if(stats.skipped)message+=L"    跳过 "+to_wstring(stats.skipped.load())+L" 项";
+  if(stats.locked)message+=L"    目录加密 "+to_wstring(stats.locked.load())+L" 个包";
+  status(message);
  }
  void start(int op){
   if(operation)return;
@@ -93,10 +103,10 @@ struct Dialog{
   if(op==IDOK){
    P root=field(GetDlgItem(w,Folder));S key=field(GetDlgItem(w,Term));
    check(!root.empty()&&root.is_absolute(),L"请先选择搜索文件夹。");
-   check(key.find_first_not_of(L" \t")!=S::npos,L"请输入文件名或扩展名。");
+   check(key.find_first_not_of(L" \t")!=S::npos,L"请输入搜索关键词。");
    bool deep=IsDlgButtonChecked(w,Recursive)==BST_CHECKED;
-   work=[this,root,key,deep]{
-    scan(root,key,deep,stats,[this](Hit h){lock_guard lock(guard);incoming.push_back(std::move(h));});
+   work=[this,root,key,deep,body=content()]{
+    scan(root,key,deep,stats,[this](Hit h){lock_guard lock(guard);incoming.push_back(std::move(h));},body);
    };
    base=root;rows.clear();ListView_SetItemCountEx(list,0,0);
    stats.scanned=0;stats.skipped=0;stats.locked=0;stats.limited=false;
@@ -164,6 +174,7 @@ inline INT_PTR CALLBACK dialogProc(HWND w,UINT msg,WPARAM a,LPARAM b){
   if(msg==WM_GETMINMAXINFO){((MINMAXINFO*)b)->ptMinTrackSize={px(630),px(360)};return TRUE;}
   if(msg==WM_SIZE&&d->list&&a!=SIZE_MINIMIZED){d->layout();return TRUE;}
   if(msg==WM_CLOSE){d->command(IDCANCEL);return TRUE;}
+  if(msg==WM_COMMAND&&LOWORD(a)==NameLabel&&HIWORD(a)==CBN_SELCHANGE){d->hint();return TRUE;}
   if(msg==WM_COMMAND&&HIWORD(a)==BN_CLICKED){d->command(LOWORD(a));return TRUE;}
   if(msg==WM_TIMER&&a==1&&d->operation==IDOK){d->report(cancelTask?L"正在停止…":L"正在搜索…");return TRUE;}
   if(msg==Finished){d->finish();return TRUE;}

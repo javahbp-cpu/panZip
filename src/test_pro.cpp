@@ -38,6 +38,13 @@ void testSearch(const P& dir,const P& source){
   }
  }
  check(fs::exists(dir/L"结果/素材 (2)/说明.txt"),L"preserve both hits");
+ search::Stats body;hits.clear();
+ search::scan(root,L"ORIginAL",true,body,collect,true);
+ check(hits.size()==2&&body.locked==1&&body.skipped==1,L"text in ZIP and 7Z");
+ hits.clear();search::scan(root,L"libarchive",true,body,collect,true);
+ check(hits.size()==1&&hits.front().name==L"helloworld.txt",L"RAR text");
+ hits.clear();search::scan(root,L"说明.txt",true,body,collect,true);
+ check(hits.empty(),L"text does not match name");
  search::Stats noMatch;
  search::scan(root,L"素材",true,noMatch,[](auto){throw S(L"directory matched");});
  bool stopped=false;

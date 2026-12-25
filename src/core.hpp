@@ -156,6 +156,8 @@ Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false){
  args.insert(args.end(),{L"--",file.wstring()});
  Reply r=engine(args,false,{},96ull<<20,key);
  if(r.code&&r.data.find("password")!=string::npos){check(!key,L"密码不正确或目录不可读取。");a.locked=true;return a;}
+ if(r.code==2&&menu::part(file).number)
+  throw S(L"无法读取整组分卷。请检查末卷是否齐全，文件是否下载完整。\n")+file.filename().wstring();
  if(!salvage||r.code!=2||r.data.find("Path = ")==string::npos)success(r);
  a.fast=lower(file.extension().wstring())==L".zip";
  string& s=r.data;Entry e;bool active=false;set<S> names;
@@ -231,12 +233,14 @@ struct Stage{
 #include "seven_win.hpp"
 #include "zip_directory.hpp"
 #include "lha_writer.hpp"
+#include "volumes.hpp"
 bool layered(const P& path){
  S n=lower(path.filename().wstring());
  for(auto suffix:{L".tgz",L".tbz",L".tbz2",L".txz",L".tlz",L".tar.gz",L".tar.bz2",L".tar.xz",L".tar.zst",L".tar.lzma"})if(n.ends_with(suffix))return true;
  return false;
 }
 Archive inspect(P file,int cp=0,Key key={}){
+ file=volumes::resolve(file);
  static const set<S> extra={L".asar",L".br",L".lz4",L".uu",L".uue",L".xxe"};
  auto ext=lower(file.extension().wstring());
  if(ext==L".zip"&&!key&&!cp){
@@ -287,6 +291,33 @@ bool mappedZipWrite(HANDLE file,const unsigned char* data,DWORD size){
  check(copied&&unmapped,L"文件映射写入失败，请检查磁盘。");
  return true;
 }
+// 每个工作线程或一次全文搜索共用同一读取句柄及缓冲区。下一次读取前数据有效。
+struct ZipReader{
+ Handle f;
+ unique_ptr<libdeflate_decompressor,decltype(&libdeflate_free_decompressor)> dec{nullptr,libdeflate_free_decompressor};
+ unique_ptr<unsigned char[]> in,out;size_t ic=0,oc=0;
+ explicit ZipReader(const P& file):f(CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr)){
+  check(f.h!=INVALID_HANDLE_VALUE,L"无法读取源文件");
+ }
+ const unsigned char* read(const Entry& e){
+  LARGE_INTEGER where;where.QuadPart=e.offset;
+  check(SetFilePointerEx(f,where,nullptr,FILE_BEGIN),L"ZIP 偏移无效");
+  unsigned char head[30];readExact(f,head,30);auto word=[&](int i){return head[i]+256*head[i+1];};
+  check(!memcmp(head,"PK\003\004",4)&&!(word(6)&1)&&word(8)==(e.method==L"Store"?0:8),L"ZIP 文件头不一致，请尝试兼容解压。");
+  where.QuadPart=word(26)+word(28);check(SetFilePointerEx(f,where,nullptr,FILE_CURRENT),L"ZIP 文件头损坏");
+  if(ic<e.packed+1)in.reset(new unsigned char[ic=e.packed+1]);
+  readExact(f,in.get(),DWORD(e.packed));auto data=in.get();
+  if(word(8)==8){
+   if(!dec){dec.reset(libdeflate_alloc_decompressor());check(dec!=nullptr,L"可用内存不足");}
+   if(oc<e.size+1)out.reset(new unsigned char[oc=e.size+1]);
+   size_t used=0;
+   check(libdeflate_deflate_decompress_ex(dec.get(),in.get(),e.packed,out.get(),e.size,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==e.packed,L"解码失败\n"+e.name);
+   data=out.get();
+  }else check(e.size==e.packed,L"ZIP 数据长度不符");
+  if(libdeflate_crc32(0,data,e.size)!=e.crc)throw S(L"CRC 校验失败\n")+e.name;
+  return data;
+ }
+};
 void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing){
  vector<const Entry*> todo;set<P> dirs;U maxIn=0,maxOut=0;
  P lastDir;
@@ -314,27 +345,10 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
  workers=count;
  auto work=[&]{
   try{
-   Handle f(CreateFileW(a.file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
-   check(f.h!=INVALID_HANDLE_VALUE,L"无法读取源文件");
-   unique_ptr<libdeflate_decompressor,decltype(&libdeflate_free_decompressor)> dec(libdeflate_alloc_decompressor(),libdeflate_free_decompressor);
-   check(dec!=nullptr,L"可用内存不足");
-   unique_ptr<unsigned char[]> in,out;size_t ic=0,oc=0;
+   ZipReader reader(a.file);
    while(!failed){
     checkpoint();size_t index=pos++;if(index>=todo.size())break;
-    const auto& e=*todo[index];LARGE_INTEGER where;where.QuadPart=e.offset;
-    check(SetFilePointerEx(f,where,nullptr,FILE_BEGIN),L"ZIP 偏移无效");
-    unsigned char head[30];readExact(f,head,30);auto word=[&](int i){return head[i]+256*head[i+1];};
-    check(!memcmp(head,"PK\003\004",4)&&!(word(6)&1)&&word(8)==(e.method==L"Store"?0:8),L"ZIP 文件头不一致，请尝试兼容解压。");
-    where.QuadPart=word(26)+word(28);check(SetFilePointerEx(f,where,nullptr,FILE_CURRENT),L"ZIP 文件头损坏");
-    if(ic<e.packed+1)in.reset(new unsigned char[ic=e.packed+1]);
-    readExact(f,in.get(),DWORD(e.packed));auto data=in.get();
-    if(word(8)==8){
-     if(oc<e.size+1)out.reset(new unsigned char[oc=e.size+1]);
-     size_t used=0;
-     check(libdeflate_deflate_decompress_ex(dec.get(),in.get(),e.packed,out.get(),e.size,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==e.packed,L"解码失败\n"+e.name);
-     data=out.get();
-    }else check(e.size==e.packed,L"ZIP 数据长度不符");
-    if(libdeflate_crc32(0,data,e.size)!=e.crc)throw S(L"CRC 校验失败\n")+e.name;
+    const auto& e=*todo[index];auto data=reader.read(e);
     if(!testing){
      P path=root/e.name;
      // 大文件只顺序写入一次，提示系统及时回收已写回的缓存页。
@@ -360,30 +374,14 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
    }
   }catch(...){lock_guard lock(guard);if(!failed.exchange(true))error=current_exception();}
  };
- vector<jthread> pool;for(unsigned i=0;i<count;i++)pool.emplace_back(work);pool.clear();if(error)rethrow_exception(error);
+ vector<jthread> pool;for(unsigned i=1;i<count;i++)pool.emplace_back(work);
+ if(count)work();
+ pool.clear();if(error)rethrow_exception(error);
 }
-P publishTree(const Archive& a,const P& parent,const P& temp,menu::Action output){
- auto it=fs::directory_iterator(temp);check(it!=fs::directory_iterator{},L"压缩包中没有能提取的内容。");
- P from=it->path();bool single=++it==fs::directory_iterator{};
- // 已有同名目录时生成新名称，禁止将临时目录合并进用户文件。
- if(output==menu::Here){
-  // 先完成校验再移动顶层项目。重名时保留两份，不合并目录。
-  vector<P> paths;for(auto& item:fs::directory_iterator(temp))paths.push_back(item.path());
-  for(auto& path:paths){
-   auto dest=uniqueName(parent/path.filename(),fs::is_directory(path));
-   check(MoveFileW(path.c_str(),dest.c_str()),L"有项目未能保存，已移出的文件会保留。");
-  }
-  return parent;
- }
- if(output==menu::Folder)single=false;
- if(!single)from=temp;
- S stem=a.file.stem().wstring();if(a.inner&&lower(stem).ends_with(L".tar"))stem.resize(stem.size()-4);if(!safePath(stem))stem=L"解压结果";
- P dest=uniqueName(parent/(single?from.filename():P(stem)),fs::is_directory(from));
- check(MoveFileW(from.c_str(),dest.c_str()),L"无法保存结果，请检查目标目录是否可写。");
- return dest;
-}
-P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},bool compat=false,bool gui=true,function<void(P)> scanBeforePublish={},menu::Action output=menu::Smart){
+#include "publish.hpp"
+P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},bool compat=false,bool gui=true,function<void(P)> scanBeforePublish={},menu::Action output=menu::Smart,const outputFiles::Ask& ask={}){
  check(!a.locked||gui,L"加密目录需要在图形界面中输入密码。");
+ if(menu::part(a.file).number)volumes::resolve(a.file);
  check(fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,L"压缩包已被其他程序改动，请重新打开。");
  vector<const Entry*> list;U sum=0;
  if(subset.empty()){for(auto& e:a.files)list.push_back(&e);}
@@ -391,7 +389,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  for(auto e:list)sum+=e->size;
  totalBytes=sum;doneBytes=0;workers=0;
  unique_ptr<Stage> stage;P temp;
- if(!test){fs::create_directories(parent);check(sum<=fs::space(parent).available,L"目标磁盘空间不足。");stage=make_unique<Stage>(parent);temp=stage->path;}
+ if(!test){fs::create_directories(parent);outputFiles::space(sum,fs::space(parent).available);stage=make_unique<Stage>(parent);temp=stage->path;}
  if(a.seven&&!compat)sevenWin::extract(a,list,temp,test);
  else if(a.native)nativeRead::extract(a,list,temp,test);
  else if(a.fast&&!compat)fastExtract(a,list,temp,test);
@@ -419,7 +417,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  checkpoint();if(test)return {};
  if(scanBeforePublish)scanBeforePublish(temp);
  checkpoint();
- return publishTree(a,parent,temp,output);
+ return publishTree(a,parent,temp,output,ask,subset.empty());
 }
 #include "zip_writer.hpp"
 struct PackOptions{unsigned level=3,volumeMiB=0;};

@@ -93,7 +93,7 @@ inline P run(const Archive& a,const P& parent,Progress& progress){
  totalBytes=a.bytes;doneBytes=0;workers=0;
  progress.reused=0;progress.reusedBytes=0;progress.checking=false;
  checkpoint();
- if(!fs::exists(root))check(fs::space(parent).available>=a.bytes,L"目标磁盘空间不足。");
+ if(!fs::exists(root))outputFiles::space(a.bytes,fs::space(parent).available);
  bool fresh=fs::create_directory(root);directory(root);
  // 独占清单锁跨进程生效。只在新建的空目录内创建清单。
  Handle lock(CreateFileW(marker.c_str(),GENERIC_READ|DELETE|(fresh?GENERIC_WRITE:0),0,nullptr,
@@ -118,7 +118,7 @@ inline P run(const Archive& a,const P& parent,Progress& progress){
   progress.checking=true;
   pending=remaining(a,data,progress);
   progress.checking=false;
-  check(a.bytes-doneBytes.load()<=fs::space(parent).available,L"目标磁盘空间不足，已保留续解进度。");
+  outputFiles::space(a.bytes-doneBytes.load(),fs::space(parent).available);
  }
  fastExtract(a,pending,data,false);
  checkpoint();

@@ -60,7 +60,7 @@ struct Dialog{
   set<S> seen;
   for(auto& j:jobs)seen.insert(lower(j.file.wstring()));
   for(auto& path:paths){
-   auto file=fs::absolute(path).lexically_normal();
+   auto file=volumes::first(fs::absolute(path).lexically_normal());
    if(!seen.insert(lower(file.wstring())).second)continue;
    if(field(GetDlgItem(w,Folder)).empty())SetDlgItemTextW(w,Folder,file.parent_path().c_str());
    auto name=file.filename().wstring();
@@ -73,6 +73,7 @@ struct Dialog{
   w=dialog;list=GetDlgItem(w,Rows);
   SetWindowTheme(list,L"Explorer",nullptr);
   ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
+  ListView_SetImageList(list,ImageList_Create(px(2),px(26),ILC_COLOR32,1,1),LVSIL_SMALL);
   int i=0;
   for(auto name:{L"压缩包",L"状态",L"位置或说明"}){
    LVCOLUMNW c{};c.mask=LVCF_TEXT|LVCF_WIDTH;c.pszText=(LPWSTR)name;c.cx=px(120);
@@ -83,7 +84,7 @@ struct Dialog{
   layout();
   if(current){add({current->file});jobs.front().cp=current->cp;}
   enable();
-  status(L"普通 ZIP 停止后可续解。下次添加原包，选同一目录，点击「开始」。");
+  status(L"续解时选原包和原目录。分卷只需添加一次。");
  }
  void tick(){
   if(cancelTask){status(L"正在停止…");return;}

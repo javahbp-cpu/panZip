@@ -80,10 +80,13 @@ void pipeline(const sz::Producer& produce,const sz::Sink& consume){
 void extract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,string* preview=nullptr){
  ifstream in(a.file,ios::binary);check(bool(in),L"无法打开 7Z 文件。");
  vector<bool> selected(a.files.size());
- set<P> dirs;
+ set<P> dirs;P lastDir;
  for(auto e:entries){
   checkpoint();selected[size_t(e-a.files.data())]=true;
-  if(!testing)dirs.insert(e->dir?root/e->name:(root/e->name).parent_path());
+  if(!testing){
+   P dir=e->dir?root/e->name:(root/e->name).parent_path();
+   if(dir!=lastDir){dirs.insert(dir);lastDir=std::move(dir);}
+  }
  }
  for(const auto& dir:dirs){checkpoint();fs::create_directories(dir);}
  Handle dest;size_t active=SIZE_MAX;
@@ -97,7 +100,8 @@ void extract(const Archive& a,const vector<const Entry*>& entries,const P& root,
  };
  auto open=[&](size_t i){
   close();active=i;
-  dest.h=CreateFileW((root/a.files[i].name).c_str(),GENERIC_WRITE|FILE_WRITE_ATTRIBUTES,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+  DWORD flags=a.files[i].size>=(1u<<20)?FILE_FLAG_SEQUENTIAL_SCAN:FILE_ATTRIBUTE_NORMAL;
+  dest.h=CreateFileW((root/a.files[i].name).c_str(),GENERIC_WRITE|FILE_WRITE_ATTRIBUTES,0,nullptr,CREATE_NEW,flags,nullptr);
   check(dest.h!=INVALID_HANDLE_VALUE,L"无法创建文件："+a.files[i].name);
  };
  workers=1;

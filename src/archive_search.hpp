@@ -1,5 +1,6 @@
 #pragma once
 #include "core.hpp"
+#include "extras.hpp"
 
 namespace archiveSearch {
 // 不保留整个压缩包目录。操作前重新读目录并核对原包和命中项。
@@ -19,7 +20,40 @@ inline bool candidate(const P& path){
  auto ext=lower(path.extension().wstring());
  return ext==L".zip"||ext==L".7z"||ext==L".rar"||ext==L".zipx"||ext==L".tar"||ext==L".jar"||ext==L".apk";
 }
-inline void scan(const P& folder,S term,bool recursive,Stats& stats,const function<void(Hit)>& emit){
+// 固实 7Z 内的文本一次解码，按文件匹配。整块校验成功后再返回命中项。
+inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
+ vector<bool> selected(a.files.size()),hits(a.files.size());
+ unique_ptr<ZipReader> zip;
+ for(size_t i=0;i<a.files.size();++i){
+  checkpoint();auto& e=a.files[i];
+  if(e.dir||e.link||!e.size||!textFile(lower(P(e.name).extension().wstring())))continue;
+  if(e.enc||e.size>(2u<<20)){++stats.skipped;continue;}
+  if(a.seven){selected[i]=true;continue;}
+  try{
+   if(a.fast){
+    if(!zip)zip=make_unique<ZipReader>(a.file);
+    string bytes(reinterpret_cast<const char*>(zip->read(e)),size_t(e.size));
+    hits[i]=lower(decodeText(bytes)).find(term)!=S::npos;
+   }else{
+    Preview p;preview(a,e,p);hits[i]=lower(std::move(p.text)).find(term)!=S::npos;
+   }
+  }catch(const bad_alloc&){throw;}
+  catch(...){checkpoint();++stats.skipped;}
+ }
+ if(a.seven){
+  ifstream source(a.file,ios::binary);check(bool(source),L"无法读取压缩包。");
+  string bytes;
+  fengzip::seven::extract(source,*a.seven,selected,[&](size_t i,const unsigned char* data,size_t n){
+   bytes.append(reinterpret_cast<const char*>(data),n);
+   if(bytes.size()==a.files[i].size){
+    hits[i]=lower(decodeText(bytes)).find(term)!=S::npos;
+    bytes.clear();
+   }
+  },checkpoint);
+ }
+ return hits;
+}
+inline void scan(const P& folder,S term,bool recursive,Stats& stats,const function<void(Hit)>& emit,bool content=false){
  auto first=term.find_first_not_of(L" \t");
  check(first!=S::npos,L"请输入文件名或扩展名。");
  term=lower(term.substr(first,term.find_last_not_of(L" \t")-first+1));
@@ -49,7 +83,7 @@ inline void scan(const P& folder,S term,bool recursive,Stats& stats,const functi
     if(recursive&&wcscmp(data.cFileName,L".")&&wcscmp(data.cFileName,L".."))pending.push_back(dir/data.cFileName);
     continue;
    }
-   if(!candidate(data.cFileName))continue;
+   if(!candidate(data.cFileName)||menu::part(data.cFileName).number>1)continue;
    auto file=dir/data.cFileName;
    ++stats.scanned;
    Archive a;
@@ -57,13 +91,19 @@ inline void scan(const P& folder,S term,bool recursive,Stats& stats,const functi
    catch(const bad_alloc&){throw;}
    catch(...){checkpoint();++stats.skipped;continue;}
    if(a.locked){++stats.locked;continue;}
+   vector<bool> hits;
+   if(content){
+    try{hits=matching(a,term,stats);}
+    catch(const bad_alloc&){throw;}
+    catch(...){checkpoint();++stats.skipped;continue;}
+   }
    shared_ptr<const Source> source;
    for(size_t i=0;i<a.files.size();++i){
     checkpoint();
     const auto& e=a.files[i];
     if(e.dir||e.link)continue;
     auto pos=e.name.find_last_of(L"\\/");
-    if(lower(e.name.substr(pos==S::npos?0:pos+1)).find(term)==S::npos)continue;
+    if(content?!hits[i]:lower(e.name.substr(pos==S::npos?0:pos+1)).find(term)==S::npos)continue;
     // 限制结果行数和路径占用，防止宽泛搜索挤占过多内存。
     chars+=e.name.size()+(source?0:file.native().size());
     if(count>=10000||chars>8*1024*1024){stats.limited=true;return;}

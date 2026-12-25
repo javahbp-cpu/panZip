@@ -1,13 +1,18 @@
+#pragma once
 #include <wincred.h>
 #include <shlwapi.h>
 HWND win,listBox,query,progress;
 HINSTANCE appInst;
 S field(HWND w){int n=GetWindowTextLengthW(w);S s(n+1,0);GetWindowTextW(w,s.data(),n+1);s.resize(n);return s;}
 void warning(S s,HWND w=nullptr){MessageBoxW(w?w:win,s.c_str(),L"panZip",MB_OK|MB_ICONWARNING);}
-P pickFolder(S title,P initial={},HWND owner=win){
+P pickFolder(S title,P initial={},HWND owner=win,const S& summary={}){
  IFileOpenDialog* dialog=nullptr;P path;
  if(SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog)))){
   dialog->SetOptions(FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST);dialog->SetTitle(title.c_str());
+  IFileDialogCustomize* custom=nullptr;
+  if(!summary.empty()&&SUCCEEDED(dialog->QueryInterface(IID_PPV_ARGS(&custom)))){
+   custom->AddText(1700,summary.c_str());custom->Release();
+  }
   IShellItem* item=nullptr;
   if(!initial.empty()&&SUCCEEDED(SHCreateItemFromParsingName(initial.c_str(),nullptr,IID_PPV_ARGS(&item)))){dialog->SetFolder(item);item->Release();}
   if(SUCCEEDED(dialog->Show(owner))&&SUCCEEDED(dialog->GetResult(&item))){
@@ -19,7 +24,7 @@ P pickFolder(S title,P initial={},HWND owner=win){
 }
 vector<P> choose(bool archives,bool multi,HWND owner=win){
  vector<wchar_t> buf(65536);OPENFILENAMEW of{sizeof(of)};of.hwndOwner=owner;of.lpstrFile=buf.data();of.nMaxFile=DWORD(buf.size());
- of.lpstrFilter=archives?L"压缩文件\0*.zip;*.7z;*.rar;*.tar;*.gz;*.tgz;*.bz2;*.xz;*.iso;*.jar;*.cab;*.wim;*.001;*.apk;*.zipx;*.zst;*.lzma;*.xpi;*.msi;*.deb;*.rpm;*.txz;*.tbz;*.tbz2;*.tlz;*.lzma;*.arj;*.lzh;*.lha;*.exe;*.dmg;*.cpio;*.vhd;*.vhdx;*.vmdk;*.img;*.udf;*.chm;*.z;*.xar;*.zstd;*.br;*.asar;*.lz4;*.uu;*.uue;*.xxe\0所有文件\0*.*\0":L"所有文件\0*.*\0";
+ of.lpstrFilter=archives?L"压缩文件\0*.zip;*.7z;*.rar;*.tar;*.gz;*.tgz;*.bz2;*.xz;*.iso;*.jar;*.cab;*.wim;*.001;*.zip.???;*.7z.???;*.apk;*.zipx;*.zst;*.lzma;*.xpi;*.msi;*.deb;*.rpm;*.txz;*.tbz;*.tbz2;*.tlz;*.lzma;*.arj;*.lzh;*.lha;*.exe;*.dmg;*.cpio;*.vhd;*.vhdx;*.vmdk;*.img;*.udf;*.chm;*.z;*.xar;*.zstd;*.br;*.asar;*.lz4;*.uu;*.uue;*.xxe\0所有文件\0*.*\0":L"所有文件\0*.*\0";
  of.lpstrTitle=archives?L"打开压缩包":L"选择要压缩的文件";
  of.Flags=OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR|(multi?OFN_ALLOWMULTISELECT:0);
  vector<P> v;
@@ -210,15 +215,29 @@ INT_PTR CALLBACK viewDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  return FALSE;
 }
+inline bool textFile(const S& ext){
+ static const set<S> texts={L".txt",L".log",L".ini",L".md",L".csv",L".json",L".xml",L".java",L".cpp",L".py",L".yaml",L".yml",L".js",L".html",L".srt",L".css",L".sql",L".properties"};
+ return texts.contains(ext);
+}
+inline S decodeText(const string& data){
+ if(data.starts_with("\xff\xfe")){
+  S text((data.size()-2)/2,0);memcpy(text.data(),data.data()+2,text.size()*2);return text;
+ }
+ auto text=decode(data,MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,data.data(),int(data.size()),nullptr,0)?CP_UTF8:936);
+ if(!text.empty()&&text.front()==0xfeff)text.erase(0,1);
+ return text;
+}
 void preview(const Archive& ar,const Entry& e,Preview& p){
  S ext=lower(P(e.name).extension().wstring());
  static const set<S> images={L".jpg",L".jpeg",L".png",L".bmp",L".gif",L".tif",L".tiff"};
- static const set<S> texts={L".txt",L".log",L".ini",L".md",L".csv",L".json",L".xml",L".java",L".cpp",L".py",L".yaml",L".yml",L".js",L".html",L".srt",L".css",L".sql",L".properties"};
+
  bool pic=images.contains(ext);
- check(!e.dir&&(!e.enc||ar.key)&&(pic||texts.contains(ext)),L"请选择图片或文本。加密内容请先通过工具菜单输入密码。");
+ check(!e.dir&&(!e.enc||ar.key)&&(pic||textFile(ext)),L"请选择图片或文本。加密内容请先通过工具菜单输入密码。");
  check(e.size<=(pic?32ull:2ull)*1024*1024,L"文件过大，请解压后查看。");
  Reply r{};
- if(ar.seven)sevenWin::extract(ar,{&e},{},true,&r.data);
+ if(ar.fast){
+  ZipReader reader(ar.file);r.data.assign(reinterpret_cast<const char*>(reader.read(e)),size_t(e.size));
+ }else if(ar.seven)sevenWin::extract(ar,{&e},{},true,&r.data);
  else if(ar.native){
   ifstream in(ar.src(),ios::binary);r.data.resize(e.size);
   check(bool(in.seekg(streamoff(e.offset)).read(r.data.data(),e.size)),L"预览读取失败。");
@@ -238,11 +257,8 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  }else{
   auto& data=r.data;p.entry=e.name;p.lf=data.find("\r\n")==string::npos;p.bom=data.starts_with("\xef\xbb\xbf");
   if(p.editing)check(data.empty()||(data.find('\0')==string::npos&&MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,data.data(),int(data.size()),nullptr,0)>0),L"仅支持编辑 UTF-8 文本。");
-  if(data.starts_with("\xff\xfe"))p.text.assign((wchar_t*)(data.data()+2),(data.size()-2)/2);
-  else {if(data.starts_with("\xef\xbb\xbf"))data.erase(0,3);
-   S text=decode(data,MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,data.data(),int(data.size()),nullptr,0)?CP_UTF8:936);
-   for(wchar_t c:text){if(c=='\n'&&!p.text.ends_with(L"\r"))p.text+=L'\r';p.text+=c;}
-  }
+  auto text=decodeText(data);
+  for(wchar_t c:text){if(c=='\n'&&!p.text.ends_with(L"\r"))p.text+=L'\r';p.text+=c;}
  }
 }
 void scan(P file){

@@ -1,0 +1,81 @@
+#pragma once
+namespace outputFiles {
+enum Decision{Cancel,Keep,Skip,Replace};
+struct Conflict{
+ P path;bool directory,canReplace;
+ WIN32_FILE_ATTRIBUTE_DATA existing{},incoming{};
+};
+using Ask=function<Decision(const Conflict&)>;
+inline bool attributes(const P& path,WIN32_FILE_ATTRIBUTE_DATA& info){
+ return GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&info)!=FALSE;
+}
+inline bool ordinary(const WIN32_FILE_ATTRIBUTE_DATA& info){
+ return !(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_READONLY));
+}
+inline U bytes(const WIN32_FILE_ATTRIBUTE_DATA& info){return (U(info.nFileSizeHigh)<<32)|info.nFileSizeLow;}
+inline void space(U need,U available){
+ if(need>available)throw S(L"磁盘空间不足\n需要 ")+sizeText(need)+L"，可用 "+sizeText(available)+L"。";
+}
+// 只折叠顶层连续同名且没有兄弟项的目录。显式指定输出结构或提取选中项时保留原路径。
+inline P collapse(P from){
+ while(fs::is_directory(from)){
+  checkpoint();
+  auto it=fs::directory_iterator(from);
+  if(it==fs::directory_iterator{})break;
+  P child=it->path();
+  if(lower(child.filename().wstring())!=lower(from.filename().wstring())||
+     ++it!=fs::directory_iterator{}||!fs::is_directory(child))break;
+  from=std::move(child);
+ }
+ return from;
+}
+inline P save(const Archive& a,const P& from,P dest,const Ask& ask){
+ bool folder=fs::is_directory(from);
+ Conflict conflict{dest,folder,false};
+ if(ask&&attributes(dest,conflict.existing)){
+  error_code ec;
+  conflict.canReplace=!folder&&ordinary(conflict.existing)&&attributes(from,conflict.incoming)&&
+   !fs::equivalent(dest,a.file,ec)&&!ec&&!menu::part(dest).number;
+  auto answer=ask(conflict);
+  checkpoint();
+  if(answer==Skip)return {};
+  if(answer==Replace){
+   // 确认时目标若已变化就停止，目录、链接和源包始终不允许覆盖。
+   WIN32_FILE_ATTRIBUTE_DATA now{};
+   check(conflict.canReplace&&attributes(dest,now)&&ordinary(now)&&bytes(now)==bytes(conflict.existing)&&
+         !CompareFileTime(&now.ftLastWriteTime,&conflict.existing.ftLastWriteTime)&&
+         !CompareFileTime(&now.ftCreationTime,&conflict.existing.ftCreationTime)&&!fs::equivalent(dest,a.file),
+         L"目标文件已改变或不允许覆盖，请重新解压。");
+   check(MoveFileExW(from.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING),L"无法替换文件，请检查文件是否正在使用。");
+   return dest;
+  }
+  if(answer!=Keep){cancelTask=true;checkpoint();}
+ }
+ dest=uniqueName(dest,folder);
+ check(MoveFileW(from.c_str(),dest.c_str()),L"无法保存解压结果，请检查目标目录。");
+ return dest;
+}
+} // namespace outputFiles
+inline P publishTree(const Archive& a,const P& parent,const P& temp,menu::Action output,
+                     const outputFiles::Ask& ask={},bool full=true){
+ auto it=fs::directory_iterator(temp);check(it!=fs::directory_iterator{},L"压缩包中没有能提取的内容。");
+ P from=it->path();bool single=++it==fs::directory_iterator{};
+ if(output==menu::Here){
+  vector<P> paths;for(auto& item:fs::directory_iterator(temp))paths.push_back(item.path());
+  bool saved=false;
+  for(auto& path:paths){
+   checkpoint();
+   if(!outputFiles::save(a,path,parent/path.filename(),ask).empty())saved=true;
+  }
+  return saved?parent:P{};
+ }
+ single=single&&output!=menu::Folder;
+ auto name=single?from.filename():P(volumes::stem(a));
+ if(!single)from=temp;
+ else if(full)from=outputFiles::collapse(from);
+ auto dest=outputFiles::save(a,from,parent/name,ask);
+ // 续解工作区只允许移除本次产生的空外层目录。
+ if(!dest.empty()&&from!=temp)
+  for(P p=from.parent_path();p!=temp&&!p.empty();p=p.parent_path())if(!RemoveDirectoryW(p.c_str()))break;
+ return dest;
+}

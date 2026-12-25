@@ -23,6 +23,7 @@ P lastResult;
 #include "task_dialog.hpp"
 #include "pack_dialog.hpp"
 #include "menu_dialog.hpp"
+#include "extract_dialog.hpp"
 ULONGLONG started;
 struct DocumentEdit{shared_ptr<Stage> stage; P path;S name;U size=0;fs::file_time_type modified;};
 struct Result{shared_ptr<DocumentEdit> document;S msg,error;P path;shared_ptr<Archive> opened;shared_ptr<Preview> view;};
@@ -168,12 +169,19 @@ void compressFiles(vector<P> src,bool adv,bool secure=false,bool separate=false)
 }
 void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::Smart){
  if(files.empty())return;
+ files=volumes::group(files);
  P parent;if(!test&&!quick){parent=pickFolder(L"解压到此文件夹（自动整理，重名保留两份）",files[0].parent_path());if(parent.empty())return;}
  begin(test?L"批量测试":L"批量解压",[=](Result& r){
   size_t count=0;S failures;
   for(auto& p:files){
    checkpoint();
-   try{auto a=inspect(p);r.path=unpack(a,quick?p.parent_path():parent,test,{},false,true,{},output);count++;}
+   try{
+    auto a=inspect(p);
+    // 单包由用户决定重名处理，批量任务不等待弹窗。
+    r.path=unpack(a,quick?p.parent_path():parent,test,{},false,true,{},output,files.size()==1?outputFiles::Ask(extractionUI::ask):outputFiles::Ask{});
+    if(!test&&r.path.empty()){r.msg=L"已跳过";return;}
+    count++;
+   }
    catch(...){checkpoint();if(failures.size()<1800)failures+=L"\n"+p.filename().wstring()+L" · "+failure().substr(0,180);}
   }
   if(files.size()>1&&!test&&!quick)r.path=parent;
@@ -231,6 +239,7 @@ void popup(vector<pair<int,S>> items,POINT pt){
 void dropped(vector<P> files){
  if(files.empty()||busy)return;
  bool archives=all_of(files.begin(),files.end(),[](auto& p){return menu::archive(p)&&!fs::is_directory(p);});
+ if(archives)files=volumes::group(files);
  if(archives&&files.size()==1)load(files[0]);else if(archives)batch(files,false);else compressFiles(files,false);
 }
 void dragSelection(){
@@ -335,7 +344,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   2.1.0   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   2.2.0   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
  if(id==CUSTOM_MENU){menuEditor::show();return;}
  if(id==SHELLMENU){shellIntegration(win);return;}
  if(id==HELPDOC||id==LICENSES){
@@ -395,11 +404,12 @@ void command(int id){
  }
  if(id==TEST||id==EXTRACT||id==QUICK||id==CHOSEN||id==COMPAT||id==SCANNED){
   vector<int> selected;if(id==CHOSEN){selected=expanded();if(selected.empty()){warning(L"请先选中要提取的项目。");return;}}
-  P parent=a->file.parent_path();if(id!=TEST&&id!=QUICK)parent=pickFolder(L"选择解压位置（自动整理，重名保留两份）",parent);
+  P parent=a->file.parent_path();if(id!=TEST&&id!=QUICK)parent=pickFolder(L"选择解压位置",parent,win,extractionUI::summary(*a,selected));
   if(parent.empty())return;
   begin(id==TEST?L"测试":L"解压",[=](Result& r){
    if(id==SCANNED)scan(a->file);
-   r.path=unpack(*a,parent,id==TEST,selected,id==COMPAT,true,id==SCANNED?scan:std::function<void(P)>{});r.msg=id==TEST?L"完整性测试通过":L"解压完成";
+   r.path=unpack(*a,parent,id==TEST,selected,id==COMPAT,true,id==SCANNED?scan:std::function<void(P)>{},menu::Smart,extractionUI::ask);
+   r.msg=id==TEST?L"完整性测试通过":r.path.empty()?L"已跳过":L"解压完成";
   });
  }
 }
@@ -456,6 +466,11 @@ void paintButton(DRAWITEMSTRUCT* info){
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  try{
  switch(m){
+ case extractionUI::conflictMessage:{
+  if(cancelTask)return outputFiles::Cancel;
+  auto result=DialogBoxParamW(appInst,MAKEINTRESOURCEW(109),w,extractionUI::conflictProc,b);
+  check(result!=-1,L"无法打开重名处理窗口。");return result;
+ }
  case WM_CREATE:{
   win=w;auto font=[](int n,const wchar_t* family=L"Microsoft YaHei UI",int weight=400){return CreateFontW(-px(n),0,0,0,weight,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,family);};
   body=font(14);small=font(13);symbol=font(23,L"Segoe MDL2 Assets");big=font(18,L"Microsoft YaHei UI",500);

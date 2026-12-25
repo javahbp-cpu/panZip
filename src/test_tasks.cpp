@@ -8,7 +8,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.0.2",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.1.0",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  auto sync=[&]{return shell::syncEnabled(dir,source,dll);};
  check(!sync()&&!fs::exists(dir),L"never enabled");
@@ -91,7 +91,22 @@ void testPacking(const P& root){
   check(first.parent_path()!=again.parent_path()&&first.filename()==L"part"+ext+L".001"&&
         fs::file_size(first)==1048576&&fs::exists(first.parent_path()/(L"part"+ext+L".003")),L"volume group");
   success(engine({L"t",L"--",first.wstring()}));
-  unpack(inspect(again),root,true);
+  auto second=first.parent_path()/(L"part"+ext+L".002"),third=first.parent_path()/(L"part"+ext+L".003");
+  auto parts=volumes::group({third,first,second,again});
+  check(parts==vector<P>{first,again}&&menu::archive(second),L"group split parts");
+  auto archive=inspect(third);
+  check(archive.file==first&&volumes::stem(archive)==L"part",L"find first part");
+  unpack(archive,root,true);unpack(inspect(again),root,true);
+  auto last=again.parent_path()/(L"part"+ext+L".003");
+  fs::remove(last);bool tail=false;
+  try{inspect(again);}catch(const S& e){tail=e.find(L"末卷")!=S::npos;}
+  check(tail,L"incomplete last volume");
+  fs::remove(second);bool gap=false;
+  try{inspect(first);}catch(const S& e){gap=e.find(L".002")!=S::npos;}
+  check(gap,L"missing middle volume");
+  fs::remove(first);bool missing=false;
+  try{inspect(third);}catch(const S& e){missing=e.find(L".001")!=S::npos;}
+  check(missing,L"missing first volume");
  }
  vector<pair<int,S>> tools={{CLEAR,L"close"},{CPAUTO,L"encoding"},{CUSTOM_MENU,L"customize"}};
  auto menuHandle=buildMenu(tools);
@@ -110,6 +125,62 @@ void testPacking(const P& root){
  check(editor.order==menu::defaults(),L"reset order");DestroyWindow(w);
  cout<<"Compression dialog, preferences, separate archives, ZIP/7Z volumes and menu editor PASS"<<endl;
 }
+void testExtraction(const P& root){
+ using namespace outputFiles;
+ P source=root/L"source",out=root/L"target";
+ fs::create_directories(source/L"资料/资料/资料");fs::create_directory(out);
+ auto file=source/L"资料/资料/资料/清单.txt";
+ ofstream(file)<<"list";
+ auto a=inspect(pack({source/L"资料"},root/L"项目.zip"));
+ check(extractionUI::summary(a,{}).find(L"资料\\")!=S::npos,L"output summary");
+ auto simple=unpack(a,out);
+ check(fs::exists(simple/L"清单.txt")&&!fs::exists(simple/L"资料"),L"collapse");
+ auto folder=unpack(a,out,false,{},false,false,{},menu::Folder);
+ check(fs::exists(folder/L"资料/资料/资料/清单.txt"),L"preserve explicit folder");
+ resumeZip::Progress progress;
+ auto resumed=resumeZip::run(a,out,progress);
+ check(fs::exists(resumed/L"清单.txt")&&!fs::exists(resumeZip::workspace(a.file,out)),L"resume cleanup");
+ ofstream(source/L"资料/说明.txt")<<"keep";
+ auto branches=unpack(inspect(pack({source/L"资料"},root/L"分支.zip")),out);
+ check(fs::exists(branches/L"说明.txt")&&fs::exists(branches/L"资料/资料/清单.txt"),L"sibling preserved");
+ auto zip=inspect(pack({file},root/L"冲突.zip"));
+ auto dest=out/file.filename();ofstream(dest)<<"original";
+ auto run=[&](Ask ask){return unpack(zip,out,false,{},false,false,{},menu::Smart,ask);};
+ check(run([](auto&){return Skip;}).empty()&&fs::file_size(dest)==8,L"skip");
+ auto kept=run([](auto&){return Keep;});
+ check(fs::file_size(kept)==4&&fs::file_size(dest)==8,L"keep");
+ bool changed=false;
+ try{run([&](auto&){ofstream(dest)<<"newer";return Replace;});}catch(const S&){changed=true;}
+ check(changed&&fs::file_size(dest)==5,L"changed destination");
+ check(run([&](auto& c){
+  check(c.canReplace&&bytes(c.existing)==5&&bytes(c.incoming)==4,L"comparison");
+  auto w=CreateDialogParamW(appInst,MAKEINTRESOURCEW(109),nullptr,extractionUI::conflictProc,(LPARAM)&c);
+  check(w&&field(GetDlgItem(w,extractionUI::Name))==dest.wstring()&&!IsWindowVisible(w),L"conflict UI");
+  DestroyWindow(w);return Replace;
+ })==dest&&fs::file_size(dest)==4,L"replace");
+ bool cancelled=false;
+ try{run([](auto&){return Cancel;});}catch(const S&){cancelled=cancelTask;}
+ cancelTask=false;check(cancelled&&fs::file_size(dest)==4,L"cancel");
+ bool blocked=false;
+ try{save(zip,kept,zip.file,[](auto&){return Replace;});}catch(const S&){blocked=true;}
+ check(blocked&&fs::exists(kept)&&inspect(zip.file).bytes==4,L"protect source");
+ bool insufficient=false;
+ try{outputFiles::space(2048,1024);}catch(const S& e){insufficient=e.find(L"可用")!=S::npos;}
+ check(insufficient,L"space");
+ check(volumes::first(L"sample.part03.rar")==L"sample.part01.rar"&&!menu::archive(L"report.202"),L"RAR part");
+ ofstream(source/L"sample.part01.rar")<<"test";
+ check(volumes::first(source/L"sample.part10.rar")==source/L"sample.part01.rar",L"padded RAR");
+ auto text=source/L"正文";fs::create_directory(text);
+ for(int i=0;i<4;i++)ofstream(text/(to_wstring(i)+L".txt"),ios::binary)<<string(32000,'x')<<utf8(L"中文搜索");
+ ofstream(text/L"big.log",ios::binary)<<string((2u<<20)+1,'x')<<utf8(L"中文搜索");
+ for(S ext:{L".zip",L".7z"}){
+  auto archive=inspect(pack({text},root/(L"正文"+ext)));
+  archiveSearch::Stats stats;
+  auto hits=archiveSearch::matching(archive,L"中文搜索",stats);
+  check(count(hits.begin(),hits.end(),true)==4&&stats.skipped==1,L"content search");
+ }
+ cout<<"Smart extraction, resume cleanup, name conflicts, space and text search PASS"<<endl;
+}
 int wmain(){
  namespace t=extraction;
  try{
@@ -122,6 +193,7 @@ int wmain(){
   testShellSync(stage.path);
   testEngineCleanup(stage.path);
   testPacking(stage.path);
+  testExtraction(stage.path);
   P src=stage.path/L"资料",out=stage.path/L"输出",missing=stage.path/L"缺失.zip";
   fs::create_directory(src);
   for(int i=0;i<400;++i)ofstream(src/to_wstring(i))<<string(16384,'a');

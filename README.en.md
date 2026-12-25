@@ -18,8 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
-  Windows x64 · 5.9 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v2.1.0">SHA-256</a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.2.0/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
+  Windows x64 · 5.9 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v2.2.0">SHA-256</a>
 </p>
 
 <p align="center">
@@ -28,6 +28,16 @@
   <a href="#linux">Linux</a> &nbsp;·&nbsp;
   <a href="https://github.com/javahbp-cpu/panZip/issues">Issues</a>
 </p>
+
+## See where files will go
+
+Click **解压到** to see the expected output name, file count and size in the folder picker. Smart extraction turns `docs/docs/list.csv` into `docs/list.csv` if the outer folder contains nothing else.
+
+If a file already exists, compare the sizes and timestamps. Choose **保留两份** to keep both, **跳过** to skip or **替换文件** to replace the file.
+
+<p align="center"><img src="./assets/panzip-conflict.png" width="625" alt="Comparing the existing file and the archived copy"></p>
+
+Folders are never merged. Batch extraction, the task queue and the CLI keep both copies automatically.
 
 ## One archive or one per file?
 
@@ -68,14 +78,16 @@ You can queue several archives. If one fails, panZip moves on to the next. Doubl
 
 Press **Ctrl + Shift + F**, choose a folder, enter part of a filename or an extension such as `.xlsx`, and click **搜索**.
 
-![panZip 1.9.0 finds six filenames containing 合同 across three archives](./assets/panzip-search.png)
+Switch **文件名** to **文本内容** to search inside plain text files such as CSVs, logs and source code. Each file can be up to 2 MiB. Encrypted contents, Office documents, PDFs and images are skipped.
+
+![Text search in CSV and TXT files across ZIP and 7Z archives](./assets/panzip-text-search.png)
 
 Double-click to preview an image or text file. **提取到** extracts the selected file with its directory structure. **打开原包** opens the source archive and selects the matching entry.
 
 <details>
 <summary>Which files does search cover?</summary>
 
-The Windows app searches filenames in ZIP, 7Z, RAR, ZIPX, TAR, JAR and APK files, including subfolders by default. It skips archives with encrypted or unreadable directories. It does not search file contents or descend into nested archives. You can stop and keep the results so far. Results are capped at 10,000 entries and may stop earlier for long paths.
+The Windows app searches filenames in ZIP, 7Z, RAR, ZIPX, TAR, JAR and APK files, including subfolders by default. It skips archives with encrypted or unreadable directories. It skips nested archives. You can stop and keep the results so far. Results are capped at 10,000 entries and may stop earlier for long paths.
 
 </details>
 
@@ -85,7 +97,7 @@ The Windows app searches filenames in ZIP, 7Z, RAR, ZIPX, TAR, JAR and APK files
 
 **ZIP creation** took **111 ms** for 256 files (128 MiB) with panZip 2.1.0. In this run, it took 43% less time than 2.0.2 and produced a 0.8% larger archive. [Compare times and sizes](./benchmarks/README.md#pack)
 
-In a separate single run, panZip 2.0.0 extracted the **20.15 GiB** ZIP64 archive from scratch in **37.67 seconds**. The four-tool comparison below shows the earlier 1.8.2 run, which took 58.65 seconds.
+**ZIP extraction** took **47.28 seconds** on the **20.15 GiB** ZIP64 sample with a 2.2.0 test build. Version 2.0.0 took 37.67 seconds in a separate run. The chart below shows the earlier 1.8.2 run at 58.65 seconds.
 
 [![Extraction times for four tools in seconds for ZIP64 and milliseconds for ZIP and 7Z](./assets/benchmark-en.svg)](./benchmarks/README.md)
 
@@ -95,7 +107,7 @@ Each result comes from one timed run on the same Windows PC. Timing stopped at p
 
 ## How to open RAR, 7Z and ZIP files
 
-On Windows 7 SP1, 10 or 11 (x64), download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip.exe) and run it from a folder you can write to. Drag an archive into the window or press `Ctrl + O` to open it. The interface is in Simplified Chinese.
+On Windows 7 SP1, 10 or 11 (x64), download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v2.2.0/panZip.exe) and run it from a folder you can write to. Drag an archive into the window or press `Ctrl + O` to open it. The interface is in Simplified Chinese.
 
 | Task | How |
 | --- | --- |
@@ -137,7 +149,7 @@ Version 1.8.2 uses memory-mapped output for large ZIP entries on fixed drives an
 <details>
 <summary>Which part of a split archive should I open?</summary>
 
-Keep all parts together under their original names. For a set like `photos.7z.001` and `photos.7z.002`, open only the first part (`.001`).
+Keep all parts in one folder under their original names. Open a part such as `photos.7z.002`, `photos.zip.002` or `photos.part2.rar`. panZip locates the first part and reports missing numbers. If the sequence looks complete, check that the last part finished downloading.
 
 </details>
 
@@ -167,7 +179,7 @@ Press `F5` to check the archive. Try **工具 → 兼容模式解压** for compa
 <details>
 <summary>Why does Windows show an unknown publisher?</summary>
 
-Windows may show an unknown publisher warning because the EXE has no Authenticode signature. Before running it, compare the result of the following command with the [release checksum](https://github.com/javahbp-cpu/panZip/releases/tag/v2.1.0).
+Windows may show an unknown publisher warning because the EXE has no Authenticode signature. Before running it, compare the result of the following command with the [release checksum](https://github.com/javahbp-cpu/panZip/releases/tag/v2.2.0).
 
 ```powershell
 Get-FileHash ./panZip.exe -Algorithm SHA256
@@ -209,9 +221,9 @@ Use `uname -m` to choose a build. DEB and RPM packages include DDE and Peony 3 i
 
 | CPU | DEB | RPM | Portable |
 | --- | --- | --- | --- |
-| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-amd64.tar.gz) |
-| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-arm64.tar.gz) |
-| LoongArch64 (new ABI) | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-loong64.tar.gz) |
+| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.2.0/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.2.0/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.2.0/panZip-1.5.1-linux-amd64.tar.gz) |
+| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.2.0/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.2.0/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.2.0/panZip-1.5.1-linux-arm64.tar.gz) |
+| LoongArch64 (new ABI) | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.2.0/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.2.0/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.2.0/panZip-1.5.1-linux-loong64.tar.gz) |
 
 This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction and AES-256 ZIP creation. It uses libarchive for 7Z and has no automatic updater. [Library versions and Linux build instructions in Chinese](./linux/README.md)
 
@@ -254,4 +266,4 @@ Use a seekable binary stream with `inspect` and a callback with `extract`. The d
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-See **工具 → 第三方许可** for license notices. [Matching 7-Zip source archive](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/7z2606-src.tar.xz).
+See **工具 → 第三方许可** for license notices. [Matching 7-Zip source archive](https://github.com/javahbp-cpu/panZip/releases/download/v2.2.0/7z2606-src.tar.xz).
