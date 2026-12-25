@@ -255,7 +255,7 @@ python src/test_rar.py
 <details>
 <summary>Build the standalone RAR decoder (development version)</summary>
 
-The Windows development build reads common RAR archives from 1.x through RAR5 with panZip's own decoder. It supports encrypted files and filenames in RAR 3.x and later, solid archives and volumes named `.part2.rar` or `.r00`. Enter the password when extracting, or choose **工具 → 使用密码打开** before previewing files. Windows 2.4.3 still uses 7-Zip for RAR.
+The Windows development build reads common RAR archives from 1.x through RAR5 with panZip's own decoder. It supports encrypted files, encrypted filenames in RAR 3.x and later, solid archives and volumes named `.part2.rar` or `.r00`. Enter the password when extracting, or choose **工具 → 使用密码打开** before previewing files. Windows 2.4.3 still uses 7-Zip for RAR.
 
 The standalone C++17 example checks unencrypted, single-volume archives using only the standard library. It verifies file sizes and checksums without writing files. Exit codes are 0 for success, 2 for an unsupported feature and 3 for a read or verification failure.
 
@@ -264,9 +264,9 @@ c++ -std=c++17 -O2 src/test_rar.cpp -o test-rar
 ./test-rar sample.rar
 ```
 
-RAR5 supports BLAKE2sp checksums. The decoder accepts dictionaries up to 64 GiB and allocates memory on demand. Tests exercise an actual back-reference of 128 MiB plus one byte. The 64 GiB test checks the header with a small payload.
+RAR5 supports BLAKE2sp checksums. The decoder accepts dictionaries up to 64 GiB and allocates memory on demand. A full stream test uses a back-reference of 128 MiB plus one byte. A separate test checks the 64 GiB boundary using preloaded dictionary pages.
 
-Legacy tests cover audio compression, PPMd model restarts and custom RAR VM filters. Filters that change the block length or exceed execution limits are unsupported.
+Tests cover encrypted RAR 1.4, 1.5 and 2.02 files, early split archives, audio compression and PPMd model restarts. Legacy passwords use the system OEM code page. Custom RAR VM filters can be chained and can change the output length. Extraction stops if a filter exceeds its instruction or memory limit.
 
 </details>
 

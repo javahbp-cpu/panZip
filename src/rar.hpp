@@ -6,7 +6,7 @@ namespace fengzip::rar {
 struct Locked:std::runtime_error{Locked():runtime_error("请先输入 RAR 密码。"){}};
 struct Encryption{
  bool enabled=false,modern=false,mac=false,verify=false,salted=true;
- unsigned power=0;
+ unsigned power=0,old=0;
  std::array<Byte,16> salt{},iv{};
  std::array<Byte,12> check{};
 };
@@ -27,7 +27,7 @@ struct Item{
  bool legacyEncoding=false,directory=false,solid=false,wide=false;
 };
 struct Archive{
- bool five=false,more=false,continuing=false,headerEncrypted=false;
+ bool early=false,five=false,more=false,continuing=false,headerEncrypted=false;
  size_t volumes=0;
  Size budget=32ull<<20;
  Size total=0;
@@ -159,7 +159,8 @@ inline void legacyFile(Cursor c,Word flags,Item& f){
  if(flags&0x100){f.packed|=Size(c.le())<<32;f.size|=Size(c.le())<<32;}
  f.name=c.text(n);
  if(flags&4){
-  support(version>=29&&version<=36);
+  support(version==15||version==20||version==26||(version>=29&&version<=36));
+  if(version<29)f.crypt.old=version==15?15:20;
   f.crypt.enabled=true;f.crypt.salted=flags&0x400;
   if(f.crypt.salted)std::memcpy(f.crypt.salt.data(),c.take(8).p,8);
  }
@@ -167,12 +168,44 @@ inline void legacyFile(Cursor c,Word flags,Item& f){
  else f.legacyEncoding=true;
  if(f.method)f.dictionary=size_t(65536)<<((flags>>5)&7);
 }
+inline void appendMember(Archive& a,Item f,bool before,bool after,bool& first){
+ require(f.name.find('\0')==std::string::npos);
+ if(f.directory)require(!f.size&&!f.packed&&!before&&!after);
+ require(before==a.continuing&&(!before||first));
+ first=false;
+ // 文件最终校验不能省略。分卷中间块可只带压缩数据的校验值。
+ support(f.directory||after||f.hasCrc||f.hash||a.early);
+ Slice slice{a.volumes,f.offset,f.packed,f.crc,after,f.hasCrc,f.hash};
+ if(before){
+  auto& old=a.files.back();
+  require(old.name==f.name&&old.unicode==f.unicode&&old.size==f.size&&
+          old.method==f.method&&old.version==f.version&&old.dictionary==f.dictionary&&old.wide==f.wide&&
+          old.crypt.enabled==f.crypt.enabled&&old.crypt.salt==f.crypt.salt);
+  require(f.packed<=UINT64_MAX-old.packed);
+  old.parts.push_back(slice);old.packed+=f.packed;old.crc=f.crc;old.hasCrc=f.hasCrc;old.hash=f.hash;
+ }else{
+  require(f.size<=UINT64_MAX-a.total);a.total+=f.size;
+  support(a.files.size()<250000);
+  f.volume=a.volumes;
+  if(after)f.parts.push_back(slice);
+  a.files.push_back(std::move(f));
+ }
+ a.continuing=after;
+ const auto& entry=a.files.back();
+ if(!after){
+  bool padded=entry.crypt.enabled&&entry.crypt.old!=13&&entry.crypt.old!=15;
+  if(padded)require(entry.packed%16==0);
+  if(!entry.method)require(entry.packed>=entry.size&&entry.packed-entry.size<=(padded?15u:0u));
+ }
+}
 // RAR 1.3/1.4 使用独立的 DOS 头和逐文件 16 位滚动校验。
 inline void readEarly(Archive& a,std::istream& in,Size bytes,const Byte* sig,const Poll& poll){
- support(!a.volumes&&!(sig[6]&1));
+ bool split=sig[6]&1,first=true;
+ require(!a.volumes||(a.early&&split));
+ a.early=true;
  Size pos=sig[4]+256u*sig[5];
  require(pos>=7&&pos<=bytes);
- bool solid=false;
+ bool solid=(sig[6]&8)&&a.total;
  while(pos<bytes){
   if(poll)poll();
   Byte head[21];
@@ -182,20 +215,23 @@ inline void readEarly(Archive& a,std::istream& in,Size bytes,const Byte* sig,con
   Item f;f.version=13;f.legacyEncoding=true;f.hasCrc=false;
   f.packed=c.le();f.size=c.le();f.crc=c.le(2);
   unsigned n=c.le(2);f.dos=c.le();f.directory=c.byte()&16;
-  support(!(c.byte()&7));
+  unsigned flags=c.byte();
+  require(split||!(flags&3));
+  if(flags&4){f.crypt.enabled=true;f.crypt.old=13;}
   unsigned codec=c.byte(),name=c.byte();f.method=c.byte();
   support(f.method<=5&&(!f.method||codec==2));
   require(name&&n>=sizeof(head)+name&&n<=bytes-pos&&f.packed<=bytes-pos-n);
   support(n<=a.budget&&a.files.size()<250000);a.budget-=n;
   f.name.resize(name);
   require(bool(in.read(f.name.data(),name))&&f.name.find('\0')==std::string::npos);
-  if(f.directory)require(!f.packed&&!f.size);
-  else if(!f.method)require(f.packed==f.size);
-  else{f.dictionary=65536;f.solid=solid;solid=sig[6]&8;}
-  f.offset=pos+n;pos=f.offset+f.packed;a.total+=f.size;
-  a.files.push_back(std::move(f));
+  if(!f.directory&&f.method){f.dictionary=65536;f.solid=solid;solid=sig[6]&8;}
+  f.offset=pos+n;pos=f.offset+f.packed;
+  bool after=flags&2;
+  require(!after||(pos==bytes&&f.packed));
+  appendMember(a,std::move(f),flags&1,after,first);
  }
- ++a.volumes;
+ require(!a.volumes||!first);
+ a.more=a.continuing;++a.volumes;
 }
 // 每卷单独校验目录和卷号，跨卷条目只累计数据区间，不在硬盘上拼临时包。
 inline void appendVolume(Archive& a,std::istream& in,Size bytes,const Poll& poll,const Open& open){
@@ -205,7 +241,7 @@ inline void appendVolume(Archive& a,std::istream& in,Size bytes,const Poll& poll
  Byte sig[8];
  require(bytes>=7&&bool(in.read(reinterpret_cast<char*>(sig),7)));
  if(!std::memcmp(sig,"RE~^",4))return readEarly(a,in,bytes,sig,poll);
- require(bytes>=8&&bool(in.read(reinterpret_cast<char*>(sig+7),1)));
+ require(!a.early&&bytes>=8&&bool(in.read(reinterpret_cast<char*>(sig+7),1)));
  require(!std::memcmp(sig,"Rar!\x1a\x07",6));
  support(sig[6]==0||(sig[6]==1&&sig[7]==0));
  if(volume)require(a.five==(sig[6]==1));
@@ -253,7 +289,7 @@ inline void appendVolume(Archive& a,std::istream& in,Size bytes,const Poll& poll
   unsigned crcSize=a.five?4:2;
   size_t checked=head.size();
   // RAR 2.x 内嵌注释拥有独立头校验值。
-  if(!a.five&&head[2]==0x73&&(head[3]&2))checked=13;
+  if(!a.five&&(head[2]==0x75||(head[2]==0x73&&(head[3]&2))))checked=13;
   if(!a.five&&head[2]==0x74&&(head[3]&8)){
    require(size>=32);checked=32+(head[4]&1?8:0)+head[26]+256u*head[27];
   }
@@ -310,6 +346,9 @@ inline void appendVolume(Archive& a,std::istream& in,Size bytes,const Poll& poll
     require(main&&(flags&0x8000));legacyFile(c,flags,f);add=true;
     before=flags&1;after=flags&2;
     if(f.version==15&&f.method&&!f.directory)f.solid=solid15&&a.total!=0;
+   }else if(type>=0x75&&type<=0x79){
+    // 早期注释、附属属性、恢复记录和签名不生成文件，按校验过的长度跳过。
+    require(main&&size>=13);
    }else if(type==0x7a){
     require(main&&(flags&0x8000));c.take(15);auto n=c.le(2);c.take(4);
     auto name=c.text(n);support(name=="CMT"||name=="RR"||name=="QO");
@@ -322,34 +361,8 @@ inline void appendVolume(Archive& a,std::istream& in,Size bytes,const Poll& poll
   require(f.packed<=bytes-pos);
   f.offset=pos;pos+=f.packed;
   if(!add)continue;
-  require(f.name.find('\0')==std::string::npos);
-  if(f.directory)require(!f.size&&!f.packed&&!before&&!after);
   require(split||(!before&&!after));
-  require(before==a.continuing&&(!before||first));
-  first=false;
-  // 文件最终校验不能省略。分卷中间块可只带压缩数据的校验值。
-  support(f.directory||after||f.hasCrc||f.hash);
-  Slice slice{volume,f.offset,f.packed,f.crc,after,f.hasCrc,f.hash};
-  if(before){
-   auto& old=a.files.back();
-   require(old.name==f.name&&old.unicode==f.unicode&&old.size==f.size&&
-           old.method==f.method&&old.version==f.version&&old.dictionary==f.dictionary&&old.wide==f.wide&&
-           old.crypt.enabled==f.crypt.enabled&&old.crypt.salt==f.crypt.salt);
-   require(f.packed<=UINT64_MAX-old.packed);
-   old.parts.push_back(slice);old.packed+=f.packed;old.crc=f.crc;old.hasCrc=f.hasCrc;old.hash=f.hash;
-  }else{
-   require(f.size<=UINT64_MAX-a.total);a.total+=f.size;
-   support(a.files.size()<250000);
-   f.volume=volume;
-   if(after)f.parts.push_back(slice);
-   a.files.push_back(std::move(f));
-  }
-  a.continuing=after;
-  const auto& entry=a.files.back();
-  if(!after){
-   if(entry.crypt.enabled)require(entry.packed%16==0);
-   if(!entry.method)require(entry.packed>=entry.size&&entry.packed-entry.size<=(entry.crypt.enabled?15u:0u));
-  }
+  appendMember(a,std::move(f),before,after,first);
  }
  require(main&&(!a.five||ended)&&(!volume||split));
  if(!ended&&split)more=a.continuing;
@@ -391,7 +404,8 @@ inline void extract(std::istream& in,const Archive& a,const std::vector<bool>& s
     if(!needed[j]||!next.solid)break;
     bytes+=next.size;
    }
-   history.reset(size_t(std::min<Size>(bytes,dictionary)));
+   // 3.x 的过滤器可以缩短输出，文件长度不一定能覆盖 LZ 的回溯距离。
+   history.reset(f.version>=29?dictionary:size_t(std::min<Size>(bytes,dictionary)));
   }else support(f.method&&dictionary==f.dictionary);
   Sink out;
   if(selected[i])out=[&](const Byte* p,size_t n){write(i,p,n);};

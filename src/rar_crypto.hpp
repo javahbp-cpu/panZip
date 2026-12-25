@@ -21,6 +21,9 @@ template<size_t N> struct SecretBytes{
  Byte data[N]{};
  ~SecretBytes(){SecureZeroMemory(data,N);}
 };
+} // namespace rarCrypto
+#include "rar_old_crypto.hpp"
+namespace rarCrypto {
 struct Material{
  SecretBytes<32> key,mac;
  SecretBytes<16> iv;
@@ -106,6 +109,13 @@ inline Open session(Key password){
  if(!password)return {};
  // 同一轮读取仅缓存最近一组派生密钥。每个文件头和数据流仍使用各自的 IV。
  return [password,last=Encryption{},cache=shared_ptr<Material>{}](const Encryption& e)mutable{
+  if(e.old){
+   auto old=std::make_shared<OldCipher>(e.old);
+   old->init(password->value);
+   Cipher result;
+   result.decrypt=[old](Byte* p,size_t n){old->decrypt(p,n);};
+   return result;
+  }
   if(!cache||last.modern!=e.modern||last.salted!=e.salted||last.salt!=e.salt||
      last.power!=e.power||last.verify!=e.verify||last.check!=e.check||last.mac!=e.mac){
    auto m=make_shared<Material>();

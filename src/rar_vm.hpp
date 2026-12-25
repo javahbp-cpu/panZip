@@ -64,6 +64,7 @@ class FilterVm{
  void push(Word x){require(r[7]>=4&&r[7]<=extent);r[7]-=4;store(r[7],x);}
  Word pop(){require(r[7]<=extent-4);auto x=load(r[7]);r[7]+=4;return x;}
  void parse(const Buffer& code,size_t used,const Poll& poll){
+  require(code.size()>1&&code.size()<=65535);
   size_t at=1;
   Input input([&](Byte* dst,size_t n){std::memcpy(dst,code.data()+at,n);at+=n;},code.size()-1,poll);
   Bits b(input,input.left()*8);
@@ -169,9 +170,9 @@ public:
   parse(program.code,extra.size(),poll);
   interpret(poll,budget);
   auto bytes=load(global+28),pos=load(global+32),save=load(global+48);
-  // 解码器按原长度维护字典与输出偏移，禁止改变块长或越界读回。
-  support(bytes==data.size()&&pos<=extent-bytes&&save<=room);
-  std::copy_n(mem.begin()+pos,bytes,data.begin());
+  // 过滤结果可以扩展或缩短，输出区间不得越过虚拟内存。
+  require(bytes<extent&&pos<extent&&bytes<=extent-pos&&save<=room);
+  data.assign(mem.begin()+pos,mem.begin()+pos+bytes);
   program.saved.assign(mem.begin()+global+64,mem.begin()+global+64+save);
  }
 };

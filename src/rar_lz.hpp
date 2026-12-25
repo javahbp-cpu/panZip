@@ -205,6 +205,7 @@ struct Filter{
  Size start;
  unsigned size,type,channels;
  std::shared_ptr<VmCall> vm{};
+ unsigned inputSize=size;
  static Word number(Bits& b){
   unsigned n=b.get(2)+1;
   Word v=0;
@@ -247,7 +248,9 @@ struct Filter{
 };
 class Decoder{
  History& h;
- Size size,produced=0;
+ // produced 是 LZ 字典中的位置，written 是经过整条过滤链后的文件位置。
+ Size size,rawLimit,produced=0,written=0;
+ bool variable=false;
  Sink write;
  const Poll& poll;
  std::deque<Filter> filters;
@@ -256,6 +259,9 @@ class Decoder{
  std::optional<unsigned> oldSum;
  std::optional<Blake2sp> blake;
  void send(const Byte* data,size_t n){
+  require(n<=size-written);
+  if(!n)return;
+  written+=n;
   if(oldSum){
    for(size_t i=0;i<n;++i){
     unsigned sum=(*oldSum+data[i])&65535;
@@ -278,22 +284,32 @@ class Decoder{
     size_t n=std::min<size_t>(size_t(produced-at),f.size-filtered.size());
     filtered.insert(filtered.end(),p,p+n);p+=n;at+=n;
     if(filtered.size()==f.size){
-     if(f.vm)FilterVm().apply(filtered,f.start,*f.vm,poll,h.vmSteps);
-     else f.apply(filtered);
-     send(filtered.data(),filtered.size());filtered.clear();filters.pop_front();
+     // 同一起点可以串联多个过滤器，下一段输入长度必须匹配上一段输出。
+     Size start=f.start;
+     do{
+      auto step=std::move(filters.front());filters.pop_front();
+      require(step.size==filtered.size());
+      if(step.vm)FilterVm().apply(filtered,written,*step.vm,poll,h.vmSteps);
+      else{step.start=written;step.apply(filtered);}
+     }while(!filters.empty()&&filters.front().start==start);
+     if(variable){
+      require(filtered.size()<=rawLimit-produced);
+      rawLimit-=filtered.size();
+     }
+     send(filtered.data(),filtered.size());filtered.clear();
     }
    }
   }
   raw.clear();
  }
  void emit(Byte x){
-  require(produced<size);
+  require(produced<rawLimit&&h.head!=UINT64_MAX);
   h.window.put(size_t(h.head%h.window.size()),x);++h.head;++produced;
   raw.push_back(x);
   if(raw.size()==65536)flush();
  }
  void copy(Size d,unsigned n){
-  require(d&&d<=h.head&&d<=h.window.size()&&n&&n<=size-produced);
+  require(d&&d<=h.head&&d<=h.window.size()&&n&&n<=rawLimit-produced);
   h.last=n;
   while(n--)emit(h.window.get(size_t((h.head-d)%h.window.size())));
  }
@@ -355,11 +371,20 @@ class Decoder{
   }
   support(n<=(1u<<18)&&filters.size()<8192);
   auto& program=h.programs[id];program.size=n;
-  require(n&&offset<=size-produced&&n<=size-produced-offset);
+  require(n&&offset<=rawLimit-produced);
   Size start=produced+offset;
-  if(!filters.empty())support(start>=filters.back().start+filters.back().size);
+  if(filters.empty()||start!=filters.back().start){
+   // 只为当前块的原始输入扩展上限，过滤完成后扣除实际写出长度。
+   require(n<=UINT64_MAX-rawLimit);
+   if(!filters.empty()){
+    auto& prev=filters.back();
+    require(start>=prev.start&&start-prev.start>=prev.inputSize);
+   }
+   rawLimit+=n;
+  }
   if(!program.type||program.type==4)require(regs[0]&&regs[0]<=256);
   Filter f{start,n,program.type,regs[0]};
+  if(!filters.empty()&&start==filters.back().start)f.inputSize=filters.back().inputSize;
   ++program.count;
   if(program.vm){
    f.vm=std::make_shared<VmCall>();
@@ -508,7 +533,7 @@ class Decoder{
   }
  }
 public:
- Decoder(History& state,Size expected,Sink sink,const Poll& cb):h(state),size(expected),write(std::move(sink)),poll(cb){
+ Decoder(History& state,Size expected,Sink sink,const Poll& cb):h(state),size(expected),rawLimit(expected),write(std::move(sink)),poll(cb){
   raw.reserve(size_t(std::min<Size>(65536,size)));
  }
  void run(Input& in,bool stored,bool five,bool wide,unsigned version,Word expected,const Cipher& cipher,bool hasCrc,const std::optional<Digest>& hash){
@@ -535,10 +560,10 @@ public:
     });
    }
    else if(version==20||version==26)version20(in);
-   else legacy(in,padded);
+   else{variable=true;legacy(in,padded);}
    flush();
   }
-  require(produced==size&&filters.empty());
+  require(written==size&&produced==rawLimit&&filters.empty());
   if(oldSum)require(*oldSum==expected);
   else if(hasCrc&&(cipher.checksum?cipher.checksum(crc.get()):crc.get())!=expected)throw std::runtime_error("RAR CRC 校验失败");
   if(hash){

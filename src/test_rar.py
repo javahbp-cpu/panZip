@@ -53,6 +53,40 @@ def block(data):
     return struct.pack('<I', zlib.crc32(field)) + field
 
 
+def legacy(kind, flags, payload):
+    header = struct.pack('<BHH', kind, flags, 7+len(payload)) + payload
+    return struct.pack('<H', zlib.crc32(header) & 65535) + header
+
+
+def bits_to_bytes(bits):
+    return int(bits + '0' * (-len(bits) % 8), 2).to_bytes((len(bits)+7)//8, 'big')
+
+
+def vm_archive(chain, expected, prefix=0):
+    # 生成一个完整的 RAR3 流。每个过滤器用 MOV 写回结果长度，再返回。
+    lengths = ['0'] * (299 + 60 + 17 + 28)
+    for i in (65, 66, 256, 257):
+        lengths[i] = '11'
+    for i in (299, 300, 359, 360, 376, 377):
+        lengths[i] = '10'
+    bits = '00' + '000100100010' + '0'*68 + ''.join(lengths) + '01'*prefix
+    for before, after in chain:
+        program = bits_to_bytes('0' + '00000' + '0110011' + '0100011100' + '00' +
+                                f'{after:06b}' + '101110')
+        check = 0
+        for x in program:
+            check ^= x
+        code = bytes([check]) + program
+        record = bits_to_bytes('0'*12 + f'{before:06b}{len(code):06b}' +
+                               ''.join(f'{x:08b}' for x in code))
+        bits += '11' + f'{0xa6:08b}{len(record)-7:08b}' + ''.join(f'{x:08b}' for x in record)
+    payload = bits_to_bytes(bits + '0000011001')  # AAB，再结束文件并丢弃码表
+    fields = struct.pack('<IIBIIBBHI', len(payload), len(expected), 2, zlib.crc32(expected),
+                         0, 29, 51, 1, 32)
+    return (b'Rar!\x1a\x07\0' + legacy(0x73, 0, bytes(6)) +
+            legacy(0x74, 0x8000, fields+b'a') + payload + legacy(0x7b, 0, b''))
+
+
 def stored(name, data):
     encoded = name.encode()
     return block(bytes([2, 2]) + vint(len(data)) + b'\x04' + vint(len(data)) +
@@ -169,18 +203,39 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
     assert (root/'中文/资料/说明.txt').read_text(encoding='utf8') == '内容'
     assert (root/'中文/资料/空文件').read_bytes() == b''
 
-    # 旧版文件头未标 Unicode 时，直接解码 GBK 文件名，校验路径后再写盘。
-    def legacy(kind, flags, payload):
-        header = struct.pack('<BHH', kind, flags, 7+len(payload)) + payload
-        return struct.pack('<H', zlib.crc32(header) & 65535) + header
+    for i, (chain, output, prefix) in enumerate([
+        ([(2, 1)], b'AB', 0), ([(2, 3)], b'AA\0B', 0), ([(2, 0)], b'B', 0),
+        ([(2, 1), (1, 2)], b'A\0B', 0), ([(2, 1)], b'AB', 65535),
+    ]):
+        dest = root/f'vm-{i}'
+        expected_data = b'B'*prefix + output
+        arc.write_bytes(vm_archive(chain, expected_data, prefix))
+        run('--extract', arc, dest)
+        assert (dest/'a').read_bytes() == expected_data
+    for chain in ([(2, 3)], [(2, 1), (2, 1)]):
+        arc.write_bytes(vm_archive(chain, b'AB'))
+        run('--extract', arc, root/'vm-failure', ok=False)
+        assert not tree(root/'vm-failure')
+    print('RAR VM length changes, chained filters, block boundary and cleanup PASS')
 
+    # 旧版文件头未标 Unicode 时，直接解码 GBK 文件名，校验路径后再写盘。
     name = '文档.txt'.encode('gbk')
     fields = struct.pack('<IIBIIBBHI', 1, 1, 2, zlib.crc32(b'A'), 0, 29, 48, len(name), 32)
     arc.write_bytes(b'Rar!\x1a\x07\0' + legacy(0x73, 0, bytes(6)) +
                     legacy(0x74, 0x8000, fields+name) + b'A' + legacy(0x7b, 0, b''))
     run('--extract', arc, root/'legacy')
     assert (root/'legacy/文档.txt').read_bytes() == b'A'
-    print('Legacy GBK name PASS')
+    # 旧版属性、注释、签名和恢复记录不应被解压成文件。
+    meta = legacy(0x77, 0x8000, struct.pack('<I', 3) + bytes(11)) + b'xyz'
+    meta += legacy(0x76, 0, bytes(8)) + legacy(0x79, 0, bytes(8))
+    arc.write_bytes(arc.read_bytes()[:-7] + meta + legacy(0x7b, 0, b''))
+    run('--test', arc)
+    corrupt = bytearray(arc.read_bytes())
+    corrupt[corrupt.index(meta) + 14] ^= 1
+    arc.write_bytes(corrupt)
+    run('--extract', arc, root/'bad-metadata', ok=False)
+    assert not tree(root/'bad-metadata')
+    print('Legacy GBK name, metadata and header CRC PASS')
 
     for suffix in ('', '_compress_normal', '5_unicode'):
         run('--test', sample(suffix), ok=False)
@@ -200,6 +255,22 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
     print('PPMd/LZ transition, E8E9/Delta and legacy comments PASS')
 
     fixtures = sample('').parent
+    for name in ('BIGLZ.RAR', 'SOLID.RAR', 'unpack20_keep_tables.rar', 'unpack20_multiblock.rar',
+                 'unpack20_audio_text.rar', 'doc_154_best.rar', 'readme_154_normal.rar'):
+        run('--test', fixtures/('early-' + name))
+    for name, tail, length in [('CMULTIV', 6, 98304), ('MULTIVOL', 2, 65536)]:
+        parts = [root/(name + ext) for ext in ['.rar'] + [f'.r{i:02}' for i in range(tail+1)]]
+        for part in parts:
+            part.write_bytes((fixtures/('early-' + part.name.upper())).read_bytes())
+        run('--extract', parts[-1], root/name)
+        assert [p.stat().st_size for p in (root/name).rglob('*') if p.is_file()] == [length]
+        data = parts[1].read_bytes()
+        parts[1].unlink()
+        run('--test', parts[0], ok=False)
+        parts[1].write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        run('--extract', parts[0], root/'bad-part', ok=False)
+        assert not tree(root/'bad-part')
+    print('Early RAR stored and compressed volumes, missing and damaged parts PASS')
     for name in (
         'Rar15.rar', 'Rar2.rar', 'Rar15.large_entry.rar', 'Rar20.large_entry.rar',
         'Rar2.file_comment.rar', 'Rar2.main_header_comment.rar', 'Rar4.mixed.ppm_solid.rar',

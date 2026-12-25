@@ -22,11 +22,28 @@ void testRarLimits(){
  try{rr::FilterVm().apply(bytes,0,call,[]{throw S(L"cancel");},budget);}
  catch(const S& s){stopped=s==L"cancel";}
  check(stopped&&budget==100000,L"RAR VM cancellation");
- rr::Window window;unsigned pages=0;
+ rr::History history;
+ auto& window=history.window;unsigned pages=0;
  window.beforeGrow=[&]{if(++pages>2)throw S(L"memory");};
- window.resize(64ull<<30);
+ history.reset(64ull<<30);
  window.put(0,42);window.put(window.size()-1,99);
  check(pages==2&&window.get(0)==42&&window.get(window.size()-1)==99,L"RAR sparse pages");
+ // 在环形字典边界预置历史，解码距离码 71 的最大值，实际只占用首尾两页。
+ history.head=2*window.size()-2;
+ string original="ABCDE",actual;
+ for(size_t i=0;i<original.size();++i)window.put((history.head+i)%window.size(),original[i]);
+ rr::Byte widths[306]{};
+ widths[262]=1;history.code.main.build(widths,306);
+ widths[71]=1;history.code.distance.build(widths,80);
+ widths[15]=1;history.code.low.build(widths,16);
+ history.code.valid=true;
+ rr::Byte packed[]={0x40,0x1f,5,0x3f,0xff,0xff,0xff,0};
+ rr::Poll poll;
+ size_t pos=0;
+ rr::Input input([&](auto p,size_t n){memcpy(p,packed+pos,n);pos+=n;},sizeof(packed),poll);
+ rr::Decoder decoder(history,original.size(),[&](auto p,size_t n){actual.append((const char*)p,n);},poll);
+ decoder.run(input,false,true,true,0,libdeflate_crc32(0,original.data(),original.size()),{},true,{});
+ check(actual==original&&pages==2&&history.recent[0]==(64ull<<30),L"64 GiB RAR dictionary wrap");
  stopped=false;
  try{window.put(1u<<20,0);}catch(const S& s){stopped=s==L"memory";}
  check(stopped&&pages==3,L"RAR low memory stop");
@@ -37,6 +54,22 @@ void testRarPassword(const P& dir){
  auto key=make_shared<Secret>(),other=make_shared<Secret>();
  // libarchive 公开测试样本使用的两个密码。
  key->value=L"password";other->value=L"password2";
+ // 早期样本的公开密码均为 password。验证真实输出及输错后清理。
+ for(auto name:{L"early-STOREPWD.RAR",L"early-README_password=password.rar",L"early-readme_154_password.rar",
+                L"early-comment_psw.rar",L"early-ESPLIT.R01"}){
+  auto file=base/name;
+  auto item=inspect(file,0,key);
+  check(item.rar&&item.files.at(0).enc,L"legacy RAR encryption");
+  auto out=unpack(item,dir/(S(name)+L"-ok"),false,{},false,false);
+  if(S(name)==L"early-comment_psw.rar"){
+   check(read(out/L"FILE1.TXT")=="file1\r\n"&&read(out/L"FILE2.TXT")=="file2\r\n",L"2.02 payload");
+  }else check(fs::file_size(out)==item.files.front().size,L"legacy RAR length");
+  bool rejected=false;
+  auto bad=dir/(S(name)+L"-bad");
+  try{unpack(inspect(file,0,other),bad,false,{},false,false);}catch(...){rejected=true;}
+  check(rejected&&fs::is_empty(bad),L"legacy RAR wrong password");
+ }
+ cout<<"RAR 1.4/1.5/2.02 encrypted files and encrypted split PASS"<<endl;
  for(auto version:{L"4",L"5"}){
   auto path=base/(S(L"test_read_format_rar")+version+L"_encrypted.rar");
   auto mixed=inspect(path);
