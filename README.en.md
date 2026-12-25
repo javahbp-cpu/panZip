@@ -263,6 +263,12 @@ Use a seekable binary stream with `inspect` and a callback with `extract`. The d
 
 </details>
 
+## License
+
+panZip's own code is licensed under the [GNU General Public License, version 3 only](./LICENSE) (`GPL-3.0-only`). You may use and modify it, including for commercial purposes. When distributing original or modified versions, keep the license and copyright notices and provide corresponding source as required by GPLv3. You do not need to publish changes you make solely for your own use.
+
+Third-party components retain their own license terms, including the unRAR restriction on parts of 7-Zip.
+
 ## Third-party components
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)

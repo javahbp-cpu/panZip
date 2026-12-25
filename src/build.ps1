@@ -23,7 +23,10 @@ $licenses=foreach($file in '7zip-26.06/License.txt','libdeflate-1.25/COPYING','b
  Get-Content -LiteralPath $file -Raw -Encoding utf8
 }
 Set-Content -LiteralPath 'licenses.txt' -Value $licenses -Encoding utf8NoBOM
-Copy-Item -LiteralPath '../使用说明.txt' -Destination 'help.txt'
+# 单文件版随使用说明附上 GPL 全文，第三方许可仍单独展示。
+$helpText=Get-Content -LiteralPath '../使用说明.txt' -Raw -Encoding utf8
+$gpl=Get-Content -LiteralPath '../LICENSE' -Raw -Encoding utf8
+Set-Content -LiteralPath 'help.txt' -Value ($helpText+"`n"+$gpl) -NoNewline -Encoding utf8NoBOM
 & "$bin/clang++.exe" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -shared -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE ../src/shell.cpp ../src/shell.def -o panZipShell.dll -ladvapi32 -lole32 -luuid -lshlwapi '-Wl,--strip-all'
 if($LASTEXITCODE){throw "Explorer extension build failed"}
 if(Test-Path '../src/app.rc'){

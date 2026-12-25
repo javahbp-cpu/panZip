@@ -26,7 +26,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/panZip"
 install -m755 "$bin" "$tmp/panZip/panzip"
-install -m644 README.md "$tmp/panZip/"
+install -m644 README.md ../LICENSE "$tmp/panZip/"
 tar --owner=0 --group=0 -C "$tmp" -czf "$out.tar.gz" panZip
 stage(){
     make -s install BIN="$bin" MENU="$menu" DESTDIR="$tmp/$1" PLUGIN_DIR="$2"
@@ -61,7 +61,7 @@ Name: panzip
 Version: $version
 Release: 1
 Summary: panZip desktop archive manager
-License: LicenseRef-FengZip
+License: GPL-3.0-only
 URL: https://github.com/javahbp-cpu/panZip
 AutoReqProv: no
 $requires
@@ -73,6 +73,7 @@ cp -a "$tmp/rpm/usr" "%{buildroot}/"
 %files
 %defattr(-,root,root,-)
 /usr/bin/panzip
+%license /usr/share/doc/panzip/copyright
 /usr/lib64/peony-extensions/libpanzip-menu.so
 /usr/share/applications/panzip.desktop
 /usr/share/applications/context-menus/panzip.conf

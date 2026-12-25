@@ -33,6 +33,7 @@ BIN ?= panzip
 MENU ?= libpanzip-menu.so
 install: $(BIN)
 	install -Dm755 "$(BIN)" "$(DESTDIR)/usr/bin/panzip"
+	install -Dm644 ../LICENSE "$(DESTDIR)/usr/share/doc/panzip/copyright"
 	install -Dm644 panzip.desktop "$(DESTDIR)/usr/share/applications/panzip.desktop"
 	install -Dm644 panzip.conf "$(DESTDIR)/usr/share/applications/context-menus/panzip.conf"
 	install -Dm644 ../assets/sail.png "$(DESTDIR)/usr/share/icons/hicolor/256x256/apps/panzip.png"
