@@ -12,7 +12,10 @@ void testShellSync(const P& root){
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
- check(!sync(Event::ExplorerCommand)&&!sync(Event::AfterUpdate)&&!fs::exists(dir),L"no first install in background");
+ check(!sync(Event::ExplorerCommand)&&!fs::exists(dir),L"no first install from Explorer command");
+ check(sync(Event::AfterUpdate)&&shell::registered(dir)&&fs::exists(dir/L"panZip.exe"),L"auto update adds menu without restart");
+ check(!sync(Event::AfterUpdate)&&!sync(),L"update and restart are idempotent");
+ check(shell::remove(dir),L"reset isolated first launch");
  auto order=menu::defaults();order[1]|=menu::hidden;swap(order[0],order[4]);
  check(menu::writeOrder(order),L"customize before first launch");
  shell::put(shell::classes+L".zip",nullptr,L"Other.Zip");

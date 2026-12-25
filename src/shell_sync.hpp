@@ -18,7 +18,7 @@ bool defaultMenuAllowed(){
 }
 bool syncEnabled(const P& dir,const P& source,string_view dll,ShellEvent event){
  auto prev=previousFolder(dir);
- if(prev.empty()&&(event!=ShellEvent::OpenApp||!defaultMenuAllowed()))return false;
+ if(prev.empty()&&(event==ShellEvent::ExplorerCommand||!defaultMenuAllowed()))return false;
  auto base=dir.parent_path().parent_path().parent_path();
  // 不沿目录链接写入组件或清理旧目录。
  for(auto path:{dir,prev})for(;!path.empty()&&path!=base;path=path.parent_path()){
@@ -52,7 +52,7 @@ bool syncEnabled(const P& dir,const P& source,string_view dll,ShellEvent event){
 bool syncShell(const P& source,ShellEvent event) noexcept{
  try{
   auto dir=folder();
-  if(previousFolder(dir).empty()&&(event!=ShellEvent::OpenApp||!defaultMenuAllowed()))return true;
+  if(previousFolder(dir).empty()&&(event==ShellEvent::ExplorerCommand||!defaultMenuAllowed()))return true;
   Handle lock(CreateMutexW(nullptr,FALSE,L"Local\\FengZip.Shell.2A103E05"));
   if(!lock.h||GetLastError()==ERROR_ALREADY_EXISTS)return false;
   // 自动更新后路径已改变，复制前锁定新文件并核对它仍是本次验签的版本。
