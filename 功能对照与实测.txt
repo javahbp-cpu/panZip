@@ -1,9 +1,9 @@
-panZip 2.5.4（Windows x64）  |  2026-12-25
+panZip 2.5.5（Windows x64）  |  2026-12-26
 对照来源  https://www.bandisoft.com/bandizip/
-程序 SHA-256  55F4018257C0740BE8A65E306EFC782402F564A7A86CBA8D8BB401B452C83178
+程序 SHA-256  45C76B3EEE842DE557C18395BE401B163848B549405A7247D52FC22F4E480602
 
 便携运行
-单文件 panZip.exe 共 6,881,792 字节。普通权限下将 EXE 改名并单独放入含中文和空格的目录，测试进程移除 Java 环境变量并把 PATH 限为 System32。压缩和解压回归通过。三个进程同时测试同一 LZH 成功，正常退出后应用目录只有 EXE，指定的临时目录为空。主程序清单为 asInvoker。
+单文件 panZip.exe 共 6,909,440 字节。普通权限下将 EXE 改名并单独放入含中文和空格的目录，测试进程移除 Java 环境变量并把 PATH 限为 System32。压缩和解压回归通过。三个进程同时测试同一 LZH 成功，正常退出后应用目录只有 EXE，指定的临时目录为空。主程序清单为 asInvoker。
 测试环境为 Windows 11 x64。
 
 文件关联与启动

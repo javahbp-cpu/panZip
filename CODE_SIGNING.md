@@ -1,6 +1,6 @@
 # Code signing policy
 
-**Windows 2.5.4 is unsigned.** Its update manifest has a separate panZip signature. The manifest protects the updater and does not establish a Windows publisher. Check the SHA-256 on the [release page](https://github.com/javahbp-cpu/panZip/releases/latest).
+**Windows 2.5.5 is unsigned.** Its update manifest has a separate panZip signature. The manifest protects the updater and does not establish a Windows publisher. Check the SHA-256 on the [release page](https://github.com/javahbp-cpu/panZip/releases/latest).
 
 panZip is seeking [SignPath Foundation](https://signpath.org/) approval. If approved, releases signed through this program will carry the following credit.
 
