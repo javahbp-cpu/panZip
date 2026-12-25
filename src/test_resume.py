@@ -99,3 +99,45 @@ with tempfile.TemporaryDirectory(dir=base / 'build') as work:
     run('--pack', seven, small)
     assert '普通 ZIP' in run('--resume', seven, dest, ok=False)
     print('standard extraction, single item, unsupported format PASS')
+
+    # 在支持稀疏文件的卷上跨过大包阈值，不实际写满 2 GiB。
+    import ctypes
+    import msvcrt
+    from unittest.mock import patch
+    chunked = root / '分块.zip'
+    with chunked.open('w+b') as stream:
+        returned = ctypes.c_uint32()
+        sparse = ctypes.windll.kernel32.DeviceIoControl(
+            ctypes.c_void_p(msvcrt.get_osfhandle(stream.fileno())), 0x900C4,
+            None, 0, None, 0, ctypes.byref(returned), None)
+        if sparse:
+            stream.seek((2 << 30) + 1)
+            # 目录偏移仍在 ZIP32 范围内，避免 Python 在 2 GiB 提前切换到 ZIP64。
+            with patch('zipfile.ZIP64_LIMIT', (1 << 32) - 1), ZipFile(stream, 'w') as z:
+                z.writestr('空目录/', b'')
+                z.writestr('first', b'first')
+                z.writestr('deflate', b'chunked!' * (8 << 20) + b'end', ZIP_DEFLATED)
+                z.writestr('store', b'store' * (2 << 20), ZIP_STORED)
+    if sparse:
+        output = root / 'chunk-test'
+        args = ['--threads=1', '--resume', chunked, output]
+        with subprocess.Popen([binary, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+            try:
+                deadline = time.monotonic() + 30
+                while True:
+                    assert time.monotonic() < deadline and child.poll() is None, 'missed partial write'
+                    partial = next(output.glob('.panZip-*.partial'), None)
+                    if partial:
+                        item = partial / 'data/deflate'
+                        if item.exists() and item.stat().st_size > 0:
+                            break
+                    time.sleep(.001)
+            finally:
+                child.kill()
+                child.wait()
+        # 映射文件可能提前具有最终长度，必须通过 CRC 判断是否已完成。
+        assert item.read_bytes() != b'chunked!' * (8 << 20) + b'end'
+        assert 'reused_files=1' in run(*args).splitlines()
+        verify(chunked, output / chunked.stem)
+        assert not partial.exists()
+        print('8 MiB chunk interruption, partial file retry, Store and Deflate PASS')

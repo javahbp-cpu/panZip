@@ -90,6 +90,12 @@ int wmain(int argc,wchar_t** argv){
    string bytes((1u<<20)+97,'a');bytes.front()='b';bytes.back()='c';
    auto data=reinterpret_cast<const unsigned char*>(bytes.data());
    Handle file(CreateFileW(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
+   ZipWritePacer idle;
+   check(!idle.mayFlush(1000),L"no backlog");
+   idle.pending=600ll<<20;idle.nextFlush=1000;
+   check(!idle.mayFlush(999)&&idle.mayFlush(1000),L"writeback cooldown");
+   idle.pressure=1;check(!idle.mayFlush(1000),L"defer on read pressure");
+   idle.pressure=0;idle.last.QueueDepth=2;check(!idle.mayFlush(1000),L"defer on busy queue");
    ZipWritePacer pacing;DISK_PERFORMANCE stats{};
    pacing.pending=900ll<<20;stats.BytesWritten.QuadPart=48ll<<20;
    pacing.adjust(stats,250);check(pacing.rate==256&&pacing.pending==852ll<<20,L"disk backlog");
@@ -101,13 +107,17 @@ int wmain(int argc,wchar_t** argv){
    stats.QueueDepth=0;
    for(int i=0;i<12;++i)pacing.adjust(stats,250);
    check(pacing.rate==192&&pacing.pending>768ll<<20,L"deferred writes do not stall extraction");
+   ++stats.ReadCount;stats.ReadTime.QuadPart+=10000;
+   pacing.adjust(stats,250);check(pacing.rate==224,L"responsive idle disk permits recovery");
    stats.BytesWritten.QuadPart=2ll<<30;
    for(int i=0;i<40;++i)pacing.adjust(stats,250);
    check(pacing.rate==1024&&pacing.pending==0,L"recovery and upper bound");
-   pacing.creditTime=GetTickCount64();pacing.admit(30ll<<20);
-   check(pacing.credit<0,L"charge large entry");pacing.admit(4096);
-   check(pacing.credit>=-4096,L"credit recovers");
-   pacing.credit=-300*ZipWritePacer::MiB;cancelTask=true;
+   bool oversized=false;try{pacing.admit(ZipWritePacer::chunk+1);}catch(const S&){oversized=true;}
+   check(oversized,L"one large entry cannot bypass pacing");
+   pacing.creditTime=GetTickCount64();pacing.admit(ZipWritePacer::chunk);
+   pacing.admit(ZipWritePacer::chunk);pacing.admit(4096);
+   check(pacing.credit>=0&&pacing.pending==(16ll<<20)+4096,L"charge each block once");
+   pacing.credit=0;pacing.rate=0;cancelTask=true;
    bool stopped=false;try{pacing.admit(1);}catch(const S&){stopped=true;}
    cancelTask=false;check(stopped,L"cancel while waiting for disk");
    Entry stored{};stored.size=bytes.size();
@@ -152,6 +162,22 @@ int wmain(int argc,wchar_t** argv){
    auto fallback=reader.read(e,writeOnly);
    check(fallback&&!memcmp(fallback,data,bytes.size()),L"buffer fallback");
    writeOnly.close();check(fs::remove(path),L"release mapped output");
+   // 用伪造的归档总大小走大包路径，同时覆盖整块、非整块尾部和 CRC 错误。
+   auto even=dir/L"even.dat",odd=dir/L"odd.dat";
+   string payload(2*ZipWritePacer::chunk,'a');payload[ZipWritePacer::chunk]='b';
+   write(even,payload);payload+="tail";write(odd,payload);
+   auto large=inspect(pack({even,odd},dir/L"chunked.zip"));large.diskSize=2ull<<30;
+   auto chunks=dir/L"chunks";
+   fastExtract(large,{&large.files.at(0),&large.files.at(1)},chunks,false);
+   check(read(chunks/L"even.dat")==payload.substr(0,payload.size()-4)&&read(chunks/L"odd.dat")==payload,L"exact and partial chunk lengths");
+   writeOnly.h=output(GENERIC_WRITE);
+   atomic_bool writeFailed=false;ZipWritePacer sequential;
+   sequential.writeChunks(writeOnly,reinterpret_cast<const unsigned char*>(payload.data()),DWORD(payload.size()),writeFailed,false);
+   writeOnly.close();check(read(path)==payload&&fs::remove(path),L"chunked write-only fallback");
+   auto corrupt=large.files.front();corrupt.crc^=1;failed=false;
+   try{fastExtract(large,{&corrupt},scratch,false);}catch(const S& err){failed=err.starts_with(L"CRC");}
+   check(failed&&fs::is_empty(scratch),L"bad CRC must not publish chunks");
+   cout<<"ZIP 8 MiB chunks, exact and partial tails, CRC before write PASS"<<endl;
    cout<<"Bulk ZIP priority, auto/manual workers, mapped store/deflate, exact length, CRC, truncated/trailing input, write-only fallback PASS"<<endl;
   }
   write(source/L"说明.txt","original\n");write(source/L"auxiliary.bin","123");write(dir/L"added.txt","new");

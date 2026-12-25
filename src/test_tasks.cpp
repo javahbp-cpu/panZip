@@ -8,7 +8,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.3.0",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.3.1",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  auto sync=[&]{return shell::syncEnabled(dir,source,dll);};
  check(!sync()&&!fs::exists(dir),L"never enabled");

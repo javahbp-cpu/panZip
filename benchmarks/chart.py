@@ -5,8 +5,9 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parent
-VERSION = re.search(r'constexpr char version\[\]="([\d.]+)"',
-                    (ROOT.parent / 'src/update.hpp').read_text(encoding='utf8'))[1]
+# 测试分支也能复现正式版图表。版本和 EXE 哈希须来自同一份实测报告。
+REPORT = (ROOT.parent / '功能对照与实测.txt').read_text(encoding='utf8')
+VERSION = re.search(r'^panZip ([0-9]+\.[0-9]+\.[0-9]+)', REPORT)[1]
 VERSIONS = {'panZip': VERSION, 'Bandizip': '8.03 Beta', '7-Zip': '26.06', 'WinRAR': '7.30'}
 
 
@@ -35,8 +36,7 @@ def results():
     pack = read(f'pack-{VERSION}.json')
     baseline = read('pack-2.1.0.json')
     winrar = read('pack-winrar-7.30.json')
-    report = (ROOT.parent / '功能对照与实测.txt').read_text(encoding='utf8')
-    release_hash = re.search(r'程序 SHA-256\s+([0-9a-fA-F]{64})', report)[1].lower()
+    release_hash = re.search(r'程序 SHA-256\s+([0-9a-fA-F]{64})', REPORT)[1].lower()
     if {large['exe_sha256']['panZip'], small['exe_sha256']['panZip'],
             pack['zip']['panZip']['exe_sha256']} != {release_hash}:
         raise ValueError('Report does not match the published EXE')
