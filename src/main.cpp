@@ -41,7 +41,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
   if(!args.empty()&&args[0]==L"--apply-update"){
    P updated;
    int code=updates::apply(args,updated);
-   if(!code&&!updated.empty())integration::syncShell(updated,true);
+   if(!code&&!updated.empty())integration::syncShell(updated,integration::ShellEvent::AfterUpdate);
    return code;
   }
 #endif
