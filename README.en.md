@@ -61,8 +61,6 @@ Open **工具 → 自定义右键菜单**. Uncheck commands you rarely use, move
 
 Press **Ctrl + J** to open the task window. Add a ZIP, leave **ZIP 断点续解** checked and click **开始** (Start). If panZip closes, add the same ZIP again, choose the same destination and click Start. panZip skips files whose size and CRC match the archive.
 
-![panZip 2.0 showing the queue, speed and estimated time remaining](./assets/panzip-tasks.png)
-
 You can queue several archives. If one fails, panZip moves on to the next. Double-click a task for details and click **重试失败项** to retry only failed entries.
 
 <details>
@@ -95,13 +93,9 @@ The Windows app searches filenames in ZIP, 7Z, RAR, ZIPX, TAR, JAR and APK files
 
 ## Benchmarks
 
-**ZIP creation** took **111 ms** for 256 files (128 MiB) with panZip 2.1.0. In this run, it took 43% less time than 2.0.2 and produced a 0.8% larger archive. [Compare times and sizes](./benchmarks/README.md#pack)
+[![Archive creation and extraction times for panZip 2.2.0, Bandizip, 7-Zip and WinRAR](./assets/benchmark-en.svg)](./benchmarks/README.md)
 
-**ZIP extraction** took **47.28 seconds** on the **20.15 GiB** ZIP64 sample with a 2.2.0 test build. Version 2.0.0 took 37.67 seconds in a separate run. The chart below shows the earlier 1.8.2 run at 58.65 seconds.
-
-[![Extraction times for four tools in seconds for ZIP64 and milliseconds for ZIP and 7Z](./assets/benchmark-en.svg)](./benchmarks/README.md)
-
-Each result comes from one timed run on the same Windows PC. Timing stopped at process exit without forcing a disk flush. All 10,695 files in the large archive passed verification. [Data table, test setup and scripts](./benchmarks/README.md)
+[Test setup, archive sizes and raw data](./benchmarks/README.md)
 
 <a id="quick-start"></a>
 
@@ -116,8 +110,6 @@ On Windows 7 SP1, 10 or 11 (x64), download [panZip.exe](https://github.com/javah
 | Extract several archives | Drag them in together and pick a destination. panZip sorts the files automatically. |
 | Create a ZIP or 7Z archive | Click **新建**, add files or folders and choose the format. Use **加密压缩** to set a password. |
 | Create a `.tar.gz` archive | Right-click a folder and choose **panZip → 压缩为 TAR.GZ**. |
-
-![panZip 1.7.1 browsing a 7Z archive](./assets/panzip-7z.png)
 
 ### File Explorer integration
 
@@ -134,13 +126,13 @@ Parallel ZIP extraction supports up to 64 workers for archives with multiple fil
 <details>
 <summary>How ZIP and 7Z extraction work</summary>
 
-Version 1.8 reads standard ZIP directories directly. It handles single-volume ZIP64 offsets and NTFS timestamps. Other ZIP64 layouts, unrecognized extra fields and some filename encodings use the bundled engine. For ZIP files that use Store or Deflate, panZip can extract independent entries in parallel and check their CRCs. Automatic extraction uses up to 12 workers when every entry fits within 1 MiB both before and after compression. You can set a limit of up to 64 workers under **工具 → ZIP 解压线程**. A single large file cannot be split across workers. Encrypted ZIPs, entries over 256 MiB and some other methods use the bundled engine.
+panZip reads standard ZIP directories directly. It handles single-volume ZIP64 offsets and NTFS timestamps. Other ZIP64 layouts, unrecognized extra fields and some filename encodings use the bundled engine. For ZIP files that use Store or Deflate, panZip can extract independent entries in parallel and check their CRCs. Automatic extraction uses up to 12 workers when every entry fits within 1 MiB both before and after compression. You can set a limit of up to 64 workers under **工具 → ZIP 解压线程**. A single large file cannot be split across workers. Encrypted ZIPs, entries over 256 MiB and some other methods use the bundled engine.
 
 The status bar reads **panZip 7Z 解码** when the built-in C++17 decoder handles a 7Z archive. It supports Copy, LZMA, LZMA2, solid blocks, compressed headers and a number of filters, including Delta, BCJ, BCJ2, ARM, Thumb and ARM64. Extracting one file near the end of a solid block can require decoding the preceding data. For 7Z blocks of 4 MiB or more, a second thread can check file CRCs and write output while decoding continues. The ZIP worker setting does not apply to 7Z.
 
 Encrypted or split 7Z archives, PPMd, unsupported methods and archives over the decoder's resource limits use the bundled 7-Zip engine. Creating or editing 7Z files also uses that engine. panZip unpacks it to a temporary directory on demand and cleans up on normal exit.
 
-Version 1.8.2 uses memory-mapped output for large ZIP entries on fixed drives and prioritizes small files on fast random-access storage.
+panZip uses memory-mapped output for large ZIP entries on fixed drives and prioritizes small files on fast random-access storage.
 
 </details>
 
@@ -190,11 +182,11 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 <details>
 <summary>How do I manage automatic updates?</summary>
 
-Since panZip 1.6, the Windows app checks GitHub on launch and every 30 minutes. It verifies a signed update manifest and the SHA-256 of the download, then replaces the executable after a normal exit. If you already have the latest version, only the manifest is downloaded. You can turn checks off under **工具 → 自动更新**. Command-line tasks do not check for updates.
+The Windows app checks GitHub on launch and every 30 minutes. It verifies a signed update manifest and the SHA-256 of the download, then replaces the executable after a normal exit. If you already have the latest version, only the manifest is downloaded. You can turn checks off under **工具 → 自动更新**. Command-line tasks do not check for updates.
 
-Starting with 2.0.2, an enabled Explorer submenu updates when the app finishes updating. If you downloaded the new EXE yourself, open it once. panZip uses the local files and leaves disabled or removed menus alone.
+An enabled Explorer submenu updates when the app finishes updating. If you downloaded the new EXE yourself, open it once. panZip uses the local files and leaves disabled or removed menus alone.
 
-Since version 1.8.1, panZip uses the current Windows user’s manual proxy and bypass list. If an older version times out, download the new EXE once.
+panZip uses the current Windows user’s manual proxy and bypass list. If an older version times out, download the new EXE once.
 
 </details>
 

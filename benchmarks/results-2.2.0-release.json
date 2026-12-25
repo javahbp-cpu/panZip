@@ -1,0 +1,69 @@
+{
+  "windows": "10.0.26300",
+  "python": "3.13.15",
+  "logical_cpus": 24,
+  "exe_sha256": {
+    "panZip": "70b41c9605eb0ffdc95b862156a3149160af3bf6643fdad1bc731724ad6342c0"
+  },
+  "winrar_background": false,
+  "file_count": 256,
+  "bytes": 134217728,
+  "manifest_sha256": "a7fc2f1c7543766a4192c3657c7ee4035ef344fd299a47d3e53f63f24c65e09d",
+  "archives": {
+    "zip": {
+      "bytes": 45303201,
+      "sha256": "172d927170922c1cc73f8056a25fa8d429479224d76d9394b7ee8b274b4c3268",
+      "rounds": [
+        {
+          "warmup": true,
+          "order": [
+            "panZip"
+          ],
+          "seconds": {
+            "panZip": 0.071764
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip"
+          ],
+          "seconds": {
+            "panZip": 0.080258
+          }
+        }
+      ],
+      "median_seconds": {
+        "panZip": 0.080258
+      }
+    },
+    "7z": {
+      "bytes": 36175553,
+      "sha256": "826a78bf76f503aae1a3689f112f434f6808a60dba5a5f8b016fd316bc9c5558",
+      "rounds": [
+        {
+          "warmup": true,
+          "order": [
+            "panZip"
+          ],
+          "seconds": {
+            "panZip": 0.403526
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip"
+          ],
+          "seconds": {
+            "panZip": 0.393872
+          }
+        }
+      ],
+      "median_seconds": {
+        "panZip": 0.393872
+      }
+    }
+  },
+  "packager_sha256": "dc0493429fe28136fcb177a0e77c9875cbb3b0bff5f2f8eeba4df302e98cef76"
+}
