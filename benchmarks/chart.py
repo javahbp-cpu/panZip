@@ -1,12 +1,12 @@
-"""Build both README charts from the current release and the original comparison runs."""
+"""Build both README charts from the measured release and the original comparison runs."""
 import json
 import re
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parent
-VERSION = re.search(r'constexpr char version\[\]="([\d.]+)"',
-                    (ROOT.parent / 'src/update.hpp').read_text(encoding='utf8'))[1]
+REPORT = (ROOT.parent / '功能对照与实测.txt').read_text(encoding='utf8')
+VERSION = re.search(r'Windows 版 panZip ([\d.]+)，单次计时', REPORT)[1]
 VERSIONS = {'panZip': VERSION, 'Bandizip': '8.03 Beta', '7-Zip': '26.06', 'WinRAR': '7.30'}
 
 
@@ -35,8 +35,7 @@ def results():
     pack = read(f'pack-{VERSION}.json')
     baseline = read('pack-2.1.0.json')
     winrar = read('pack-winrar-7.30.json')
-    report = (ROOT.parent / '功能对照与实测.txt').read_text(encoding='utf8')
-    release_hash = re.search(r'程序 SHA-256\s+([0-9a-fA-F]{64})', report)[1].lower()
+    release_hash = re.search(r'测速程序 SHA-256\s+([0-9a-fA-F]{64})', REPORT)[1].lower()
     if {large['exe_sha256']['panZip'], small['exe_sha256']['panZip'],
             pack['zip']['panZip']['exe_sha256']} != {release_hash}:
         raise ValueError('Report does not match the published EXE')

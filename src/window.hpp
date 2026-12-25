@@ -16,7 +16,7 @@ HWND pathBar,statusLine,welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks;
 vector<HWND> buttons;
 shared_ptr<Archive> current;
 vector<int> visible;
-bool busy=false,ascending=true;
+bool busy=false,ascending=true,shellTask=false;
 int sortKey=-1;
 S status=L"就绪",action;
 P lastResult;
@@ -106,17 +106,24 @@ void controls(){
 void begin(S name,function<void(Result&)> fn){
  if(busy)return;
  cancelTask=false;doneBytes=0;totalBytes=0;workers=0;
- action=name;busy=true;started=GetTickCount64();setStatus(name+L"…");controls();
- SendMessageW(progress,PBM_SETPOS,0,0);SetTimer(win,1,130,nullptr);
+ action=name;started=GetTickCount64();
  task=jthread([fn]( ){
   auto result=make_unique<Result>();
   try{fn(*result);}catch(...){result->error=failure();}
   PostMessageW(win,FINISHED,0,(LPARAM)result.release());
  });
+ busy=true;setStatus(name+L"…");
+ if(!shellTask)controls();
+ SendMessageW(progress,PBM_SETPOS,0,0);SetTimer(win,1,130,nullptr);
 }
 void finish(Result* item){
  unique_ptr<Result> r(item);task.join();KillTimer(win,1);SendMessageW(progress,PBM_SETMARQUEE,FALSE,0);
  SetWindowLongPtrW(progress,GWL_STYLE,GetWindowLongPtrW(progress,GWL_STYLE)&~PBS_MARQUEE);busy=false;
+ if(shellTask){
+  ShowWindow(win,SW_HIDE);
+  if(!r->error.empty()&&!cancelTask&&r->error!=L"操作已取消")warning(r->error);
+  DestroyWindow(win);return;
+ }
  if(r->opened&&!r->error.size()){
   current=r->opened;SetWindowTextW(win,(current->file.filename().wstring()+L"  -  panZip").c_str());
   sortKey=-1;if(query)SetWindowTextW(query,L"");refresh();
@@ -160,10 +167,10 @@ void finish(Result* item){
 void load(P p,int cp=0){
  begin(L"读取目录",[p,cp](Result& r){r.opened=make_shared<Archive>(inspect(p,cp));});
 }
-void packPlan(const vector<P>& src,const packing::Plan& plan,Result& r){
+void packPlan(const vector<P>& src,const packing::Plan& plan,Result& r,bool openAfter=true){
  if(!plan.separate){
   r.path=pack(src,plan.dest,false,plan.key,plan.options);r.msg=L"压缩完成";
-  if(!plan.options.volumeMiB)r.opened=make_shared<Archive>(inspect(r.path,0,plan.key));
+  if(openAfter&&!plan.options.volumeMiB)r.opened=make_shared<Archive>(inspect(r.path,0,plan.key));
   return;
  }
  auto ext=archiveSuffix(plan.dest);
@@ -189,13 +196,13 @@ void compressFiles(vector<P> src,bool adv,bool secure=false,bool separate=false)
  packing::Dialog dialog{src,secure,separate};
  auto rc=DialogBoxParamW(appInst,MAKEINTRESOURCEW(107),win,packing::dialogProc,(LPARAM)&dialog);
  check(rc!=-1,L"无法打开压缩设置。");
- if(rc==IDOK)begin(L"压缩",[src=std::move(src),plan=dialog.plan](Result& r){packPlan(src,plan,r);});
+ if(rc==IDOK)begin(L"压缩",[src=std::move(src),plan=dialog.plan,openAfter=!shellTask](Result& r){packPlan(src,plan,r,openAfter);});
 }
 void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::Smart){
  if(files.empty())return;
  files=volumes::group(files);
  P parent;if(!test&&!quick){parent=pickFolder(L"解压到此文件夹（自动整理，重名保留两份）",files[0].parent_path());if(parent.empty())return;}
- begin(test?L"批量测试":L"批量解压",[=](Result& r){
+ begin(test?L"批量测试":files.size()==1?L"解压":L"批量解压",[=](Result& r){
   size_t count=0;S failures;
   for(auto& p:files){
    checkpoint();
@@ -368,7 +375,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   2.3.1   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   2.3.2   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
  if(id==ASSOCIATIONS){associations::show(win);return;}
  if(id==CUSTOM_MENU){menuEditor::show();return;}
  if(id==SHELLMENU){shellIntegration(win);return;}
@@ -612,7 +619,10 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   U n=doneBytes,t=totalBytes;double sec=(GetTickCount64()-started)/1000.;int pc=t?int(n*100.0/t):0;
   wchar_t buf[96];swprintf(buf,96,L"   %.1f 秒",sec);
   S msg=action+L"…"+buf;
-  if(workers&&t)msg+=L"    "+to_wstring(workers.load())+L" 线程    "+to_wstring(pc)+L"%    "+sizeText(n)+L" / "+sizeText(t)+L"     "+sizeText(U(n/max(sec,0.01)))+L"/s";
+  if(workers&&t){
+   if(shellTask)msg+=L"    "+to_wstring(pc)+L"%    "+sizeText(n)+L" / "+sizeText(t);
+   else msg+=L"    "+to_wstring(workers.load())+L" 线程    "+to_wstring(pc)+L"%    "+sizeText(n)+L" / "+sizeText(t)+L"     "+sizeText(U(n/max(sec,0.01)))+L"/s";
+  }
   setStatus(cancelTask?L"正在取消…":msg);
   auto style=GetWindowLongPtrW(progress,GWL_STYLE);bool rolling=!workers||!t;
   if(bool(style&PBS_MARQUEE)!=rolling){
@@ -620,6 +630,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    SendMessageW(progress,PBM_SETMARQUEE,rolling,24);
   }
   if(!rolling)SendMessageW(progress,PBM_SETPOS,pc,0);
+  if(shellTask&&!cancelTask&&sec>=0.5&&IsWindowEnabled(w)&&!IsWindowVisible(w))ShowWindow(w,SW_SHOWNOACTIVATE);
  }return 0;
  case FINISHED:finish((Result*)b);return 0;
  case WM_CLOSE:if(busy){command(CANCELJOB);return 0;}DestroyWindow(w);return 0;
@@ -628,39 +639,71 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  }catch(...){warning(failure());return 0;}
  return DefWindowProcW(w,m,a,b);
 }
+// 右键任务只创建进度窗，沿用主窗口的计时、重名处理和任务结束逻辑。
+INT_PTR CALLBACK shellTaskProc(HWND w,UINT m,WPARAM a,LPARAM b){
+ switch(m){
+ case WM_INITDIALOG:
+  statusLine=GetDlgItem(w,61);progress=GetDlgItem(w,62);
+  SendMessageW(w,WM_SETICON,ICON_BIG,(LPARAM)logo);return TRUE;
+ case WM_COMMAND:
+  if(LOWORD(a)!=IDCANCEL)return FALSE;
+  [[fallthrough]];
+ case WM_CLOSE:
+  if(busy){command(CANCELJOB);EnableWindow(GetDlgItem(w,IDCANCEL),FALSE);}
+  return TRUE;
+ case extractionUI::conflictMessage:{
+  auto result=proc(w,m,a,b);
+  SetWindowLongPtrW(w,DWLP_MSGRESULT,result);return TRUE;
+ }
+ case WM_TIMER:case FINISHED:case WM_DESTROY:
+  proc(w,m,a,b);return TRUE;
+ }
+ return FALSE;
+}
 int runApp(HINSTANCE inst,int show,const vector<S>& args){
  appInst=inst;OleInitialize(nullptr);
  INITCOMMONCONTROLSEX common{sizeof(common),ICC_LISTVIEW_CLASSES|ICC_PROGRESS_CLASS};InitCommonControlsEx(&common);
  dpi=screenDpi();logo=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(1),IMAGE_ICON,px(64),px(64),0);
- WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=proc;wc.lpszClassName=L"panZipWindow";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=logo;wc.hbrBackground=(HBRUSH)GetStockObject(WHITE_BRUSH);RegisterClassW(&wc);
- RECT r;SystemParametersInfoW(SPI_GETWORKAREA,0,&r,0);
- int width=min<int>(px(1010),r.right-r.left-px(32)),height=min<int>(px(645),r.bottom-r.top-px(36));
- auto w=CreateWindowExW(0,wc.lpszClassName,L"panZip",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,(r.right+r.left-width)/2,(r.bottom+r.top-height)/2,width,height,nullptr,nullptr,inst,nullptr);
- check(w,L"无法打开主窗口。");
  auto action=args.empty()?menu::Root:menu::parse(args.front());
- if(action!=menu::Customize){ShowWindow(w,show);UpdateWindow(w);SetTimer(w,updates::timer,1000,nullptr);}
+ shellTask=action>=menu::Here&&action<=menu::Separate;
+ if(shellTask){
+  win=CreateDialogW(inst,MAKEINTRESOURCEW(110),nullptr,shellTaskProc);
+  check(win,L"无法打开任务进度窗口。");
+ }else{
+  WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=proc;wc.lpszClassName=L"panZipWindow";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=logo;wc.hbrBackground=(HBRUSH)GetStockObject(WHITE_BRUSH);RegisterClassW(&wc);
+  RECT r;SystemParametersInfoW(SPI_GETWORKAREA,0,&r,0);
+  int width=min<int>(px(1010),r.right-r.left-px(32)),height=min<int>(px(645),r.bottom-r.top-px(36));
+  auto w=CreateWindowExW(0,wc.lpszClassName,L"panZip",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,(r.right+r.left-width)/2,(r.bottom+r.top-height)/2,width,height,nullptr,nullptr,inst,nullptr);
+  check(w,L"无法打开主窗口。");
+  if(action!=menu::Customize){ShowWindow(w,show);UpdateWindow(w);SetTimer(w,updates::timer,1000,nullptr);}
+ }
  if(!integration::syncShell(executable))setStatus(L"右键菜单暂未同步，下次打开时重试。");
- if(action==menu::Customize){menuEditor::show();DestroyWindow(w);}
+ if(action==menu::Customize){menuEditor::show();DestroyWindow(win);}
  else if(action!=menu::Root){
   try{
    check(args.size()>1,L"没有选中的文件。");
    vector<P> files;
    for(size_t i=1;i<args.size();i++)files.push_back(fs::absolute(args[i]));
+   if(shellTask){
+    S title=files.size()==1?files.front().filename().wstring():to_wstring(files.size())+L" 个项目";
+    SetWindowTextW(win,(title+L"  -  panZip").c_str());
+   }
    if(action==menu::Open)load(files.front());
    else if(action>=menu::Here&&action<=menu::Smart)batch(files,false,true,action);
    else if(action==menu::Pack||action==menu::Secure||action==menu::Separate)compressFiles(files,false,action==menu::Secure,action==menu::Separate);
    else begin(L"快速压缩",[=](Result& r){
     r.path=quickPack(files,action==menu::Seven,action==menu::TarGz);r.msg=L"压缩完成";
-    r.opened=make_shared<Archive>(inspect(r.path));
    });
   }catch(...){warning(failure());}
+  if(shellTask&&!busy)DestroyWindow(win);
  }else if(!args.empty()){
   vector<P> paths;for(auto& a:args)paths.push_back(fs::absolute(a));
   if(paths.size()==1&&!fs::is_directory(paths[0]))load(paths[0]);else dropped(paths);
  }
  MSG msg;
  while(GetMessageW(&msg,nullptr,0,0)>0){
-  if(msg.message==WM_KEYDOWN){
+  if(shellTask&&IsDialogMessageW(win,&msg))continue;
+  if(!shellTask&&msg.message==WM_KEYDOWN){
    try{
     bool ctrl=GetKeyState(VK_CONTROL)<0;
     if(ctrl&&msg.wParam=='A'&&msg.hwnd==listBox){ListView_SetItemState(listBox,-1,LVIS_SELECTED,LVIS_SELECTED);continue;}

@@ -12,8 +12,8 @@
 209 RCDATA "licenses.txt"
 210 RCDATA "panZipShell.dll"
 1 VERSIONINFO
-FILEVERSION 2,3,1,0
-PRODUCTVERSION 2,3,1,0
+FILEVERSION 2,3,2,0
+PRODUCTVERSION 2,3,2,0
 FILETYPE 1
 BEGIN
  BLOCK "StringFileInfo"
@@ -21,7 +21,7 @@ BEGIN
   BLOCK "040904b0"
   BEGIN
    VALUE "FileDescription", "panZip"
-   VALUE "FileVersion", "2.3.1"
+   VALUE "FileVersion", "2.3.2"
    VALUE "ProductName", "panZip"
    VALUE "OriginalFilename", "panZip.exe"
   END
@@ -195,4 +195,14 @@ BEGIN
  PUSHBUTTON "跳过",1606,87,107,57,18
  PUSHBUTTON "替换文件",1607,150,107,69,18
  PUSHBUTTON "取消",2,239,107,55,18
+END
+
+110 DIALOGEX 0,0,284,76
+STYLE 0x80CA08C0
+CAPTION "panZip"
+FONT 10,"Microsoft YaHei UI"
+BEGIN
+ LTEXT "",61,12,10,260,14,0x00004080
+ CONTROL "",62,"msctls_progress32",0x50000001,12,29,260,8
+ PUSHBUTTON "取消",2,220,48,52,17
 END

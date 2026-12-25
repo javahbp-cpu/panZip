@@ -8,7 +8,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.3.0",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.3.1",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  auto sync=[&]{return shell::syncEnabled(dir,source,dll);};
  check(!sync()&&!fs::exists(dir),L"never enabled");
@@ -99,6 +99,35 @@ void testEngineCleanup(const P& root){
  check(!fs::exists(folder),L"temporary component cleanup");
  cout<<"Temporary engine lock cleanup PASS"<<endl;
 }
+void testExplorerJobs(const P& root){
+ TestRegistry registry;
+ P dir=root/L"右键任务";fs::create_directory(dir);
+ auto src=dir/L"月报.csv";ofstream(src)<<"abc";
+ auto run=[&](S arg,P file){
+  check(runApp(appInst,SW_HIDE,{arg,file.wstring()})==0,L"shell task");
+  check(shellTask&&!busy&&!task.joinable()&&!IsWindow(win)&&!current&&!listBox&&buttons.empty(),L"shell task must exit without browser");
+ };
+ for(auto [arg,ext]:vector<pair<S,S>>{{L"/zip",L".zip"},{L"/7z",L".7z"},{L"/targz",L".tar.gz"}}){
+  run(arg,src);
+  unpack(inspect(dir/(L"月报"+ext)),{},true);
+ }
+ for(S arg:{L"/here",L"/folder",L"/unpack"}){
+  auto out=dir/arg.substr(1);fs::create_directory(out);
+  fs::copy_file(dir/L"月报.zip",out/L"数据.zip");
+  run(arg,out/L"数据.zip");
+  check(fs::file_size((arg==L"/folder"?out/L"数据":out)/L"月报.csv")==3,L"shell output");
+ }
+ win=CreateDialogW(appInst,MAKEINTRESOURCEW(110),nullptr,shellTaskProc);
+ check(win&&!IsWindowVisible(win)&&statusLine&&progress,L"hidden progress");
+ begin(L"压缩",[](Result&){while(!cancelTask)Sleep(1);checkpoint();});
+ SendMessageW(win,WM_COMMAND,IDCANCEL,0);
+ check(cancelTask&&!IsWindowEnabled(GetDlgItem(win,IDCANCEL)),L"shell cancel");
+ MSG msg;
+ while(GetMessageW(&msg,nullptr,0,0)>0)DispatchMessageW(&msg);
+ check(!busy&&!task.joinable()&&!IsWindow(win),L"cancel exits");
+ cancelTask=shellTask=false;win=statusLine=progress=nullptr;
+ cout<<"Explorer quick pack, extract, cancel and automatic exit PASS"<<endl;
+}
 void testPacking(const P& root){
  namespace p=packing;
  TestRegistry registry;
@@ -129,6 +158,11 @@ void testPacking(const P& root){
  check(d.plan.separate&&!d.plan.key&&p::preference().suffix==L".7z"&&p::preference().level==5,L"remember");
  p::remember({},false);check(p::preference().suffix==L".zip",L"forget");
  Result result;
+ packing::Plan single{dir/L"单包.zip"};
+ packPlan(files,single,result,false);
+ check(!result.opened&&inspect(result.path).bytes==7,L"Explorer skips browsing");
+ packPlan(files,single,result);
+ check(result.opened&&result.opened->bytes==7,L"desktop still browses");
  packPlan(files,d.plan,result);packPlan(files,d.plan,result);
  check(result.error.empty()&&inspect(dir/L"一月.7z").bytes==3&&inspect(dir/L"二月 (2).7z").bytes==4,L"separate");
  check(quickPack(files,false,true)==dir/L"报表.tar.gz",L"quick tar.gz");
@@ -241,6 +275,7 @@ int wmain(){
   testAssociations(stage.path);
   testShellSync(stage.path);
   testEngineCleanup(stage.path);
+  testExplorerJobs(stage.path);
   testPacking(stage.path);
   testExtraction(stage.path);
   P src=stage.path/L"资料",out=stage.path/L"输出",missing=stage.path/L"缺失.zip";
