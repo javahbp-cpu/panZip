@@ -18,20 +18,43 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.0.2/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
-  Windows x64 · 5.8 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v2.0.2">版本说明与校验值</a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
+  Windows x64 · 5.9 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v2.1.0">版本说明与校验值</a>
 </p>
 
 <p align="center">
-  <a href="#benchmark">解压实测</a> &nbsp;·&nbsp;
+  <a href="#pack">新建压缩包</a> &nbsp;·&nbsp;
+  <a href="#benchmark">性能实测</a> &nbsp;·&nbsp;
   <a href="#quick-start">快速上手</a> &nbsp;·&nbsp;
   <a href="#linux">Linux</a> &nbsp;·&nbsp;
   <a href="https://github.com/javahbp-cpu/panZip/issues">反馈</a>
 </p>
 
+<a id="pack"></a>
+
+## 多个文件，打一个包还是分开压？
+
+把文件拖进窗口，默认合成一个包。勾选**分别压缩**，就会按原名各打一个包。比如选中三个月的报表，能得到 `一月.zip`、`二月.zip` 和 `三月.zip`。
+
+<p align="center"><img src="./assets/panzip-pack.png" width="663" alt="新建压缩包，选中三个月的报表"></p>
+
+- **格式和等级**可以记住。想试试适合这批文件的设置，点「采用推荐」。
+- **密码与分卷**按需展开。选 ZIP 或 7Z，填入每卷大小即可分卷。每组单独放一个文件夹。
+
+<details>
+<summary>右键菜单太长，怎么只留常用的几项？</summary>
+
+打开「工具 → 自定义右键菜单」，取消勾选不常用的命令。选中一行，用「上移」「下移」调整顺序，最后点「保存」。
+
+<p align="center"><img src="./assets/panzip-menu.png" width="523" alt="勾选右键命令并调整顺序"></p>
+
+</details>
+
 ## ZIP 解压到一半，关掉了怎么办？
 
-按 **Ctrl + J** 打开「解压任务」，添加 ZIP，勾选「ZIP 断点续解」后点「开始」。中途退出，下次选**原来的压缩包和解压目录**，再点「开始」。panZip 会检查已解出的文件，跳过大小和 CRC 都对得上的文件。
+按 **Ctrl + J** 打开「解压任务」，添加 ZIP，保留默认勾选的「ZIP 断点续解」。
+
+下次选**原来的压缩包和解压目录**，再点「开始」。大小和 CRC 都对得上的文件会直接跳过。
 
 ![panZip 2.0 解压任务窗口，显示当前进度、速度和预计剩余时间](./assets/panzip-tasks.png)
 
@@ -63,9 +86,11 @@ Windows 版支持 ZIP、7Z、RAR、ZIPX、TAR、JAR 和 APK，默认包含子文
 
 <a id="benchmark"></a>
 
-## 解压实测
+## 性能实测
 
-panZip 2.0.0 从头解压 **20.15 GiB** 的 ZIP64 包，单次用时 **37.67 秒**。下图保留 1.8.2 的四款软件对比，当时同一个包用时 58.65 秒。
+**创建 ZIP**　把 256 个文件（128 MiB）压成一个包，panZip 2.1.0 用时 **111 毫秒**。与 2.0.2 相比，这次用时少了 43%，压缩包大了 0.8%。[查看各软件的耗时和体积](./benchmarks/README.md#pack)
+
+**解压 ZIP**　panZip 2.0.0 从头解压 **20.15 GiB** 的 ZIP64 包，单次用时 **37.67 秒**。下图保留 1.8.2 的四款软件对比，当时同一个包用时 58.65 秒。
 
 [![四款软件解压用时对比，大包以秒计，小包以毫秒计](./assets/benchmark.svg)](./benchmarks/README.md)
 
@@ -75,7 +100,7 @@ panZip 2.0.0 从头解压 **20.15 GiB** 的 ZIP64 包，单次用时 **37.67 秒
 
 ## RAR、7Z 和 ZIP 文件怎么打开？
 
-Windows 7 SP1、10 和 11 的 64 位系统都可以用。下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.2/panZip.exe)，双击运行，把压缩包拖进窗口。也可以按 `Ctrl + O` 选文件，不用另装解压软件。
+Windows 7 SP1、10 和 11 的 64 位系统都可以用。下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip.exe)，双击运行，把压缩包拖进窗口。也可以按 `Ctrl + O` 选文件，不用另装解压软件。
 
 | 想做什么 | 怎么操作 |
 | --- | --- |
@@ -83,7 +108,7 @@ Windows 7 SP1、10 和 11 的 64 位系统都可以用。下载 [panZip.exe](htt
 | 解开整个包 | 点「解压到」，选择保存位置。搜索只筛选列表，解压范围仍是整个包。 |
 | 批量解压多个压缩包 | 一次拖入多个包，选好保存位置，panZip 会自动整理。 |
 | 新建 ZIP 或 7Z | 点「新建」，添加文件或文件夹。需要密码时选「加密压缩」。 |
-| 压成 `.tar.gz` | 右键文件夹 →「panZip」→「添加到压缩包…」，在「保存类型」中选「TAR.GZ 文件」。同样可以选 TAR.BZ2 或 TAR.XZ。 |
+| 压成 `.tar.gz` | 右键文件夹 →「panZip」→「压缩为 TAR.GZ」。 |
 
 ![panZip 1.7.1 打开 7Z 源码包](./assets/panzip-7z.png)
 
@@ -101,7 +126,7 @@ Windows 7 SP1、10 和 11 的 64 位系统都可以用。下载 [panZip.exe](htt
 | 想做什么 | 怎么操作 |
 | --- | --- |
 | 给资料加密 | 在「新建」里选加密压缩。ZIP 支持 AES-256，7Z 还可以隐藏文件名。 |
-| 把大文件分卷 | 在「新建 → 高级压缩」里设每卷大小。解压时把所有分卷放在一起，打开第一卷。 |
+| 把大文件分卷 | 在「密码与分卷」里设每卷大小。解压时把所有分卷放在一起，打开第一卷。 |
 | 改包里的文件 | 按 `F2` 改名，按 `Ctrl + Enter` 编辑 UTF-8 文本。支持未加密的 ZIP、ZIPX 和 7Z，写回前会备份原包。 |
 | 解压前查毒 | 「工具 → 扫描后解压」会调用本机的 Microsoft Defender。 |
 
@@ -173,7 +198,7 @@ ZIP 包里有多个文件时，可以并行解压，最多能设 64 个线程。
 <details>
 <summary>Windows 提示“未知发布者”，怎么核对文件？</summary>
 
-目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v2.0.2)的 SHA-256 对照。两边不一致就不要运行。
+目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v2.1.0)的 SHA-256 对照。两边不一致就不要运行。
 
 ```powershell
 Get-FileHash ./panZip.exe -Algorithm SHA256
@@ -237,9 +262,9 @@ Windows 7 SP1、10 和 11 的 x64 版本共用一个 EXE。32 位 Windows 不支
 
 | CPU | DEB 安装包 | RPM 安装包 | 免安装压缩包 |
 | --- | --- | --- | --- |
-| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.2/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.2/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.2/panZip-1.5.1-linux-amd64.tar.gz) |
-| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.2/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.2/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.2/panZip-1.5.1-linux-arm64.tar.gz) |
-| 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.2/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.2/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.2/panZip-1.5.1-linux-loong64.tar.gz) |
+| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-amd64.tar.gz) |
+| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-arm64.tar.gz) |
+| 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/panZip-1.5.1-linux-loong64.tar.gz) |
 
 DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要管理员授权。没有管理员权限，可以下载 tar.gz，解开后运行 `panzip`。系统需要有 Qt 5 Widgets、libarchive 和对应版本的 libzip。
 
@@ -294,7 +319,7 @@ python src/test_seven.py
 
 `test_win7.py` 使用 [YY-Thunks 的 Win7 接口清单](https://github.com/Chuyu-Team/YY-Thunks/tree/6214e558dcbd9f21c78b51e45787d290701aa4b8/src/YY.Depends.Analyzer/Config)，校验下载摘要、嵌入文件、架构、系统版本和静态导入。
 
-`test_portable.py` 把 EXE 复制到空目录，移除 Java 配置，把 PATH 限定为 System32，再运行格式、并发和清理测试。`test_resume.py` 强制中断测试进程后验证续解结果。`test_tasks.ps1` 在隐藏窗口中检查暂停、继续、停止和重试。`test_seven.py` 把 TEMP 和 TMP 指向一个普通文件，让兼容引擎无法解出，再逐文件比对 7Z 解压结果。`test_pro.ps1` 会尝试用 Defender 扫描一个临时生成的正常 ZIP。
+`test_portable.py` 把 EXE 复制到空目录，移除 Java 配置，把 PATH 限定为 System32，再运行格式、并发和清理测试。`test_resume.py` 强制中断测试进程后验证续解结果。`test_tasks.ps1` 在隐藏窗口中检查压缩设置、菜单排序、暂停、继续、停止和重试。`test_seven.py` 把 TEMP 和 TMP 指向一个普通文件，让兼容引擎无法解出，再逐文件比对 7Z 解压结果。`test_pro.ps1` 会尝试用 Defender 扫描一个临时生成的正常 ZIP。
 
 </details>
 
@@ -325,4 +350,4 @@ python src/test_seven.py
 
 [7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
-许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/panZip/releases/download/v2.0.2/7z2606-src.tar.xz)。
+许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/javahbp-cpu/panZip/releases/download/v2.1.0/7z2606-src.tar.xz)。

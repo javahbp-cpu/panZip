@@ -1,0 +1,29 @@
+{
+  "windows": "10.0.26300",
+  "logical_cpus": 24,
+  "files": 256,
+  "bytes": 134217728,
+  "manifest_sha256": "a7fc2f1c7543766a4192c3657c7ee4035ef344fd299a47d3e53f63f24c65e09d",
+  "zip": {
+    "7-Zip": {
+      "exe_sha256": "dc0493429fe28136fcb177a0e77c9875cbb3b0bff5f2f8eeba4df302e98cef76",
+      "seconds": 0.18776,
+      "bytes": 45312453
+    },
+    "Bandizip": {
+      "exe_sha256": "ae2bd96054bf5fef26f183cc7b2b531f1549ea1e8acf4f197f70a0a6b5234a2b",
+      "seconds": 0.626225,
+      "bytes": 47681459
+    },
+    "panZip previous": {
+      "exe_sha256": "9693a2f74fd8ae42825543c813afedc52f164c8260105e02d126a7740d7a527f",
+      "seconds": 0.192912,
+      "bytes": 47141287
+    },
+    "panZip": {
+      "exe_sha256": "447b232c8ac0499d48ee8d020eaa0e20c1d858b628f762810332a325d6d5d732",
+      "seconds": 0.110544,
+      "bytes": 47504230
+    }
+  }
+}

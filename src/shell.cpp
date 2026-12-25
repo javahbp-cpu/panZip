@@ -64,7 +64,16 @@ public:
   *state=ECS_HIDDEN;
   try{
    DWORD n=0;if(!files||FAILED(files->GetCount(&n))||!n)return S_OK;
-   if(id==Open&&n!=1)return S_OK;
+   if((id==Open&&n!=1)||(id==Separate&&n<2))return S_OK;
+   // 已经是压缩包时优先显示解压命令，仍可用“添加到压缩包”重新打包。
+   if(id==Zip||id==Seven||id==TarGz||id==Separate){
+    if(!slow&&n>16)return E_PENDING;
+    bool allArchives=true;
+    for(DWORD i=0;i<n;i++){
+     path p;if(FAILED(readPath(files,i,p))||!archive(p)){allArchives=false;break;}
+    }
+    if(allArchives)return S_OK;
+   }
    if(id>=Open&&id<=Smart){
     if(!slow&&n>16)return E_PENDING;
     for(DWORD i=0;i<n;i++){
@@ -76,9 +85,9 @@ public:
  }
  HRESULT STDMETHODCALLTYPE Invoke(IShellItemArray* files,IBindCtx*) override{
   try{
-   DWORD n=0;if(id==Root||!files||FAILED(files->GetCount(&n))||!n||(id==Open&&n!=1))return E_INVALIDARG;
+   DWORD n=0;if(id==Root||!files||FAILED(files->GetCount(&n))||!n||(id==Open&&n!=1)||(id==Separate&&n<2))return E_INVALIDARG;
    auto exe=application();wstring cmd=L"\""+exe.wstring()+L"\" "+items[id].arg;
-   for(DWORD i=0;i<n;i++){
+   for(DWORD i=0;id!=Customize&&i<n;i++){
     path p;HRESULT hr=readPath(files,i,p);if(FAILED(hr))return hr;
     cmd+=L" \""+p.wstring()+L"\"";
     if(cmd.size()>=32767)return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
@@ -96,28 +105,31 @@ public:
  HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand** out) override;
 };
 class Commands final:public ComObject<IEnumExplorerCommand>{
+ Order order;
  ULONG index;
 public:
- explicit Commands(ULONG pos=Open):index(pos){}
+ explicit Commands(Order values=readOrder(),ULONG pos=0):order(values),index(pos){}
  HRESULT STDMETHODCALLTYPE Next(ULONG n,IExplorerCommand** out,ULONG* fetched) override{
   if(fetched)*fetched=0;
   if(!out||(!fetched&&n!=1))return E_POINTER;
   ULONG i=0;
-  for(;i<n&&index<Count;i++){
-   out[i]=new(std::nothrow) Command(Action(index));
+  while(i<n&&index<order.size()){
+   if(order[index]&hidden){++index;continue;}
+   out[i]=new(std::nothrow) Command(actionOf(order[index]));
    if(!out[i]){while(i)out[--i]->Release();return E_OUTOFMEMORY;}
-   index++;
+   ++i;++index;
   }
   if(fetched)*fetched=i;
   return i==n?S_OK:S_FALSE;
  }
  HRESULT STDMETHODCALLTYPE Skip(ULONG n) override{
-  auto step=std::min<ULONG>(n,Count-index);index+=step;return step==n?S_OK:S_FALSE;
+  while(n&&index<order.size())if(!(order[index++]&hidden))--n;
+  return n?S_FALSE:S_OK;
  }
- HRESULT STDMETHODCALLTYPE Reset() override{index=Open;return S_OK;}
+ HRESULT STDMETHODCALLTYPE Reset() override{index=0;return S_OK;}
  HRESULT STDMETHODCALLTYPE Clone(IEnumExplorerCommand** out) override{
   if(!out)return E_POINTER;
-  *out=new(std::nothrow) Commands(index);return *out?S_OK:E_OUTOFMEMORY;
+  *out=new(std::nothrow) Commands(order,index);return *out?S_OK:E_OUTOFMEMORY;
  }
 };
 HRESULT Command::EnumSubCommands(IEnumExplorerCommand** out){

@@ -1,6 +1,36 @@
-# 解压实测
+# 压缩与解压实测
 
 Windows 11 x64 · Core Ultra 7 270K Plus · 31.3 GiB 可用物理内存。
+
+<a id="pack"></a>
+
+## 创建 ZIP · 128 MiB
+
+| Windows x64 | 用时 | 压缩包大小 |
+| --- | ---: | ---: |
+| panZip 2.1.0 | **111 ms** | 45.30 MiB |
+| 7-Zip 26.06 | 188 ms | **43.21 MiB** |
+| panZip 2.0.2 | 193 ms | 44.96 MiB |
+| Bandizip 8.03 Beta | 626 ms | 45.47 MiB |
+
+同一批 256 个文件，各用默认命令行设置，预热一次、计时一次。计时包含进程启动，结束后用 Python 逐项读取 ZIP，核对路径、大小和 SHA-256。结果只代表这组样本。[原始记录](./pack-2.1.0.json)
+
+<details>
+<summary>复测压缩 / Reproduce ZIP creation</summary>
+
+在仓库根目录运行。使用 Python 3.9 以上版本，按实际位置调整程序路径。去掉 `--previous` 可跳过旧版。
+
+```powershell
+python benchmarks/pack.py --panzip panZip.exe --previous build/v202/panZip.exe --seven build/7zip-26.06/7z.exe --bandizip "C:/Program Files/Bandizip/bz.exe" --output build/pack.json
+```
+
+[脚本](./pack.py)调用 [extract.py](./extract.py) 的样本生成器，随机种子为 170。每个文件包含随机数据、重复块和文本记录。输入输出位于同一个 Windows 临时目录。依次运行 7-Zip、Bandizip、panZip 2.0.2 和 2.1.0，计时到进程退出，未强制刷盘。
+
+普通 ZIP 创建按文件并行，最多 16 个线程，每批原始数据最多 64 MiB。单项超过 32 MiB、超出经典 ZIP 范围、加密或分卷时改用内置 7-Zip。
+
+</details>
+
+## 解压
 
 ![ZIP64、ZIP 和 7Z 解压用时对比](../assets/benchmark.svg)
 

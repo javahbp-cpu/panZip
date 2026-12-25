@@ -2,17 +2,45 @@
 #include <string>
 #include <filesystem>
 #include <algorithm>
+#include <array>
 
 namespace menu {
 inline constexpr GUID clsid={0x2A103E05,0xFC47,0x4BF1,{0x84,0x07,0xA8,0xFB,0x47,0xD0,0x8B,0xC9}};
-enum Action {Root,Open,Here,Folder,Smart,Pack,Zip,Seven,Secure,Count};
+enum Action : unsigned char {Root,Open,Here,Folder,Smart,Pack,Zip,Seven,Secure,TarGz,Separate,Customize,Count};
 struct Item{const wchar_t* title;const wchar_t* arg;};
 inline constexpr Item items[]={
  {L"panZip",L""},{L"打开压缩包",L"/view"},{L"解压到当前文件夹",L"/here"},
  {L"解压到同名文件夹",L"/folder"},{L"智能解压",L"/unpack"},
- {L"添加到压缩包…",L"/pack"},{L"压缩为 ZIP",L"/zip"},{L"压缩为 7Z",L"/7z"},{L"加密压缩…",L"/secure"}
+ {L"添加到压缩包…",L"/pack"},{L"压缩为 ZIP",L"/zip"},{L"压缩为 7Z",L"/7z"},{L"加密压缩…",L"/secure"},
+ {L"压缩为 TAR.GZ",L"/targz"},{L"分别压缩…",L"/separate"},{L"自定义菜单…",L"/customize"}
 };
 static_assert(std::size(items)==Count);
+// 固定命令编号，最高位表示隐藏。顺序和可见性一次写入当前用户配置。
+using Order=std::array<BYTE,Count-1>;
+inline constexpr BYTE hidden=0x80;
+inline constexpr wchar_t settings[]=L"Software\\FengZip";
+inline constexpr wchar_t orderKey[]=L"ExplorerOrder1";
+inline Order defaults(){return {Open,Here,Folder,Smart,Pack,Zip,Seven,TarGz,Separate,Secure,Customize};}
+inline Action actionOf(BYTE item){return Action(item&~hidden);}
+inline bool valid(const Order& order){
+ unsigned seen=0;bool visible=false;
+ for(auto value:order){
+  auto id=actionOf(value);
+  if(id<=Root||id>=Count||(seen&(1u<<id)))return false;
+  seen|=1u<<id;
+  if(!(value&hidden))visible=true;
+ }
+ return visible;
+}
+inline Order readOrder(){
+ Order order{};DWORD size=sizeof(order);
+ if(RegGetValueW(HKEY_CURRENT_USER,settings,orderKey,RRF_RT_REG_BINARY,nullptr,order.data(),&size)!=ERROR_SUCCESS||
+    size!=sizeof(order)||!valid(order))return defaults();
+ return order;
+}
+inline bool writeOrder(const Order& order){
+ return valid(order)&&RegSetKeyValueW(HKEY_CURRENT_USER,settings,orderKey,REG_BINARY,order.data(),sizeof(order))==ERROR_SUCCESS;
+}
 inline bool archive(const std::filesystem::path& path){
  constexpr std::wstring_view formats=L"|.zip|.rar|.7z|.gz|.tar|.xz|.bz2|.tgz|.iso|.jar|.001|.cab|.wim|.apk|.zipx|.zst|.msi|.txz|.deb|.rpm|.tbz|.tbz2|.arj|.lzh|.lha|.dmg|.cpio|.vhd|.vhdx|.vmdk|.img|.udf|.chm|.z|.xar|.zstd|.tlz|.lzma|.br|.asar|.lz4|.uu|.uue|.xxe|.xpi|";
  auto ext=path.extension().wstring();

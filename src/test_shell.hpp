@@ -45,7 +45,7 @@ void testShell(const P& root){
  }
  for(auto version:{"1.3.0","1.4.0","1.5.0","1.6.0","1.7.0"}){
   TestRegistry test;
-  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/2.0.2";
+  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/2.1.0";
   auto setupLegacy=[&]{
    fs::create_directories(prev);
    write(prev/L"FengZip.exe","old");write(prev/L"FengZipShell.dll","old");
@@ -66,9 +66,9 @@ void testShell(const P& root){
   check(integration::remove(prev)&&!fs::exists(prev),L"remove legacy menu");
   cout<<"shell "<<version<<" upgrade and failure rollback PASS"<<endl;
  }
- for(auto version:{"1.7.1","1.8.0","1.8.1","1.8.2","1.9.0","2.0.0","2.0.1"}){
+ for(auto version:{"1.7.1","1.8.0","1.8.1","1.8.2","1.9.0","2.0.0","2.0.1","2.0.2"}){
   TestRegistry test;
-  auto prev=root/L"panZip/Shell"/version,next=root/L"panZip/Shell/2.0.2";
+  auto prev=root/L"panZip/Shell"/version,next=root/L"panZip/Shell/2.1.0";
   integration::install(prev,self,dll);
   check(integration::previousFolder(next)==prev,L"detect panZip menu");
   check(integration::install(next,self,dll)&&!fs::exists(prev)&&integration::registered(next),L"upgrade panZip menu");
@@ -86,18 +86,31 @@ void testShell(const P& root){
  auto plain=selectionOf({a,b}),archives=selectionOf({zip,seven}),only=selectionOf({zip});
  PWSTR label=nullptr;check(SUCCEEDED(cmd->GetTitle(plain,&label))&&S(label)==L"panZip",L"menu title");CoTaskMemFree(label);
  PWSTR icon=nullptr;check(SUCCEEDED(cmd->GetIcon(plain,&icon))&&S(icon)==(app/L"panZip.exe").wstring()+L",0",L"icon");CoTaskMemFree(icon);
+ {
+ TestRegistry menuTest;
  IEnumExplorerCommand* commands=nullptr;check(SUCCEEDED(cmd->EnumSubCommands(&commands)),L"enum");
- for(int i=1;i<menu::Count;i++){
+ for(auto i:menu::defaults()){
   IExplorerCommand* item=nullptr;check(commands->Next(1,&item,nullptr)==S_OK,L"next");
   PWSTR title=nullptr;check(SUCCEEDED(item->GetTitle(only,&title))&&S(title)==menu::items[i].title,L"title");CoTaskMemFree(title);
   EXPCMDSTATE state;
-  check(SUCCEEDED(item->GetState(only,TRUE,&state))&&state==ECS_ENABLED,L"single archive");
+  bool quick=i==menu::Zip||i==menu::Seven||i==menu::TarGz||i==menu::Separate;
+  check(SUCCEEDED(item->GetState(only,TRUE,&state))&&state==(quick?ECS_HIDDEN:ECS_ENABLED),L"single archive");
   check(SUCCEEDED(item->GetState(plain,TRUE,&state))&&state==(i>=menu::Pack?ECS_ENABLED:ECS_HIDDEN),L"multi plain");
-  check(SUCCEEDED(item->GetState(archives,TRUE,&state))&&state==(i==menu::Open?ECS_HIDDEN:ECS_ENABLED),L"multi archives");
+  check(SUCCEEDED(item->GetState(archives,TRUE,&state))&&state==(i==menu::Open||quick?ECS_HIDDEN:ECS_ENABLED),L"multi archives");
   if(i==menu::Zip)check(SUCCEEDED(item->Invoke(plain,nullptr)),L"invoke");
   item->Release();
  }
- commands->Release();cmd->Release();plain->Release();archives->Release();only->Release();
+ commands->Release();
+ auto order=menu::defaults();swap(order[0],order[7]);order[1]|=menu::hidden;
+ check(menu::writeOrder(order)&&SUCCEEDED(cmd->EnumSubCommands(&commands)),L"menu reorder");
+ for(auto value:order)if(!(value&menu::hidden)){
+  IExplorerCommand* item=nullptr;check(commands->Next(1,&item,nullptr)==S_OK,L"visible item");
+  PWSTR title=nullptr;check(SUCCEEDED(item->GetTitle(plain,&title))&&S(title)==menu::items[value].title,L"custom order");CoTaskMemFree(title);item->Release();
+ }
+ IExplorerCommand* end=nullptr;check(commands->Next(1,&end,nullptr)==S_FALSE,L"hidden item");
+ commands->Release();
+ }
+ cmd->Release();plain->Release();archives->Release();only->Release();
  check(unload()==S_OK,L"unload");FreeLibrary(mod);
  for(int i=0;i<100&&!fs::exists(work/L"received");i++)Sleep(30);
  check(read(work/L"received")==utf8(a.wstring()+L"\n"+b.wstring()),L"argv");
@@ -106,7 +119,7 @@ void testShell(const P& root){
  Handle child(OpenProcess(SYNCHRONIZE,FALSE,pid));
  if(child.h)check(WaitForSingleObject(child,5000)==WAIT_OBJECT_0,L"shell child exit");
  else check(GetLastError()==ERROR_INVALID_PARAMETER,L"shell child handle");
- cout<<"COM icon, 8 commands, selection states, command line PASS"<<endl;
+ cout<<"COM icon, 11 commands, reorder and hide, selection states, command line PASS"<<endl;
  {
   TestRegistry test;
   integration::put(integration::handler,nullptr,(app/L"panZipShell.dll").wstring());

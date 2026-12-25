@@ -41,33 +41,40 @@ const vector<SaveFormat>& saveFormats(bool secure){
  };
  return secure?encrypted:normal;
 }
-P saveName(P path,const vector<SaveFormat>& formats,DWORD index){
+P saveName(P path,const vector<SaveFormat>& formats,DWORD index,bool typed=true){
  auto chosen=formats.at(index-1).suffix;
  S suffix=lower(archiveSuffix(path));
  bool known=any_of(formats.begin(),formats.end(),[&](auto& f){return suffix==f.suffix;});
  // 默认类型下允许直接键入完整后缀，切换类型时只替换已识别的格式。
- if(known&&index==1)return path;
+ if(known&&typed&&index==1)return path;
  auto name=path.filename().wstring();
  if(known)name.resize(name.size()-suffix.size());
  if(lower(name).ends_with(L".tar")&&wstring_view(chosen).starts_with(L".tar."))name.resize(name.size()-4);
  return path.parent_path()/(name+chosen);
 }
-P savePath(P suggested,bool secure=false){
- wchar_t buf[32768]={};wcsncpy(buf,suggested.c_str(),32767);
- const auto& formats=saveFormats(secure);
- S filters;
- for(auto& f:formats){
-  filters+=f.label;filters+=L'\0';filters+=L'*';filters+=f.suffix;filters+=L'\0';
- }
- OPENFILENAMEW of{sizeof(of)};of.hwndOwner=win;of.lpstrFile=buf;of.nMaxFile=32768;
- of.lpstrFilter=filters.c_str();of.nFilterIndex=1;
- of.lpstrTitle=L"保存新压缩包（重名自动编号）";of.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;
- if(!GetSaveFileNameW(&of))return {};
- P path=saveName(buf,formats,of.nFilterIndex);
- if(lower(path.extension().wstring())==L".exe"&&MessageBoxW(win,L"创建可执行的自解压文件？请仅打包可信内容。",L"自解压",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return {};
- return path;
-}
 const S vaultPrefix=L"FengZip/v1/";
+void fillCredentials(HWND box){
+  DWORD count=0;PCREDENTIALW* records=nullptr;
+  if(CredEnumerateW((vaultPrefix+L"*").c_str(),0,&count,&records)){
+   for(DWORD i=0;i<count;i++)SendMessageW(box,CB_ADDSTRING,0,(LPARAM)(records[i]->TargetName+vaultPrefix.size()));
+   CredFree(records);
+  }
+}
+bool passwordControl(HWND w,WPARAM a,bool creating){
+ int id=LOWORD(a);auto box=GetDlgItem(w,1100);
+ if(id==1100&&HIWORD(a)==CBN_SELCHANGE){
+  auto sel=SendMessageW(box,CB_GETCURSEL,0,0);wchar_t n[256]{};
+  if(sel>=0&&SendMessageW(box,CB_GETLBTEXTLEN,sel,0)<256){
+   SendMessageW(box,CB_GETLBTEXT,sel,(LPARAM)n);PCREDENTIALW rec=nullptr;
+   if(CredReadW((vaultPrefix+n).c_str(),CRED_TYPE_GENERIC,0,&rec)){
+    Secret value;value.value.assign((wchar_t*)rec->CredentialBlob,rec->CredentialBlobSize/2);
+    SetDlgItemTextW(w,1101,value.value.c_str());if(creating)SetDlgItemTextW(w,1103,value.value.c_str());CredFree(rec);
+   }
+  }return TRUE;
+ }
+ if(id==1104){for(int i:{1101,1103}){SendDlgItemMessageW(w,i,EM_SETPASSWORDCHAR,IsDlgButtonChecked(w,id)?0:0x25cf,0);InvalidateRect(GetDlgItem(w,i),nullptr,TRUE);}return TRUE;}
+ return false;
+}
 struct PasswordPrompt {bool creating;Key result;};
 INT_PTR CALLBACK passwordDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  auto ctx=(PasswordPrompt*)GetWindowLongPtrW(w,GWLP_USERDATA);HWND box=GetDlgItem(w,1100);
@@ -76,28 +83,14 @@ INT_PTR CALLBACK passwordDlg(HWND w,UINT m,WPARAM a,LPARAM b){
   if(ctx->creating)SetWindowTextW(w,L"加密压缩 · AES-256");
   else{ShowWindow(GetDlgItem(w,1102),SW_HIDE);ShowWindow(GetDlgItem(w,1103),SW_HIDE);}
   SendDlgItemMessageW(w,1101,EM_SETLIMITTEXT,512,0);SendDlgItemMessageW(w,1103,EM_SETLIMITTEXT,512,0);
-  DWORD count=0;PCREDENTIALW* records=nullptr;
-  if(CredEnumerateW((vaultPrefix+L"*").c_str(),0,&count,&records)){
-   for(DWORD i=0;i<count;i++)SendMessageW(box,CB_ADDSTRING,0,(LPARAM)(records[i]->TargetName+vaultPrefix.size()));
-   CredFree(records);
-  }
+  fillCredentials(box);
   SetFocus(GetDlgItem(w,1101));return FALSE;
  }
  if(m==WM_CLOSE){EndDialog(w,0);return TRUE;}
  if(m!=WM_COMMAND||!ctx)return FALSE;
  int id=LOWORD(a);
  if(id==IDCANCEL){EndDialog(w,0);return TRUE;}
- if(id==1100&&HIWORD(a)==CBN_SELCHANGE){
-  auto sel=SendMessageW(box,CB_GETCURSEL,0,0);wchar_t n[256]{};
-  if(sel>=0&&SendMessageW(box,CB_GETLBTEXTLEN,sel,0)<256){
-   SendMessageW(box,CB_GETLBTEXT,sel,(LPARAM)n);PCREDENTIALW rec=nullptr;
-   if(CredReadW((vaultPrefix+n).c_str(),CRED_TYPE_GENERIC,0,&rec)){
-    Secret value;value.value.assign((wchar_t*)rec->CredentialBlob,rec->CredentialBlobSize/2);
-    SetDlgItemTextW(w,1101,value.value.c_str());if(ctx->creating)SetDlgItemTextW(w,1103,value.value.c_str());CredFree(rec);
-   }
-  }return TRUE;
- }
- if(id==1104){for(int i:{1101,1103}){SendDlgItemMessageW(w,i,EM_SETPASSWORDCHAR,IsDlgButtonChecked(w,id)?0:0x25cf,0);InvalidateRect(GetDlgItem(w,i),nullptr,TRUE);}return TRUE;}
+ if(passwordControl(w,a,ctx->creating))return TRUE;
  if(id==IDOK){
   auto value=make_shared<Secret>();value->value=field(GetDlgItem(w,1101));Secret repeat;repeat.value=field(GetDlgItem(w,1103));
   if(value->value.empty()||(ctx->creating&&value->value!=repeat.value)){warning(L"请输入密码，并确认两次输入一致。",w);return TRUE;}

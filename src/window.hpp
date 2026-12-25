@@ -1,5 +1,5 @@
 #include "extras.hpp"
-enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120};
+enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120,CUSTOM_MENU};
 constexpr int THREAD_BASE=600;
 constexpr UINT FINISHED=WM_APP+42;
 int dpi=96;
@@ -21,6 +21,8 @@ S status=L"就绪",action;
 P lastResult;
 #include "search_dialog.hpp"
 #include "task_dialog.hpp"
+#include "pack_dialog.hpp"
+#include "menu_dialog.hpp"
 ULONGLONG started;
 struct DocumentEdit{shared_ptr<Stage> stage; P path;S name;U size=0;fs::file_time_type modified;};
 struct Result{shared_ptr<DocumentEdit> document;S msg,error;P path;shared_ptr<Archive> opened;shared_ptr<Preview> view;};
@@ -133,13 +135,36 @@ void finish(Result* item){
 void load(P p,int cp=0){
  begin(L"读取目录",[p,cp](Result& r){r.opened=make_shared<Archive>(inspect(p,cp));});
 }
-void compressFiles(vector<P> src,bool adv,bool secure=false){
+void packPlan(const vector<P>& src,const packing::Plan& plan,Result& r){
+ if(!plan.separate){
+  r.path=pack(src,plan.dest,false,plan.key,plan.options);r.msg=L"压缩完成";
+  if(!plan.options.volumeMiB)r.opened=make_shared<Archive>(inspect(r.path,0,plan.key));
+  return;
+ }
+ auto ext=archiveSuffix(plan.dest);
+ size_t count=0;S failures;
+ r.path=plan.dest.parent_path();
+ for(auto& p:src){
+  checkpoint();
+  try{
+   auto file=r.path/(packing::stem(p)+ext);
+   pack({p},file,false,plan.key,plan.options);++count;
+  }catch(...){checkpoint();if(failures.size()<1800)failures+=L"\n"+p.filename().wstring()+L" · "+failure().substr(0,160);}
+ }
+ r.msg=L"已分别压缩 "+to_wstring(count)+L" 个项目";
+ if(count<src.size())r.error=r.msg+L"\n失败 "+to_wstring(src.size()-count)+L" 个"+failures;
+}
+void compressFiles(vector<P> src,bool adv,bool secure=false,bool separate=false){
  if(src.empty())return;
- P p=src.front();S stem=src.size()>1?p.parent_path().filename().wstring():fs::is_directory(p)?p.filename().wstring():p.stem().wstring();
- if(stem.empty())stem=L"Archive";
- P dest=p.parent_path()/(stem+L".zip");if(!adv)dest=savePath(dest,secure);if(dest.empty())return;
- Key key;if(secure){key=askKey(true);if(!key)return;}
- begin(L"压缩",[=](Result& r){r.path=pack(src,dest,adv,key);r.msg=adv?L"高级压缩已结束":L"压缩完成";if(!adv)r.opened=make_shared<Archive>(inspect(r.path,0,key));});
+ if(adv){
+  P first=src.front();S base=src.size()>1?first.parent_path().filename().wstring():packing::stem(first);
+  auto dest=first.parent_path()/((base.empty()?S(L"Archive"):base)+L".zip");
+  begin(L"高级压缩",[=](Result& r){r.path=pack(src,dest,true);r.msg=L"高级压缩已结束";});return;
+ }
+ packing::Dialog dialog{src,secure,separate};
+ auto rc=DialogBoxParamW(appInst,MAKEINTRESOURCEW(107),win,packing::dialogProc,(LPARAM)&dialog);
+ check(rc!=-1,L"无法打开压缩设置。");
+ if(rc==IDOK)begin(L"压缩",[src=std::move(src),plan=dialog.plan](Result& r){packPlan(src,plan,r);});
 }
 void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::Smart){
  if(files.empty())return;
@@ -174,10 +199,19 @@ void recoverDialog(){
  });
 }
 void command(int id);
-void popup(vector<pair<int,S>> items,POINT pt){
+constexpr int encodings[]={0,936,65001,932};
+HMENU buildMenu(const vector<pair<int,S>>& items){
  HMENU menu=CreatePopupMenu();
  for(auto& [i,name]:items){
-  if(i==AUTO_UPDATE){
+  if(!current&&(i==CPAUTO||i==CHOSEN||i==QUICK||i==SCANNED||i==COMPAT||i==UNLOCK||i==CLEAR))continue;
+  if(i==REVEAL&&!current&&lastResult.empty())continue;
+  if(i==CPAUTO){
+   HMENU choices=CreatePopupMenu();
+   const wchar_t* labels[]={L"自动",L"简体中文 GBK",L"UTF-8",L"日文 Shift-JIS"};
+   for(int n=0;n<int(size(encodings));n++)
+    AppendMenuW(choices,MF_STRING|(current->cp==encodings[n]?MF_CHECKED:0),CPAUTO+n,labels[n]);
+   AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(choices),name.c_str());
+  }else if(i==AUTO_UPDATE){
    AppendMenuW(menu,MF_STRING|(updates::enabled()?MF_CHECKED:0),i,name.c_str());
   }else if(i==ZIP_THREADS){
    HMENU choices=CreatePopupMenu();
@@ -188,6 +222,10 @@ void popup(vector<pair<int,S>> items,POINT pt){
    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(choices),name.c_str());
   }else AppendMenuW(menu,i?MF_STRING:MF_SEPARATOR,i,name.c_str());
  }
+ return menu;
+}
+void popup(vector<pair<int,S>> items,POINT pt){
+ HMENU menu=buildMenu(items);
  int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,win,nullptr);DestroyMenu(menu);if(id)command(id);
 }
 void dropped(vector<P> files){
@@ -280,8 +318,16 @@ void command(int id){
  if(id==NEWZIP||id==MORE||id==ARCHIVE_MENU){
   RECT rc;GetWindowRect(GetDlgItem(win,id==NEWZIP&&GetFocus()==welcomeNew?111:id),&rc);POINT pos={rc.left,rc.bottom};
   if(id==ARCHIVE_MENU)popup({{ARCHIVE_ADD,L"添加文件…"},{ARCHIVE_RENAME,L"重命名…\tF2"},{ARCHIVE_DELETE,L"从包中删除…\tDel"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑 UTF-8 文本…\tCtrl+Enter"},{0,L""},{COMMENT,L"查看注释"}},pos);
-  else if(id==NEWZIP)popup({{ADD_DIR,L"压缩文件夹…"},{100,L"压缩文件…\tCtrl+N"},{0,L""},{SECURE_FILES,L"加密压缩文件…（AES-256）"},{SECURE_DIR,L"加密压缩文件夹…"},{0,L""},{ADV_DIR,L"高级压缩文件夹…"},{ADV,L"高级压缩文件…（加密、分卷）"}},pos);
-  else popup({{TASK_CENTER,L"解压任务…\tCtrl+J"},{CROSS_SEARCH,L"跨压缩包搜索…\tCtrl+Shift+F"},{0,L""},{CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},{BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{ZIP_THREADS,L"ZIP 解压线程"},{0,L""},{UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},{CPAUTO,L"文件名编码    自动"},{CPGB,L"文件名编码    简体中文 GBK"},{CPUTF,L"文件名编码    UTF-8"},{CPJP,L"文件名编码    日文 Shift-JIS"},{0,L""},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{SHELLMENU,L"资源管理器右键菜单…"},{AUTO_UPDATE,L"自动更新"},{CHECK_UPDATE,L"检查更新"},{HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于 panZip"}},pos);return;
+  else if(id==NEWZIP)popup({{ADD_DIR,L"压缩文件夹…"},{100,L"压缩文件…\tCtrl+N"},{0,L""},{SECURE_FILES,L"加密压缩文件…"},{SECURE_DIR,L"加密压缩文件夹…"},{0,L""},{ADV_DIR,L"高级压缩文件夹…"},{ADV,L"高级压缩文件…"}},pos);
+  else popup({
+   {TASK_CENTER,L"解压任务…\tCtrl+J"},{CROSS_SEARCH,L"跨压缩包搜索…\tCtrl+Shift+F"},
+   {REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{0,L""},
+   {CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},
+   {BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{ZIP_THREADS,L"ZIP 解压线程"},{CPAUTO,L"文件名编码"},{0,L""},
+   {UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},
+   {SHELLMENU,L"资源管理器右键菜单…"},{CUSTOM_MENU,L"自定义右键菜单…"},{AUTO_UPDATE,L"自动更新"},{CHECK_UPDATE,L"检查更新"},{0,L""},
+   {HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于 panZip"}},pos);
+  return;
  }
  if(id==SECURE_FILES){compressFiles(choose(false,true),false,true);return;}
  if(id==SECURE_DIR){auto p=pickFolder(L"选择要加密的文件夹");if(!p.empty())compressFiles({p},false,true);return;}
@@ -289,7 +335,8 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   2.0.2   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   2.1.0   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==CUSTOM_MENU){menuEditor::show();return;}
  if(id==SHELLMENU){shellIntegration(win);return;}
  if(id==HELPDOC||id==LICENSES){
   Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";
@@ -326,7 +373,7 @@ void command(int id){
   });return;
  }
  if(id==FINDITEM){SetFocus(query);SendMessageW(query,EM_SETSEL,0,-1);return;}
- if(id>=CPAUTO&&id<=CPJP){int codes[]={0,936,65001,932};load(a->file,codes[id-CPAUTO]);return;}
+ if(id>=CPAUTO&&id<=CPJP){load(a->file,encodings[id-CPAUTO]);return;}
  if(id==SCAN){begin(L"Defender 扫描",[a](Result& r){scan(a->file);r.msg=L"Defender 扫描完成，未报告威胁";});return;}
  if(id==OFFICE_EDIT){
   editable(*a);auto v=selection();check(v.size()==1,L"请选择一个 DOCX、XLSX 或 PPTX 文件。");
@@ -564,19 +611,21 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
  RECT r;SystemParametersInfoW(SPI_GETWORKAREA,0,&r,0);
  int width=min<int>(px(1010),r.right-r.left-px(32)),height=min<int>(px(645),r.bottom-r.top-px(36));
  auto w=CreateWindowExW(0,wc.lpszClassName,L"panZip",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,(r.right+r.left-width)/2,(r.bottom+r.top-height)/2,width,height,nullptr,nullptr,inst,nullptr);
- check(w,L"无法打开主窗口。");ShowWindow(w,show);UpdateWindow(w);SetTimer(w,updates::timer,1000,nullptr);
- if(!integration::syncShell(executable))setStatus(L"右键菜单暂未同步，下次打开时重试。");
+ check(w,L"无法打开主窗口。");
  auto action=args.empty()?menu::Root:menu::parse(args.front());
- if(action!=menu::Root){
+ if(action!=menu::Customize){ShowWindow(w,show);UpdateWindow(w);SetTimer(w,updates::timer,1000,nullptr);}
+ if(!integration::syncShell(executable))setStatus(L"右键菜单暂未同步，下次打开时重试。");
+ if(action==menu::Customize){menuEditor::show();DestroyWindow(w);}
+ else if(action!=menu::Root){
   try{
    check(args.size()>1,L"没有选中的文件。");
    vector<P> files;
    for(size_t i=1;i<args.size();i++)files.push_back(fs::absolute(args[i]));
    if(action==menu::Open)load(files.front());
    else if(action>=menu::Here&&action<=menu::Smart)batch(files,false,true,action);
-   else if(action==menu::Pack||action==menu::Secure)compressFiles(files,false,action==menu::Secure);
+   else if(action==menu::Pack||action==menu::Secure||action==menu::Separate)compressFiles(files,false,action==menu::Secure,action==menu::Separate);
    else begin(L"快速压缩",[=](Result& r){
-    r.path=quickPack(files,action==menu::Seven);r.msg=L"压缩完成";
+    r.path=quickPack(files,action==menu::Seven,action==menu::TarGz);r.msg=L"压缩完成";
     r.opened=make_shared<Archive>(inspect(r.path));
    });
   }catch(...){warning(failure());}

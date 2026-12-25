@@ -1,0 +1,259 @@
+#pragma once
+namespace packing {
+enum {Name=1400,Folder,Browse,Format,Level,Hint,Recommend,Separate,Remember,More,Summary,
+      VolumeLabel,Volume,Unit,Encrypt,VolumeHint,SavedLabel,Preview};
+constexpr unsigned levels[]={0,1,3,5,7,9};
+constexpr wchar_t prefName[]=L"Compression1";
+struct Choice{
+ S suffix=L".zip";unsigned level=3;
+};
+Choice preference(){
+ wchar_t buf[40]{};DWORD bytes=sizeof(buf);
+ if(RegGetValueW(HKEY_CURRENT_USER,menu::settings,prefName,RRF_RT_REG_SZ,nullptr,buf,&bytes)==ERROR_SUCCESS){
+  S value=buf;
+  for(auto& f:saveFormats(false))for(auto level:levels)
+   if(value==S(f.suffix)+L"|"+to_wstring(level))return {f.suffix,level};
+ }
+ return {};
+}
+void remember(Choice choice,bool enabled){
+ S value=enabled?choice.suffix+L"|"+to_wstring(choice.level):L"";
+ // 只记录格式和等级，密码、分卷和上次目录都不写入偏好设置。
+ if(choice.suffix==L".exe")value.clear();
+ RegSetKeyValueW(HKEY_CURRENT_USER,menu::settings,prefName,REG_SZ,value.c_str(),DWORD((value.size()+1)*sizeof(wchar_t)));
+}
+struct Suggestion{Choice choice;S reason;};
+Suggestion suggest(const vector<P>& files,bool secure){
+ bool media=true,text=true,script=true;
+ for(auto& p:files){
+  S token=L"|"+lower(p.extension().wstring())+L"|";
+  media&=wstring_view(L"|.jpg|.jpeg|.png|.webp|.heic|.mp3|.mp4|.mkv|.mov|.zip|.rar|.7z|.gz|").find(token)!=S::npos;
+  text&=wstring_view(L"|.txt|.log|.csv|.sql|.xml|.json|.md|.java|.js|.cpp|.go|.py|").find(token)!=S::npos;
+  script&=token==L"|.sh|";
+ }
+ if(media)return {{L".zip",0},L"推荐 ZIP 仅打包，节省时间"};
+ if(text)return {{L".7z",5},L"推荐 7Z 标准压缩，文本更小"};
+ if(script&&!secure)return {{L".tar.gz",3},L"推荐 TAR.GZ，方便在 Linux 上使用"};
+ return {{},L"推荐 ZIP 快速压缩，方便分享"};
+}
+inline S stem(const P& path){
+ S name=fs::is_directory(path)?path.filename().wstring():path.stem().wstring();
+ return safePath(name)?name:L"Archive";
+}
+struct Plan{P dest;PackOptions options;Key key;bool separate=false;};
+struct Dialog{
+ const vector<P>& files;
+ bool secure=false,separate=false,expanded=false;
+ bool levelsReady=false,hadStore=false,hadLevel=false;
+ HWND w=nullptr;
+ Plan plan;
+ Suggestion suggestion;
+ const vector<SaveFormat>& formats()const{return saveFormats(secure);}
+ HWND control(int id){return GetDlgItem(w,id);}
+ bool checked(int id){return IsDlgButtonChecked(w,id)==BST_CHECKED;}
+ int selection(int id){return int(SendDlgItemMessageW(w,id,CB_GETCURSEL,0,0));}
+ void select(int id,int n){SendDlgItemMessageW(w,id,CB_SETCURSEL,n,0);}
+ S suffix(){return formats().at(selection(Format)).suffix;}
+ bool canSplit(){return suffix()==L".zip"||suffix()==L".7z";}
+ bool adjustable(){auto ext=suffix();return ext!=L".tar"&&ext!=L".iso"&&ext!=L".lzh";}
+ bool singleOnly(const S& ext){return ext==L".gz"||ext==L".bz2"||ext==L".xz";}
+ void layout(){
+  // 使用资源里的对话框单位，收起时只移动底部按钮。
+  RECT r{0,0,325,expanded?235L:174L};MapDialogRect(w,&r);
+  RECT window,client;GetWindowRect(w,&window);GetClientRect(w,&client);
+  int h=r.bottom+(window.bottom-window.top)-client.bottom;
+  // 展开时尽量保留窗口位置，同时让底部按钮留在工作区内。
+  MONITORINFO monitor{sizeof(monitor)};
+  LONG y=window.top;
+  if(expanded&&GetMonitorInfoW(MonitorFromWindow(w,MONITOR_DEFAULTTONULL),&monitor))
+   y=max(monitor.rcWork.top,min(y,monitor.rcWork.bottom-h));
+  SetWindowPos(w,nullptr,window.left,y,window.right-window.left,h,SWP_NOZORDER|SWP_NOACTIVATE);
+  for(int id=VolumeLabel;id<=SavedLabel;id++)ShowWindow(control(id),expanded?SW_SHOW:SW_HIDE);
+  for(int id=1100;id<=1104;id++)ShowWindow(control(id),expanded?SW_SHOW:SW_HIDE);
+  for(int id:{IDOK,IDCANCEL}){
+   RECT area{IDOK==id?193L:261L,expanded?211L:150L,0,0};MapDialogRect(w,&area);
+   SetWindowPos(control(id),nullptr,area.left,area.top,0,0,SWP_NOZORDER|SWP_NOSIZE);
+  }
+  SetDlgItemTextW(w,More,expanded?L"密码与分卷  ▴":L"密码与分卷  ▾");
+ }
+ unsigned level(){
+  int i=selection(Level);
+  return i<0?3:unsigned(SendDlgItemMessageW(w,Level,CB_GETITEMDATA,i,0));
+ }
+ void setLevel(unsigned desired){
+  int fallback=0;
+  for(int i=0;i<SendDlgItemMessageW(w,Level,CB_GETCOUNT,0,0);i++){
+   auto value=unsigned(SendDlgItemMessageW(w,Level,CB_GETITEMDATA,i,0));
+   if(value==desired){select(Level,i);return;}
+   if(value==3)fallback=i;
+  }
+  select(Level,fallback);
+ }
+ void loadLevels(){
+  bool store=canSplit(),custom=adjustable();
+  if(levelsReady&&hadStore==store&&hadLevel==custom)return;
+  unsigned desired=level();
+  SendDlgItemMessageW(w,Level,CB_RESETCONTENT,0,0);
+  const wchar_t* labels[]={L"仅打包",L"最快",L"快速",L"标准",L"高压缩",L"极限"};
+  for(size_t i=0;i<size(levels);i++){
+   if((!store&&!levels[i])||(!custom&&levels[i]!=3))continue;
+   int n=int(SendDlgItemMessageW(w,Level,CB_ADDSTRING,0,(LPARAM)(custom?labels[i]:L"格式默认")));
+   SendDlgItemMessageW(w,Level,CB_SETITEMDATA,n,levels[i]);
+  }
+  levelsReady=true;hadStore=store;hadLevel=custom;
+  setLevel(desired);
+ }
+ void refresh(){
+  bool split=canSplit(),encrypt=checked(Encrypt);
+  loadLevels();
+  bool each=checked(Separate);
+  ShowWindow(control(Name),each?SW_HIDE:SW_SHOW);
+  ShowWindow(control(Preview),each?SW_SHOW:SW_HIDE);
+  if(each){
+   auto sample=stem(files.front());
+   if(sample.size()>22)sample=sample.substr(0,20)+L"…";
+   auto msg=L"生成 "+to_wstring(files.size())+L" 个包，例如 "+sample+suffix();
+   SetDlgItemTextW(w,Preview,msg.c_str());
+  }
+  bool volumeSet=!field(control(Volume)).empty();
+  bool conflict=!split&&(encrypt||volumeSet);
+  EnableWindow(control(Level),adjustable());
+  EnableWindow(control(Encrypt),!secure&&(split||encrypt));
+  EnableWindow(control(Volume),split||volumeSet);
+  SetDlgItemTextW(w,VolumeHint,volumeSet?L"每组分卷单独存放":L"留空不分卷");
+  EnableWindow(control(More),split||conflict||expanded);
+  EnableWindow(control(IDOK),!conflict);
+  if(conflict&&!expanded){expanded=true;layout();}
+  for(int id=1100;id<=1104;id++)EnableWindow(control(id),encrypt&&split);
+  EnableWindow(control(Remember),suffix()!=L".exe");
+  S summary=split?(encrypt?(suffix()==L".zip"?L"ZIP · AES-256":L"7Z · 加密文件名"):L"不加密"):L"仅 ZIP 和 7Z 支持";
+  S volume=field(control(Volume));
+  if(split)summary+=volume.empty()?L"   ·   不分卷":L"   ·   "+volume+L" MiB / 卷";
+  if(conflict)summary=L"请改用 ZIP 或 7Z，或清除加密和分卷";
+  SetDlgItemTextW(w,Summary,summary.c_str());
+  auto& choice=suggestion.choice;
+  bool matched=choice.suffix==suffix()&&choice.level==level();
+  SetDlgItemTextW(w,Recommend,matched?L"已采用":L"采用推荐");
+  EnableWindow(control(Recommend),!matched);
+ }
+ void formatChanged(){
+  auto name=field(control(Name));
+  if(!name.empty()&&safePath(name)&&name.find(L'\\')==S::npos){
+   auto fixed=saveName(name,formats(),selection(Format)+1,false);
+   SetDlgItemTextW(w,Name,fixed.c_str());
+  }
+  refresh();
+ }
+ void chooseFormat(const Choice& choice){
+  select(Format,0);
+  for(size_t i=0;i<formats().size();++i)if(choice.suffix==formats()[i].suffix)select(Format,int(i));
+  loadLevels();setLevel(choice.level);
+  formatChanged();
+ }
+ void typedName(){
+  if(checked(Separate))return;
+  auto ext=lower(archiveSuffix(field(control(Name))));
+  for(size_t i=0;i<formats().size();++i)if(ext==formats()[i].suffix){select(Format,int(i));refresh();break;}
+ }
+ void init(HWND window){
+  w=window;auto& first=files.front();
+  S title=L"新建压缩包  -  "+(files.size()==1?first.filename().wstring():to_wstring(files.size())+L" 个项目");
+  SetWindowTextW(w,title.c_str());
+  S base=files.size()>1?first.parent_path().filename().wstring():stem(first);
+  if(!safePath(base))base=L"Archive";
+  SetDlgItemTextW(w,Name,(base+L".zip").c_str());SetDlgItemTextW(w,Folder,first.parent_path().c_str());
+  for(auto& f:formats())SendDlgItemMessageW(w,Format,CB_ADDSTRING,0,(LPARAM)f.label);
+  for(int id:{int(Format),int(Level),1100})SendDlgItemMessageW(w,id,CB_SETITEMHEIGHT,WPARAM(-1),px(22));
+  for(int id:{int(Name),int(Folder),int(Volume),1101,1103})
+   SendDlgItemMessageW(w,id,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(5),px(5)));
+  SendDlgItemMessageW(w,Volume,EM_SETLIMITTEXT,6,0);
+  for(int id:{1101,1103})SendDlgItemMessageW(w,id,EM_SETLIMITTEXT,512,0);
+  CheckDlgButton(w,Encrypt,secure?BST_CHECKED:BST_UNCHECKED);
+  CheckDlgButton(w,Separate,separate?BST_CHECKED:BST_UNCHECKED);
+  ShowWindow(control(Separate),files.size()>1?SW_SHOW:SW_HIDE);
+  if(files.size()==1){RECT pos{56,99,0,0};MapDialogRect(w,&pos);SetWindowPos(control(Remember),nullptr,pos.left,pos.top,0,0,SWP_NOSIZE|SWP_NOZORDER);}
+  suggestion=suggest(files,secure);
+  SetDlgItemTextW(w,Hint,suggestion.reason.c_str());
+  auto initial=preference();
+  if(singleOnly(initial.suffix)&&(files.size()!=1||fs::is_directory(first)))initial={};
+  wchar_t saved[40]{};DWORD bytes=sizeof(saved);
+  if(RegGetValueW(HKEY_CURRENT_USER,menu::settings,prefName,RRF_RT_REG_SZ,nullptr,saved,&bytes)!=ERROR_SUCCESS||*saved)
+   CheckDlgButton(w,Remember,BST_CHECKED);
+  chooseFormat(initial);expanded=secure;
+  if(expanded)fillCredentials(control(1100));
+  layout();
+  SetFocus(control(separate?Folder:Name));
+  if(!separate)SendDlgItemMessageW(w,Name,EM_SETSEL,0,base.size());
+ }
+ void accept(){
+  typedName();
+  auto name=field(control(Name));
+  bool each=checked(Separate);
+  check(each||(safePath(name)&&name.find(L'\\')==S::npos),L"请填写有效的压缩包文件名。");
+  P dir=field(control(Folder));
+  check(dir.is_absolute()&&fs::is_directory(dir),L"请选择已有的保存目录。");
+  auto ext=suffix();
+  if(singleOnly(ext))check((each||files.size()==1)&&all_of(files.begin(),files.end(),[](auto& p){return fs::is_regular_file(p);}),
+                         L"这种格式只能压缩单个文件。压缩文件夹请选择 TAR.GZ、TAR.BZ2 或 TAR.XZ。");
+  auto volume=field(control(Volume));
+  bool encrypt=checked(Encrypt);
+  check(canSplit()||(!encrypt&&volume.empty()),L"请改用 ZIP 或 7Z，或先取消加密并清空分卷大小。");
+  unsigned mb=0;
+  if(!volume.empty()){
+   check(volume.size()<=6&&volume.find_first_not_of(L"0123456789")==S::npos&&stoul(volume)>0,L"请填写每卷大小，单位为 MiB，留空不分卷。");
+   mb=unsigned(stoul(volume));
+  }
+  Key key;
+  if(encrypt){
+   key=make_shared<Secret>();key->value=field(control(1101));Secret again;again.value=field(control(1103));
+   check(!key->value.empty()&&key->value==again.value,L"请输入密码，并确认两次输入一致。");
+   if(ext==L".zip")check(all_of(key->value.begin(),key->value.end(),[](wchar_t c){return c>=32&&c<=126;}),L"ZIP 密码仅支持可打印的 ASCII 字符。中文密码请改用 7Z。");
+  }
+  if(ext==L".exe"&&MessageBoxW(w,L"创建可执行的自解压文件？请仅打包可信内容。",L"自解压",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+  unsigned level=this->level();
+  if(!level&&!canSplit())throw S(L"仅打包适用于 ZIP 和 7Z，请选择其他压缩等级。");
+  P dest=dir/(each?P(L"Archive"+ext):saveName(name,formats(),selection(Format)+1,false));
+  check(lower(archiveSuffix(dest))==ext,L"文件名和压缩格式不一致，请更换文件名。");
+  plan={dest,{level,mb},key,each};
+  if(ext!=L".exe")remember({ext,level},checked(Remember));
+  EndDialog(w,IDOK);
+ }
+ void command(int id,int event){
+  if(id==IDCANCEL){EndDialog(w,0);return;}
+  if(id==IDOK){if(IsWindowEnabled(control(IDOK)))accept();return;}
+  if(id==Browse){
+   auto folder=pickFolder(L"选择保存目录",field(control(Folder)),w);
+   if(!folder.empty())SetDlgItemTextW(w,Folder,folder.c_str());
+  }else if(id==Name&&event==EN_KILLFOCUS)typedName();
+  else if(id==Format&&event==CBN_SELCHANGE)formatChanged();
+  else if(id==Recommend)chooseFormat(suggestion.choice);
+  else if(id==Encrypt){refresh();if(checked(Encrypt))SetFocus(control(1101));}
+  else if(id==Separate||(id==Level&&event==CBN_SELCHANGE)||(id==Volume&&event==EN_CHANGE))refresh();
+  else if(id==More){
+   expanded=!expanded;
+   if(expanded&&SendDlgItemMessageW(w,1100,CB_GETCOUNT,0,0)==0)fillCredentials(control(1100));
+   layout();
+  }else if(id>=1100&&id<=1104)passwordControl(w,MAKEWPARAM(id,event),true);
+ }
+};
+inline INT_PTR CALLBACK dialogProc(HWND w,UINT msg,WPARAM a,LPARAM b){
+ auto d=(Dialog*)GetWindowLongPtrW(w,GWLP_USERDATA);
+ try{
+  if(msg==WM_INITDIALOG){d=(Dialog*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);d->init(w);return FALSE;}
+  if(!d)return FALSE;
+  if(msg==WM_CTLCOLORSTATIC){
+   int id=GetDlgCtrlID((HWND)b);
+   if(id==Hint||id==VolumeHint||(id==Summary&&IsWindowEnabled(d->control(IDOK)))){
+    auto bg=GetSysColor(COLOR_3DFACE);
+    if(bg==RGB(240,240,240)&&GetSysColor(COLOR_WINDOWTEXT)==RGB(0,0,0)){
+     SetBkColor((HDC)a,bg);SetTextColor((HDC)a,RGB(75,85,95));
+     return (INT_PTR)GetSysColorBrush(COLOR_3DFACE);
+    }
+   }
+  }
+  if(msg==WM_CLOSE){EndDialog(w,0);return TRUE;}
+  if(msg==WM_COMMAND){d->command(LOWORD(a),HIWORD(a));return TRUE;}
+ }catch(...){warning(failure(),w);}
+ return FALSE;
+}
+} // namespace packing

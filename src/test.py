@@ -42,6 +42,25 @@ with TemporaryDirectory(dir=base/'build') as tmp:
         call('--pack',arc,src)
         assert arc.read_bytes()==old and (root/('new (2)'+ext)).exists()
         print(ext,'roundtrip + same name PASS')
+    with zipfile.ZipFile(root/'new.zip') as f:
+        assert f.testzip() is None and f.getinfo(src.name+'/A & B/empty/').is_dir()
+        assert f.getinfo(src.name+'/可压缩.txt').compress_type==zipfile.ZIP_DEFLATED
+        assert f.getinfo(src.name+'/随机.bin').compress_type==zipfile.ZIP_STORED
+        assert f.read(src.name+'/A & B/read me.txt')==(nested/'read me.txt').read_bytes()
+    subprocess.run([base/'build/7zip-26.06/7z.exe','t',root/'new.zip'],capture_output=True,check=True)
+    call('--pack',root/'duplicate.zip',src,src,ok=False)
+    assert not (root/'duplicate.zip').exists()
+    batch=root/'batch';batch.mkdir()
+    for i in range(3):
+        (batch/str(i)).write_bytes(bytes([i])*(24<<20))
+    call('--pack',root/'batch.zip',batch)
+    (batch/'large').write_bytes(b'x'*((32<<20)+1))
+    call('--pack',root/'fallback.zip',batch)
+    for name,count in [('batch',3),('fallback',4)]:
+        with zipfile.ZipFile(root/(name+'.zip')) as f:
+            files=[x for x in f.infolist() if not x.is_dir()]
+            assert len(files)==count and all(f.read(x)==(root/x.filename).read_bytes() for x in files)
+    print('ZIP interoperability, duplicates, multiple batches and large-file fallback PASS')
     z=root/'flat.zip'
     with zipfile.ZipFile(z,'w',zipfile.ZIP_DEFLATED) as f:
         for i in range(500):f.writestr(f'第{i}号.txt',str(i))

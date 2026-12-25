@@ -218,7 +218,14 @@ struct Stage{
   GUID id;check(SUCCEEDED(CoCreateGuid(&id)),L"无法分配临时目录");wchar_t key[48];StringFromGUID2(id,key,48);
   path=parent/(S(L".fz-")+key);check(fs::create_directory(path),L"无法创建临时目录");
  }
- ~Stage(){if(!path.empty()){error_code ec;fs::remove_all(path,ec);}}
+ ~Stage(){
+  if(path.empty())return;
+  error_code ec;fs::remove_all(path,ec);
+  // 子进程退出后，Windows 可能短暂占用兼容引擎。仅重试本次释放的组件目录。
+  if(ec&&path==engineDir)for(DWORD delay:{20u,60u,120u}){
+   Sleep(delay);fs::remove_all(path,ec);if(!ec)break;
+  }
+ }
 };
 #include "native_read.hpp"
 #include "seven_win.hpp"
@@ -414,16 +421,21 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  checkpoint();
  return publishTree(a,parent,temp,output);
 }
-P pack(const vector<P>& files,P dest,bool advanced=false,Key key={}){
+#include "zip_writer.hpp"
+struct PackOptions{unsigned level=3,volumeMiB=0;};
+P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions options={}){
  check(!files.empty(),L"请选择文件");P dir=files.front().parent_path();
  for(auto& p:files)check(p.parent_path()==dir,L"请从同一目录选择文件。");
  S ext=lower(dest.extension().wstring());bool seven=ext==L".7z"||ext==L".exe";
+ check(options.level<=9&&(!options.volumeMiB||(!advanced&&(ext==L".zip"||ext==L".7z"))),L"分卷仅支持 ZIP 和 7Z。");
+ auto level=L"-mx="+to_wstring(options.level);
  check(!key||(!advanced&&(ext==L".zip"||ext==L".7z")),L"加密仅支持 ZIP 与 7Z。");
  if(key&&ext==L".zip")check(all_of(key->value.begin(),key->value.end(),[](wchar_t c){return c>=32&&c<=126;}),L"当前 ZIP 引擎仅支持可打印的 ASCII 密码。使用中文密码请选 7Z。");
  vector<S> args={L"a",seven?L"-t7z":L"-tzip",L"-mmt=on"};
  if(advanced)args.push_back(L"-ad");
- else args.insert(args.end(),{L"-mx=3",L"-bso0",L"-bsp0"});
- dest=uniqueName(dest,false);
+ else args.insert(args.end(),{level,L"-bso0",L"-bsp0"});
+ if(options.volumeMiB)args.push_back(L"-v"+to_wstring(options.volumeMiB)+L"m");
+ if(!options.volumeMiB)dest=uniqueName(dest,false);
  unique_ptr<Stage> stage;
  if(!advanced)stage=make_unique<Stage>(dest.parent_path());
  P tmp=advanced?dest:stage->path/dest.filename();
@@ -437,7 +449,8 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={}){
  }
  if(!advanced){
 
-  if(key){args.insert(args.begin()+2,{L"-p",seven?L"-mhe=on":L"-mem=AES256"});}
+  if(!key&&!options.volumeMiB&&ext==L".zip"&&zipWriter::create(files,tmp,options.level))args.clear();
+  else if(key){args.insert(args.begin()+2,{L"-p",seven?L"-mhe=on":L"-mem=AES256"});}
   else if(ext==L".zipx")args.insert(args.begin()+2,L"-mm=LZMA");
   else if(ext==L".exe"){ensureEngine();args.insert(args.begin()+2,L"-sfx"+(engineDir/L"7z.sfx").wstring());}
   else if(ext==L".lzh"||ext==L".lha"){
@@ -455,7 +468,7 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={}){
     success(engine(args,false,dir));auto name=lower(dest.filename().wstring());
     S codec=(ext==L".tgz"||ext==L".gz")?L"gzip":(ext==L".txz"||ext==L".xz")?L"xz":L"bzip2";
     check(!name.ends_with(L".tar.zst")&&!name.ends_with(L".tar.lzma")&&ext!=L".tlz",L"该格式仅支持读取。");
-    args={L"a",L"-t"+codec,L"-mx=3",L"--",tmp.wstring(),(stage->path/L"payload.tar").wstring()};
+    args={L"a",L"-t"+codec,level,L"--",tmp.wstring(),(stage->path/L"payload.tar").wstring()};
    }
   }else if(ext==L".gz"||ext==L".bz2"||ext==L".xz"){
    check(files.size()==1&&fs::is_regular_file(files.front()),L"该格式仅压缩一个文件，多个文件请选 TAR.GZ、TAR.BZ2 或 TAR.XZ。");
@@ -465,12 +478,20 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={}){
  if(!args.empty())success(engine(args,advanced,dir,96ull<<20,key));
  if(advanced)return dest.parent_path();
  checkpoint();
+ if(options.volumeMiB){
+  // 整组分卷只移动一次，避免部分卷发布或和同名旧卷混在一起。
+  P first=tmp.filename().wstring()+L".001";
+  check(fs::is_regular_file(stage->path/first),L"没有生成首卷。");
+  auto folder=uniqueName(dest.parent_path()/(dest.filename().wstring()+L" 分卷"),true);
+  check(MoveFileW(stage->path.c_str(),folder.c_str()),L"无法保存分卷。");
+  stage->path.clear();return folder/first;
+ }
  check(MoveFileW(tmp.c_str(),dest.c_str()),L"保存压缩包失败");return dest;
 }
-P quickPack(const vector<P>& files,bool seven){
+P quickPack(const vector<P>& files,bool seven,bool tarGz=false){
  check(!files.empty(),L"请选择文件。");
  auto first=files.front();
  S stem=files.size()>1?first.parent_path().filename().wstring():fs::is_directory(first)?first.filename().wstring():first.stem().wstring();
  if(!safePath(stem))stem=L"Archive";
- return pack(files,first.parent_path()/(stem+(seven?L".7z":L".zip")));
+ return pack(files,first.parent_path()/(stem+(tarGz?L".tar.gz":seven?L".7z":L".zip")));
 }
