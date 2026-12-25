@@ -5,13 +5,30 @@ constexpr int THREAD_BASE=600;
 constexpr UINT FINISHED=WM_APP+42, RarPassword=WM_APP+93;
 atomic<Key*> pendingRarKey=nullptr;
 int dpi=96;
-// 程序使用系统 DPI 感知模式，旧版 Windows 可直接从屏幕设备上下文取得缩放值。
+// PMv2 系统按窗口获取 DPI，旧 Windows 沿用系统缩放。
 int screenDpi(){
  auto dc=GetDC(nullptr);if(!dc)return 96;
  int value=GetDeviceCaps(dc,LOGPIXELSX);ReleaseDC(nullptr,dc);return value>0?value:96;
 }
 int px(int n){return MulDiv(n,dpi,96);}
-HFONT body,small,symbol,big;
+HFONT body,small,big;
+map<S,int> iconCache;
+void rebuildFonts(HWND w){
+ auto font=[](int n,int weight=400){return CreateFontW(-px(n),0,0,0,weight,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");};
+ auto oldBody=body,oldSmall=small,oldBig=big;
+ body=font(14);small=font(13);big=font(18,500);
+ for(auto child=GetWindow(w,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))
+  SendMessageW(child,WM_SETFONT,(WPARAM)(GetDlgCtrlID(child)==61?small:body),FALSE);
+ for(auto old:{oldBody,oldSmall,oldBig})if(old)DeleteObject(old);
+}
+void resetIcons(){
+ if(!listBox)return;
+ auto images=ImageList_Create(px(16),px(24),ILC_COLOR32|ILC_MASK,8,8);
+ if(!images)return;
+ iconCache.clear();
+ auto old=ListView_SetImageList(listBox,images,LVSIL_SMALL);
+ if(old)ImageList_Destroy(old);
+}
 HICON logo;
 HWND pathBar,statusLine,welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks;
 vector<HWND> buttons;
@@ -40,20 +57,38 @@ HWND child(LPCWSTR cls,LPCWSTR text,DWORD style,int id,DWORD ex=0){
 void archiveControls(){
   pathBar=child(L"EDIT",L"",ES_AUTOHSCROLL|ES_READONLY,58);
   query=child(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,59);
-  for(auto c:{query,pathBar})SendMessageW(c,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(7),px(4)));
+  for(auto c:{query,pathBar}){
+   SendMessageW(c,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(7),px(4)));
+   if(appearance::dark)appearance::styleChild(c,0);
+  }
   SendMessageW(query,EM_SETCUEBANNER,TRUE,(LPARAM)L"搜索包内文件  Ctrl+F");
   SendMessageW(pathBar,EM_SETCUEBANNER,TRUE,(LPARAM)L"压缩包路径");
   listBox=child(WC_LISTVIEWW,L"",LVS_REPORT|LVS_OWNERDATA|LVS_SHOWSELALWAYS|WS_TABSTOP,60);
-  SetWindowTheme(listBox,L"Explorer",nullptr);ListView_SetExtendedListViewStyle(listBox,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
+  appearance::listColors(listBox);ListView_SetExtendedListViewStyle(listBox,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
   int col=0;for(auto name:{L"名称",L"原始大小",L"压缩后",L"修改时间",L"压缩方式",L"所在路径"}){
    LVCOLUMNW c={};c.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;c.pszText=(LPWSTR)name;c.cx=px(100);c.fmt=(col==1||col==2)?LVCFMT_RIGHT:LVCFMT_LEFT;ListView_InsertColumn(listBox,col,&c);col++;
   }
-  auto im=ImageList_Create(px(16),px(24),ILC_COLOR32|ILC_MASK,8,8);ListView_SetImageList(listBox,im,LVSIL_SMALL);
+  resetIcons();
 }
+struct HomeLayout{
+ int center,top,columns;
+ bool icon;
+ HomeLayout(int width,int height){
+  columns=width<px(588)?2:4;
+  int room=height-px(100);
+  icon=room>=px(columns==2?248:206);
+  int h=px((icon?75:0)+80+(columns==2?76:34));
+  center=px(68)+max(0,(room-h)/2)+(icon?px(75):0);
+  top=center+px(!icon&&columns==2?64:76);
+ }
+};
+int toolWidth(int width){return clamp((width-px(busy?112:32))/8,px(46),px(72));}
+SIZE arranged{};
 void layout(){
  RECT rc;GetClientRect(win,&rc);int width=rc.right,height=rc.bottom;
+ arranged={width,height};
  int x=px(5);
- for(auto b:buttons){int id=GetDlgCtrlID(b);int w=px(id==CANCELJOB?80:72);
+ for(auto b:buttons){int id=GetDlgCtrlID(b);int w=id==CANCELJOB?px(80):toolWidth(width);
   if(id==NEWZIP||id==TEST||id==MORE)x+=px(6);
   MoveWindow(b,id==CANCELJOB?width-w-px(8):x,px(3),w,px(62),TRUE);
   if(id!=CANCELJOB)x+=w;
@@ -62,27 +97,35 @@ void layout(){
  bool empty=!current;
  for(auto c:{pathBar,query,listBox})if(c)ShowWindow(c,empty?SW_HIDE:SW_SHOW);
  for(auto c:{welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks}){ShowWindow(c,empty?SW_SHOW:SW_HIDE);EnableWindow(c,!busy);}
- int cy=(height+px(36))/2;
- MoveWindow(welcomeOpen,width/2-px(282),cy+px(48),px(132),px(34),TRUE);
- MoveWindow(welcomeNew,width/2-px(138),cy+px(48),px(132),px(34),TRUE);
- MoveWindow(welcomeSearch,width/2+px(6),cy+px(48),px(132),px(34),TRUE);
- MoveWindow(welcomeTasks,width/2+px(150),cy+px(48),px(132),px(34),TRUE);
+ HomeLayout homeLayout(width,height);
+ int i=0,cols=homeLayout.columns;
+ for(auto c:{welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks}){
+  MoveWindow(c,width/2-px(cols*72-6)+px(144*(i%cols)),homeLayout.top+px(42*(i/cols)),px(132),px(34),TRUE);
+  ++i;
+ }
  if(listBox&&!empty){
   MoveWindow(pathBar,px(14),px(80),width-px(235),px(20),TRUE);
   MoveWindow(query,width-px(206),px(80),px(192),px(20),TRUE);
   MoveWindow(listBox,0,px(109),width,height-px(141),TRUE);
   int widths[]={max(px(170),width*32/100),px(107),px(107),px(165),px(97),0};
-  widths[5]=max(px(135),width-widths[0]-widths[1]-widths[2]-widths[3]-widths[4]-GetSystemMetrics(SM_CXVSCROLL)-px(4));
+  widths[5]=max(px(135),width-widths[0]-widths[1]-widths[2]-widths[3]-widths[4]-appearance::scrollWidth(dpi)-px(4));
   for(int i=0;i<6;i++)ListView_SetColumnWidth(listBox,i,widths[i]);
  }
  bool showBar=busy||updates::checker.downloading();
  MoveWindow(statusLine,px(12),height-px(25),width-px(showBar?240:24),px(22),TRUE);
- MoveWindow(progress,width-px(214),height-px(21),px(200),px(10),TRUE);ShowWindow(progress,showBar?SW_SHOW:SW_HIDE);
+ if(showBar&&!progress){
+  progress=child(PROGRESS_CLASSW,L"",PBS_SMOOTH,62);
+  if(appearance::dark&&progress)appearance::styleChild(progress,0);
+ }
+ if(progress){
+  if(showBar)MoveWindow(progress,width-px(214),height-px(21),px(200),px(10),TRUE);
+  ShowWindow(progress,showBar?SW_SHOW:SW_HIDE);
+ }
  InvalidateRect(win,nullptr,TRUE);
 }
 void setStatus(S s){status=s;SetWindowTextW(statusLine,s.c_str());}
 void refresh(){
- visible.clear();
+ if(!current)vector<int>().swap(visible);else visible.clear();
  if(!listBox){if(!current){setStatus(L"就绪");return;}archiveControls();}
  wchar_t search[1024]={};GetWindowTextW(query,search,1024);S key=lower(search);
  if(current){
@@ -130,7 +173,7 @@ void finish(Result* item){
  }
  if(r->opened&&!r->error.size()){
   current=r->opened;SetWindowTextW(win,(current->file.filename().wstring()+L"  -  panZip").c_str());
-  sortKey=-1;if(query)SetWindowTextW(query,L"");refresh();
+  sortKey=-1;if(query&&GetWindowTextLengthW(query))SetWindowTextW(query,L"");else refresh();
  }
  controls();
  if(!r->error.empty()){setStatus(r->msg.empty()?action+L"未完成":r->msg);if(!cancelTask&&r->error!=L"操作已取消")warning(r->error);return;}
@@ -309,6 +352,8 @@ void dragSelection(){
  if(candidates.empty())candidates.push_back(root);
  P folder=candidates.front().parent_path();
  if(any_of(candidates.begin(),candidates.end(),[&](P p){return p.parent_path()!=folder;})){folder=stage.path;candidates={root};}
+ check(SUCCEEDED(OleInitialize(nullptr)),L"无法初始化文件拖放。");
+ struct OleScope{~OleScope(){OleUninitialize();}} oleScope;
  PIDLIST_ABSOLUTE parent=ILCreateFromPathW(folder.c_str());check(parent!=nullptr,L"临时文件夹不可用。");
  vector<PIDLIST_ABSOLUTE> owned;vector<PCUITEMID_CHILD> children;
  for(auto& p:candidates)if(auto full=ILCreateFromPathW(p.c_str())){owned.push_back(full);children.push_back(ILFindLastID(full));}
@@ -404,7 +449,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   2.5.4   x64\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   2.5.5   x64\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
  if(id==ASSOCIATIONS){associations::show(win);return;}
  if(id==CUSTOM_MENU){
   if(integration::compatible()){setStatus(L"兼容菜单使用固定命令。切回标准菜单后可自定义。");return;}
@@ -423,7 +468,7 @@ void command(int id){
   if(!fs::is_directory(p))p=p.parent_path();
   if(fs::is_directory(p))ShellExecuteW(win,L"open",p.c_str(),nullptr,nullptr,SW_SHOW);return;
  }
- if(id==CLEAR){current.reset();if(query)SetWindowTextW(query,L"");SetWindowTextW(win,L"panZip");refresh();controls();return;}
+ if(id==CLEAR){current.reset();if(query&&GetWindowTextLengthW(query))SetWindowTextW(query,L"");if(!iconCache.empty())resetIcons();SetWindowTextW(win,L"panZip");refresh();controls();return;}
  if(id==RECOVER){recoverDialog();return;}
  if(!current){if(id)command(OPEN);return;}
  auto a=current;
@@ -516,17 +561,14 @@ void paintButton(DRAWITEMSTRUCT* info){
  int id=info->CtlID;bool disabled=info->itemState&ODS_DISABLED,hot=info->itemState&ODS_HOTLIGHT,down=info->itemState&ODS_SELECTED;
  HDC dc=info->hDC;RECT rc=info->rcItem;
  POINT pt;GetCursorPos(&pt);ScreenToClient(info->hwndItem,&pt);hot=hot||PtInRect(&rc,pt);
- HBRUSH bg=CreateSolidBrush(disabled?RGB(255,255,255):down?RGB(213,231,243):hot?RGB(235,243,248):RGB(255,255,255));
- FillRect(dc,&rc,bg);DeleteObject(bg);SetBkMode(dc,TRANSPARENT);
- map<int,wchar_t> glyph={{OPEN,0xE8B7},{EXTRACT,0xE896},{NEWZIP,0xE8F4},{ARCHIVE_MENU,0xE70F},{VIEW,0xE7B3},{TEST,0xE9D5},{SCAN,0xEA18},{MORE,0xE712},{CANCELJOB,0xE711}};
- auto old=SelectObject(dc,symbol);
- SetTextColor(dc,disabled?RGB(166,175,184):id==EXTRACT?RGB(0,128,111):id==OPEN?RGB(184,115,13):id==CANCELJOB?RGB(187,61,41):RGB(48,85,120));
+ using namespace appearance;
+ auto bg=!disabled&&down?color(RGB(213,231,243),RGB(51,78,100)):!disabled&&hot?color(RGB(235,243,248),surface):color(RGB(255,255,255),canvas);
+ FillRect(dc,&rc,brush(dc,bg));SetBkMode(dc,TRANSPARENT);
+ auto old=SelectObject(dc,body);
+ SetTextColor(dc,disabled?color(RGB(166,175,184),RGB(113,123,132)):id==EXTRACT?color(RGB(0,128,111),RGB(85,207,182)):id==OPEN?color(RGB(184,115,13),RGB(241,182,92)):id==CANCELJOB?color(RGB(187,61,41),RGB(255,144,122)):color(RGB(48,85,120),accent));
  RECT top=rc;top.top+=px(2);top.bottom=px(37);
- WORD index=0;
- if(GetGlyphIndicesW(dc,&glyph[id],1,&index,GGI_MARK_NONEXISTING_GLYPHS)==GDI_ERROR||!index||index==0xffff)
-  drawClassicIcon(dc,id,top);
- else DrawTextW(dc,&glyph[id],1,&top,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
- SelectObject(dc,body);SetTextColor(dc,disabled?RGB(150,157,165):RGB(30,42,54));
+ drawClassicIcon(dc,id,top);
+ SetTextColor(dc,disabled?color(RGB(150,157,165),RGB(140,149,158)):color(RGB(30,42,54),text));
  rc.top+=px(34);rc.bottom-=px(3);auto name=field(info->hwndItem);DrawTextW(dc,name.c_str(),-1,&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
  SelectObject(dc,old);
 }
@@ -543,8 +585,8 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   check(result!=-1,L"无法打开重名处理窗口。");return result;
  }
  case WM_CREATE:{
-  win=w;auto font=[](int n,const wchar_t* family=L"Microsoft YaHei UI",int weight=400){return CreateFontW(-px(n),0,0,0,weight,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,family);};
-  body=font(14);small=font(13);symbol=font(23,L"Segoe MDL2 Assets");big=font(18,L"Microsoft YaHei UI",500);
+  win=w;dpi=appearance::dpiFor(w,dpi);rebuildFonts(w);
+  if(appearance::dark)appearance::caption(w);
   for(auto [i,n]:vector<pair<int,S>>{{OPEN,L"打开"},{EXTRACT,L"解压到"},{NEWZIP,L"新建 ▾"},{ARCHIVE_MENU,L"编辑 ▾"},{VIEW,L"预览"},{TEST,L"测试"},{SCAN,L"扫描"},{MORE,L"工具 ▾"},{CANCELJOB,L"取消"}})
    buttons.push_back(child(L"BUTTON",n.c_str(),BS_OWNERDRAW|WS_TABSTOP,i));
   welcomeOpen=child(L"BUTTON",L"打开压缩包…",BS_PUSHBUTTON|WS_TABSTOP,110);
@@ -552,23 +594,48 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   welcomeTasks=child(L"BUTTON",L"解压任务…",BS_PUSHBUTTON|WS_TABSTOP,TASK_CENTER);
   welcomeSearch=child(L"BUTTON",L"跨压缩包搜索…",BS_PUSHBUTTON|WS_TABSTOP,CROSS_SEARCH);
   statusLine=child(L"STATIC",L"就绪",SS_PATHELLIPSIS|SS_NOTIFY|SS_NOPREFIX,61);SendMessageW(statusLine,WM_SETFONT,(WPARAM)small,TRUE);
-  progress=child(PROGRESS_CLASSW,L"",PBS_SMOOTH,62);DragAcceptFiles(w,TRUE);controls();return 0;
+  progress=nullptr;DragAcceptFiles(w,TRUE);
+  controls();
+  return 0;
  }
- case WM_GETMINMAXINFO:((MINMAXINFO*)b)->ptMinTrackSize={px(705),px(395)};return 0;
- case WM_SIZE:if(progress&&a!=SIZE_MINIMIZED)layout();return 0;
- case WM_CTLCOLORSTATIC:SetBkColor((HDC)a,RGB(255,255,255));SetTextColor((HDC)a,RGB(54,67,80));return (LRESULT)GetStockObject(WHITE_BRUSH);
+ case WM_DPICHANGED:{
+  int next=HIWORD(a);if(!next||!b)break;
+  dpi=next;rebuildFonts(w);resetIcons();
+  for(auto c:{query,pathBar})if(c)SendMessageW(c,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(7),px(4)));
+  auto r=(RECT*)b;
+  SetWindowPos(w,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);
+  layout();return 0;
+ }
+ case WM_SETTINGCHANGE:case WM_THEMECHANGED:{
+  appearance::dark=appearance::preference();appearance::apply(w);
+  break;
+ }
+ case WM_ERASEBKGND:{
+  RECT r;GetClientRect(w,&r);auto dc=(HDC)a;
+  FillRect(dc,&r,appearance::brush(dc,appearance::color(RGB(255,255,255),appearance::canvas)));return TRUE;
+ }
+ case WM_GETMINMAXINFO:((MINMAXINFO*)b)->ptMinTrackSize={px(520),px(310)};return 0;
+ case WM_SIZE:
+  if(statusLine&&a!=SIZE_MINIMIZED&&(arranged.cx!=LOWORD(b)||arranged.cy!=HIWORD(b)))layout();
+  return 0;
+ case WM_CTLCOLOREDIT:case WM_CTLCOLORSTATIC:{
+  auto dc=(HDC)a;auto bg=appearance::color(RGB(255,255,255),appearance::canvas);
+  SetBkColor(dc,bg);SetTextColor(dc,appearance::color(RGB(54,67,80),appearance::text));return (LRESULT)appearance::brush(dc,bg);
+ }
  case WM_PAINT:{
   PAINTSTRUCT ps;auto dc=BeginPaint(w,&ps);RECT rc;GetClientRect(w,&rc);
-  HBRUSH brush=CreateSolidBrush(RGB(224,229,233));
+  HBRUSH brush=CreateSolidBrush(appearance::color(RGB(224,229,233),appearance::edge));
   for(int y:{px(68),int(rc.bottom)-px(32)}){RECT r{0,y,rc.right,y+1};FillRect(dc,&r,brush);}
-  for(int x:{152,374,524}){RECT r{px(x),px(14),px(x)+1,px(55)};FillRect(dc,&r,brush);}
+  int step=toolWidth(rc.right);
+  for(int x:{2*step+px(8),5*step+px(14),7*step+px(20)}){RECT r{x,px(14),x+1,px(55)};FillRect(dc,&r,brush);}
   if(!current){
-   int cx=rc.right/2,cy=(rc.bottom+px(36))/2;
-   DrawIconEx(dc,cx-px(29),cy-px(102),logo,px(58),px(58),0,nullptr,DI_NORMAL);
-   SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(39,54,68));auto old=SelectObject(dc,big);
+   HomeLayout homeLayout(rc.right,rc.bottom);
+   int cx=rc.right/2,cy=homeLayout.center+px(27);
+   if(homeLayout.icon)DrawIconEx(dc,cx-px(29),cy-px(102),logo,px(58),px(58),0,nullptr,DI_NORMAL);
+   SetBkMode(dc,TRANSPARENT);SetTextColor(dc,appearance::color(RGB(39,54,68),appearance::text));auto old=SelectObject(dc,big);
    RECT row{0,cy-px(27),rc.right,cy+px(2)};
    DrawTextW(dc,L"将文件拖到这里",-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
-   SelectObject(dc,body);SetTextColor(dc,RGB(92,104,117));OffsetRect(&row,0,px(29));
+   SelectObject(dc,body);SetTextColor(dc,appearance::color(RGB(92,104,117),appearance::muted));OffsetRect(&row,0,px(29));
    DrawTextW(dc,L"拖入压缩包查看内容，拖入文件或文件夹创建压缩包",-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
    SelectObject(dc,old);
   }else{
@@ -584,7 +651,15 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(LOWORD(a)==61){if(!lastResult.empty())command(REVEAL);return 0;}
   if(HIWORD(a)==BN_CLICKED)command(LOWORD(a));return 0;
  case WM_NOTIFY:{
-  auto h=(NMHDR*)b;if(h->hwndFrom!=listBox)break;
+  auto h=(NMHDR*)b;
+  if(appearance::dark&&h->code==NM_CUSTOMDRAW&&appearance::is(h->hwndFrom,L"Button")){
+   auto cd=(NMCUSTOMDRAW*)b;
+   if(cd->dwDrawStage==CDDS_PREPAINT){
+    appearance::face(cd->hdc,cd->rc,h->hwndFrom,cd->uItemState&CDIS_HOT,cd->uItemState&CDIS_SELECTED,cd->uItemState&CDIS_FOCUS);
+    return CDRF_SKIPDEFAULT;
+   }
+  }
+  if(h->hwndFrom!=listBox)break;
   if(h->code==LVN_GETDISPINFOW&&current){
    auto& item=((NMLVDISPINFOW*)b)->item;
    if(item.iItem<0||item.iItem>=(int)visible.size())return 0;
@@ -597,7 +672,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
     case 5:s=P(e.name).parent_path().wstring();break;
    }
    if(item.mask&LVIF_IMAGE){
-    static map<S,int> cache;
+    auto& cache=iconCache;
     S ext=e.dir?L"#folder":lower(P(e.name).extension().wstring());if(ext.size()>16||cache.size()>200)ext=L"";
     if(!cache.contains(ext)){
      SHFILEINFOW fi{};int index=-1;
@@ -623,12 +698,12 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    if(cd->nmcd.dwDrawStage==CDDS_PREPAINT)return CDRF_NOTIFYPOSTPAINT;
    if(cd->nmcd.dwDrawStage==CDDS_POSTPAINT&&visible.empty()){
     RECT rc;GetClientRect(listBox,&rc);int cx=rc.right/2,cy=(rc.bottom+px(28))/2;auto dc=cd->nmcd.hdc;
-    SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(61,76,89));auto old=SelectObject(dc,big);
+    SetBkMode(dc,TRANSPARENT);SetTextColor(dc,appearance::color(RGB(61,76,89),appearance::text));auto old=SelectObject(dc,big);
     if(!current)DrawIconEx(dc,cx-px(26),cy-px(70),logo,px(52),px(52),0,nullptr,DI_NORMAL);
     RECT row{0,cy-px(6),rc.right,cy+px(24)};
     auto label=!current?L"将文件拖到这里":current->locked?L"压缩包的目录已加密":current->files.empty()?L"空压缩包":L"没有匹配的文件";
     DrawTextW(dc,label,-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
-    SelectObject(dc,body);SetTextColor(dc,RGB(104,116,128));OffsetRect(&row,0,px(32));
+    SelectObject(dc,body);SetTextColor(dc,appearance::color(RGB(104,116,128),appearance::muted));OffsetRect(&row,0,px(32));
     DrawTextW(dc,!current?L"拖入压缩包查看内容，拖入文件或文件夹创建压缩包":current->locked?L"点击“解压到”并输入密码":L"",-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
     SelectObject(dc,old);
    }
@@ -714,6 +789,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
 INT_PTR CALLBACK shellTaskProc(HWND w,UINT m,WPARAM a,LPARAM b){
  switch(m){
  case WM_INITDIALOG:
+  appearance::dialog(w);
   statusLine=GetDlgItem(w,61);progress=GetDlgItem(w,62);
   SendMessageW(w,WM_SETICON,ICON_BIG,(LPARAM)logo);return TRUE;
  case WM_COMMAND:
@@ -733,7 +809,8 @@ INT_PTR CALLBACK shellTaskProc(HWND w,UINT m,WPARAM a,LPARAM b){
  return FALSE;
 }
 int runApp(HINSTANCE inst,int show,const vector<S>& args){
- appInst=inst;OleInitialize(nullptr);
+ appInst=inst;appearance::dark=appearance::preference();
+ auto com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  requestRarKey=[]{
   Key key;Key* empty=nullptr;
   check(pendingRarKey.compare_exchange_strong(empty,&key),L"请先完成上一次密码输入。");
@@ -800,5 +877,5 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
   TranslateMessage(&msg);DispatchMessageW(&msg);
  }
  try{updates::checker.close();}catch(...){MessageBoxW(nullptr,failure().c_str(),L"更新未完成，已保留当前版本",MB_OK|MB_ICONWARNING);}
- OleUninitialize();return 0;
+ if(SUCCEEDED(com))CoUninitialize();return 0;
 }

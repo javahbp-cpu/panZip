@@ -4,7 +4,7 @@
 #include "test_registry.hpp"
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\2.5.4"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\2.5.5"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -52,7 +52,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.5.3",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.5.4",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -257,7 +257,28 @@ void testLazyList(const vector<P>& files){
  WNDCLASSW wc{};wc.hInstance=appInst;wc.lpfnWndProc=proc;wc.lpszClassName=L"panZipTest";
  check(RegisterClassW(&wc),L"window class");
  auto w=CreateWindowW(wc.lpszClassName,L"panZip",WS_OVERLAPPEDWINDOW,0,0,900,600,nullptr,nullptr,appInst,nullptr);
- check(w&&!IsWindowVisible(w)&&!listBox&&!query&&statusLine,L"lazy home");
+ check(w&&!IsWindowVisible(w)&&!listBox&&!query&&statusLine&&!progress,L"lazy home");
+ auto scale=[&](int value){
+  RECT r{0,0,MulDiv(900,value,96),MulDiv(600,value,96)};
+  SendMessageW(w,WM_DPICHANGED,MAKELONG(value,value),(LPARAM)&r);
+  LOGFONTW lf{};
+  check(GetObjectW(body,sizeof(lf),&lf)&&lf.lfHeight==-MulDiv(14,value,96),L"font scaling");
+  RECT first{},last{};GetWindowRect(welcomeOpen,&first);GetWindowRect(welcomeTasks,&last);
+  check(first.right-first.left==px(132)&&first.right<last.left&&last.right<=r.right,L"button scaling");
+  if(listBox){
+   int x=0,y=0;
+   check(ImageList_GetIconSize(ListView_GetImageList(listBox,LVSIL_SMALL),&x,&y)&&x==px(16)&&y==px(24),L"row scaling");
+  }
+ };
+ auto initial=dpi;
+ for(int level:{96,120,144,192,initial})scale(level);
+ RECT compact{0,0,1040,640};
+ SendMessageW(w,WM_DPICHANGED,MAKELONG(192,192),(LPARAM)&compact);
+ RECT left{},right{},statusArea{},lastTool{};
+ GetWindowRect(welcomeOpen,&left);GetWindowRect(welcomeTasks,&right);
+ GetWindowRect(statusLine,&statusArea);GetWindowRect(buttons[7],&lastTool);
+ check(left.left>=0&&left.bottom<right.top&&right.bottom<statusArea.top&&lastTool.right<=compact.right,L"compact two-row layout");
+ scale(initial);
  auto& update=updates::checker;
  update.offer.size=4000;update.approved=true;update.progress.reset(GetTickCount64());
  update.progress.received=2000;update.worker=jthread([]{});
@@ -276,11 +297,20 @@ void testLazyList(const vector<P>& files){
   }
   check(current&&current->file==file&&!current->files.empty(),L"open selected archive");
   check(listBox&&ListView_GetItemCount(listBox)==int(current->files.size())&&Header_GetItemCount(ListView_GetHeader(listBox))==6,L"archive list");
+  for(bool dark:{true,false}){
+   appearance::dark=dark;appearance::apply(w);
+   check(ListView_GetBkColor(listBox)==(dark?appearance::canvas:GetSysColor(COLOR_WINDOW)),L"list theme");
+   auto dc=GetDC(w);
+   SendMessageW(w,WM_CTLCOLOREDIT,(WPARAM)dc,(LPARAM)query);
+   check(GetBkColor(dc)==appearance::color(RGB(255,255,255),appearance::canvas)&&GetTextColor(dc)!=GetBkColor(dc),L"edit theme");
+   ReleaseDC(w,dc);
+  }
+  for(int level:{144,192,96,initial})scale(level);
   SetWindowTextW(query,L"no-such-file");check(!ListView_GetItemCount(listBox),L"filter");
-  command(CLEAR);check(!current&&visible.empty()&&GetWindowTextLengthW(query)==0,L"home again");
+  command(CLEAR);check(!current&&visible.empty()&&visible.capacity()==0&&iconCache.empty()&&GetWindowTextLengthW(query)==0,L"home again");
  }
  DestroyWindow(w);
- cout<<"Hidden home, ZIP/7Z/RAR lazy file list, filter, close and reopen PASS"<<endl;
+ cout<<"DPI 100/125/150/200, dark/light, hidden home, ZIP/7Z/RAR lazy file list, filter, close and reopen PASS"<<endl;
 }
 void testEngineCleanup(const P& root){
  auto saved=engineDir;

@@ -53,7 +53,7 @@ inline optional<Archive> read(const P& file){
  if(bytes>limit||offset!=limit-bytes)return {};
  vector<unsigned char> buf(size_t(bytes),0);
  if(!in.seekg(streamoff(offset)).read(reinterpret_cast<char*>(buf.data()),streamsize(bytes)))return {};
- a.files.reserve(count);set<S> names;size_t pos=0;
+ a.files.reserve(count);vector<S> names;names.reserve(count);size_t pos=0;
  for(unsigned i=0;i<count;++i){
   checkpoint();
   if(buf.size()-pos<46)return {};
@@ -98,7 +98,7 @@ inline optional<Archive> read(const P& file){
   if((e.dir&&(e.size||e.packed))||(!e.dir&&((attr&FILE_ATTRIBUTE_DIRECTORY)||kind==0040000)))return {};
   if(e.name.starts_with(L".\\"))return {};
   check(safePath(e.name),L"发现不安全的 ZIP 路径。");
-  if(!names.insert(lower(e.name)).second)return {};
+  names.push_back(lower(e.name));
   e.hasCrc=true;e.crc=dword(p+16);e.method=method?L"Deflate":L"Store";
   unsigned date=word(p+14),time=word(p+12);
   if(date&&e.stamp.empty()){
@@ -109,6 +109,8 @@ inline optional<Archive> read(const P& file){
   a.bytes+=e.size;a.files.push_back(std::move(e));pos+=46+n+extra;
  }
  if(pos!=buf.size())return {};
+ sort(names.begin(),names.end());
+ if(adjacent_find(names.begin(),names.end())!=names.end())return {};
  a.fast=true;return a;
 }
 }

@@ -47,7 +47,7 @@ struct Observation{
   if(f&Hidden)return L"组件返回隐藏。请在本地文件夹单选一个 ZIP 文件重试。";
   if(f)return L"已收到菜单调用，尚未确认显示。请展开 panZip 子菜单再试。";
   if(popup.seen)return L"检测到传统菜单，未记录到本版组件调用。请核对菜单设置或试用兼容菜单。";
-  return L"未捕获菜单调用。请在本地单选 ZIP，按 Shift + F10 并停留一秒。";
+  return L"未捕获传统菜单。Windows 11 请右键单个 ZIP，点「显示更多选项」并停留一秒。";
  }
  S text()const{
   using namespace menuTrace;
@@ -56,6 +56,7 @@ struct Observation{
   out+=popup.visible?L"检测到 panZip 条目和屏幕内显示区域":popup.found?L"找到 panZip，显示区域未确认":
        !sampling?L"未能开始采样":!popup.seen?L"未捕获传统菜单窗口":!popup.readable?L"菜单窗口已出现，无法读取条目":L"已读到菜单，采样时未找到 panZip";
   out+=L"\r\n";
+  if(sampling&&!popup.seen)out+=L"Windows 11    若底部有「显示更多选项」，请点它进入传统菜单。一级菜单不在检测范围内。\r\n";
   if(!standard)return out+L"调用跟踪    当前未使用本版标准菜单。\r\n";
   if(!connected)return out+L"调用跟踪    未能建立诊断通道。\r\n";
   if(incomplete)out+=L"调用跟踪    部分资源管理器进程未能连接。\r\n";

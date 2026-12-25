@@ -209,6 +209,9 @@ int wmain(int argc,wchar_t** argv){
 
  try{
   Stage scratch(home/L"build");auto dir=scratch.path;auto source=dir/L"素材";fs::create_directory(source);
+  for(auto name:{L"con",L"aux .log",L"dir\\PrN.txt",L"nul",L"CONOUT$",L"conin$ .txt",L"lpt¹",L"com0",L"..\\file",L"a\\b.",L"a\\b ",L"\\\\server",L"dir:stream"})
+   check(!safePath(name),L"reserved name or unsafe path accepted");
+  check(safePath(L"hello\\console.log")&&safePath(L"目录\\computer.txt"),L"ordinary path");
   testShell(dir);
   {
    const auto& formats=saveFormats(false);
@@ -260,6 +263,26 @@ int wmain(int argc,wchar_t** argv){
    check(!pacer.busy&&pacer.limit<110*MiB,L"HDD seek and small time window");
    step(10,0,3,800000);
    check(pacer.busy&&pacer.rate<10*MiB,L"slow spindle backoff");
+   ZipWritePacer adaptive;adaptive.fast=true;adaptive.sector=4096;
+   adaptive.feedback(0.2,false,true);
+   check(!adaptive.pressure,L"idle drive must not be throttled");
+   adaptive.feedback(0.2,true,true);
+   for(int i=0;i<10;i++)adaptive.service(adaptive.block,0.010);
+   check(adaptive.block==adaptive.chunk/4&&adaptive.block%adaptive.sector==0,L"reduce busy writes and retain alignment");
+   adaptive.feedback(0.125,true,false);
+   check(adaptive.pressure>0&&adaptive.pressure<1,L"avoid oscillation after a single slow read");
+   adaptive.feedback(0.6,true,false);
+   for(int i=0;i<10;i++)adaptive.service(adaptive.block,0.0001);
+   check(adaptive.block==adaptive.chunk&&!adaptive.pressure,L"recover after congestion");
+   adaptive.busy=true;adaptive.waiter.timer.close();
+   bool waited=false;
+   adaptive.yieldDisk(0.006,[&](DWORD ms){waited=ms>0;});
+   check(waited,L"yield on busy disk");
+   adaptive.busy=false;
+   adaptive.yieldDisk(0.006,[](DWORD){throw S(L"unexpected wait");});
+   check(adaptive.debt==0,L"clear debt after congestion");
+   adaptive.fast=false;adaptive.service(adaptive.block,0.04);
+   check(adaptive.block==adaptive.chunk,L"sequential HDD access");
    bool refused=false;try{pacer.admit(ZipDiskModel::chunk+1,[](DWORD){});}catch(const S&){refused=true;}
    check(refused,L"large write must be split");
    ZipWriteQueue queue;
@@ -296,6 +319,18 @@ int wmain(int argc,wchar_t** argv){
    auto original=dir/L"large.dat";write(original,bytes);
    auto archive=inspect(pack({original},dir/L"deflate.zip"));auto e=archive.files.at(0);
    check(e.method==L"Deflate",L"deflate fixture");ZipReader reader(archive.file);
+   {
+    ZipReader shared(archive.file);
+    auto raw=shared.read(e,nullptr,true);
+    check(!shared.in&&raw==shared.out.get()&&!memcmp(raw,bytes.data(),bytes.size()),L"shared input without private copy");
+    for(int n:{0,1,2}){
+     auto bad=e;
+     if(!n)bad.crc^=1;else if(n==1)bad.packed--;else bad.packed++;
+     bool error=false;
+     try{shared.read(bad,nullptr,true);}catch(const S& msg){error=msg.starts_with(n?L"解码失败":L"CRC");}
+     check(error,L"shared input integrity");
+    }
+   }
    auto output=[&](DWORD access){return CreateFileW(path.c_str(),access,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);};
    file.h=output(GENERIC_READ|GENERIC_WRITE);
    check(!reader.read(e,file)&&!reader.out,L"inflate directly without output buffer");

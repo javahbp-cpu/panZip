@@ -5,6 +5,7 @@ namespace archiveSearch {
 enum {Folder=1200,Browse,Term,Recursive,Rows,Status,Show,Extract,Open,Stop,PathLabel,NameLabel};
 constexpr UINT Finished=WM_APP+61;
 struct Dialog{
+ int px(int n)const{return appearance::scale(w,n);}
  HWND w=nullptr,list=nullptr;
  Stats stats;
  vector<Hit> rows,incoming;
@@ -42,13 +43,13 @@ struct Dialog{
   move(Open,m+px(202),bottom,px(104),px(30));
   move(Stop,r.right-m-px(178),bottom,px(84),px(30));
   move(IDCANCEL,r.right-m-px(84),bottom,px(84),px(30));
-  int space=width-GetSystemMetrics(SM_CXVSCROLL)-px(10);
+  int space=width-appearance::scrollWidth(appearance::dpiFor(w,dpi))-px(10);
   int sizes[]={space*24/100,space*33/100,space*43/100-px(92),px(92)};
   for(int i=0;i<4;i++)ListView_SetColumnWidth(list,i,sizes[i]);
  }
  void init(HWND dialog){
   w=dialog;list=GetDlgItem(w,Rows);
-  SetWindowTheme(list,L"Explorer",nullptr);
+  appearance::listColors(list);
   ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
   ListView_SetImageList(list,ImageList_Create(px(2),px(26),ILC_COLOR32,1,1),LVSIL_SMALL);
   int col=0;
@@ -166,12 +167,12 @@ struct Dialog{
 inline INT_PTR CALLBACK dialogProc(HWND w,UINT msg,WPARAM a,LPARAM b){
  auto d=(Dialog*)GetWindowLongPtrW(w,GWLP_USERDATA);
  try{
-  if(msg==WM_INITDIALOG){
+  if(msg==WM_INITDIALOG){appearance::dialog(w);
    d=(Dialog*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);d->init(w);
    SetFocus(GetDlgItem(w,current?Term:Folder));return FALSE;
   }
   if(!d)return FALSE;
-  if(msg==WM_GETMINMAXINFO){((MINMAXINFO*)b)->ptMinTrackSize={px(630),px(360)};return TRUE;}
+  if(msg==WM_GETMINMAXINFO){((MINMAXINFO*)b)->ptMinTrackSize={d->px(630),d->px(360)};return TRUE;}
   if(msg==WM_SIZE&&d->list&&a!=SIZE_MINIMIZED){d->layout();return TRUE;}
   if(msg==WM_CLOSE){d->command(IDCANCEL);return TRUE;}
   if(msg==WM_COMMAND&&LOWORD(a)==NameLabel&&HIWORD(a)==CBN_SELCHANGE){d->hint();return TRUE;}

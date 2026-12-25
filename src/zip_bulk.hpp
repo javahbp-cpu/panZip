@@ -11,6 +11,13 @@ struct ZipDiskModel {
  U pending=0,limit=32*MiB,memoryCap=32*MiB,observed=0,directBytes=0;
  double bandwidth=0,rate=0,seconds=0,idleSeconds=0,queuedSeconds=0,measured=0;
  bool fast=false,busy=false;
+ // 队列拥塞时立即让行。只有磁盘持续繁忙且读请求受影响时才延长退让。
+ double pressure=0,slowSeconds=0;
+ double readBudget()const{return baseline()*(fast?6.:3.)+(fast?0.008:0.025);}
+ void feedback(double elapsed,bool saturated,bool slow){
+  if(!saturated){pressure=0;return;}
+  pressure=slow?min(1.,pressure+elapsed/period):max(0.,pressure-elapsed/(period*2));
+ }
  // 优先采用单读延迟。保留当前秒和前一秒的最小值，缓存命中不再永久拉低基线。
  struct ReadFloor {
   double single=0,mean=0;
@@ -42,7 +49,7 @@ struct ZipDiskModel {
   if(dt<0||info.BytesWritten.QuadPart<last.BytesWritten.QuadPart||info.ReadTime.QuadPart<last.ReadTime.QuadPart||
      info.IdleTime.QuadPart<last.IdleTime.QuadPart){
    last=info;seconds=idleSeconds=queuedSeconds=age=0;observed=0;
-   current=previous={};directBytes=0;busy=false;rate=0;return;
+   current=previous={};directBytes=0;busy=false;pressure=slowSeconds=0;rate=0;return;
   }
   double elapsed=dt/ticks;
   U written=U(info.BytesWritten.QuadPart-last.BytesWritten.QuadPart);
@@ -56,17 +63,19 @@ struct ZipDiskModel {
    previous=age<2?current:ReadFloor{};
    current={};age-=static_cast<U>(age);
   }
-  bool slow=read>baseline()*(fast?6.:3.)+(fast?0.008:0.025);
+  bool slow=read>readBudget();
   if(read>0&&!slow)current.record(read,reads);
   auto depth=depthLimit();
   bool queued=info.QueueDepth>=depth;
   busy=slow||queued;
+  if(slow)slowSeconds+=elapsed;
   if(queued&&last.QueueDepth>=depth)queuedSeconds+=elapsed;
   observed+=written;seconds+=elapsed;
   idleSeconds+=min(info.IdleTime.QuadPart-last.IdleTime.QuadPart,dt)/ticks;
   // 吞吐只在供给充分时下调，避免把缓存延后写回误判成磁盘持续降速。
   if(seconds>=period){
    bool saturated=idleSeconds<=seconds*0.25||queuedSeconds>=seconds*0.5;
+   feedback(seconds,saturated,slowSeconds>0);slowSeconds=0;
    measured=observed/seconds;
    if(observed){
     // 冷启动只见到零星元数据时不锁定低速。空闲期由直写完成时间自然定速。
@@ -146,14 +155,29 @@ struct ZipWritePacer:ZipDiskModel {
   if(!volume.h||now<retry||now-sampled<chrono::milliseconds(16))return;
   DISK_PERFORMANCE info{};
   if(sample(info)){adjust(info);sampled=now;retry={};}
-  else{busy=false;rate=0;retry=now+chrono::milliseconds(250);}
+  else{busy=false;pressure=slowSeconds=0;rate=0;retry=now+chrono::milliseconds(250);}
  }
  bool direct(DWORD size)const{
   return page&&size&&(size>=chunk/2||!fits(size));
  }
- // 单路同步直写无需从卷计数猜测速率。拥塞时按设备实际服务时间留出约四分之一空档。
+ // 单路直写已限制并发。按当前盘的服务时长调节块长，避免慢读后长时间消耗小块写入。
+ DWORD block=chunk;
+ double debt=0;
+ void service(DWORD bytes,double spent){
+  if(!fast||!sector||bytes<block||spent<=0)return;
+  auto target=readBudget()/2;
+  if(pressure>0&&spent>target)block=max(chunk/4,block/2);
+  else if(!pressure||spent<target/2)block=min(chunk,block*2);
+ }
  template<class Wait> void yieldDisk(double spent,Wait wait){
-  if(busy&&spent>0)waiter.sleep100ns(static_cast<long long>(spent*ticks/3),wait);
+  // 实际等待时间参与下一次计算，旧系统上一次定时器唤醒可以抵扣多次短暂停顿。
+  double share=busy?1.:pressure*0.5;
+  if(!share){debt=0;return;}
+  debt+=min(spent,0.045)*share/3;
+  if(debt<0.0005)return;
+  auto start=Clock::now();
+  waiter.sleep100ns(static_cast<long long>(min(debt,0.015)*ticks),wait);
+  debt=clamp(debt-chrono::duration<double>(Clock::now()-start).count(),-0.03,0.015);
  }
  // 不支持直写的卷沿用缓存写入。采样停顿不能永久锁死解压，也不能将积压清零。
  template<class Wait> void admit(DWORD n,Wait wait){
@@ -267,7 +291,7 @@ void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const 
   }
   for(DWORD offset=0;offset<e.size;){
    queue.checkRun();
-   DWORD n=min(ZipWritePacer::chunk,DWORD(e.size)-offset),written=0;
+   DWORD n=min(direct?pacer.block:ZipWritePacer::chunk,DWORD(e.size)-offset),written=0;
    auto wait=[&](DWORD ms){queue.checkRun(ms);};
    if(direct){
     pacer.refresh();
@@ -278,7 +302,10 @@ void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const 
     auto start=ZipWritePacer::Clock::now();
     check(WriteFile(dest,pacer.page.get(),count,&written,nullptr)&&written==count,L"文件写入失败，请检查磁盘空间。");
     pacer.directBytes+=count;
-    pacer.yieldDisk(chrono::duration<double>(ZipWritePacer::Clock::now()-start).count(),wait);
+    double elapsed=chrono::duration<double>(ZipWritePacer::Clock::now()-start).count();
+    pacer.service(count,elapsed);
+    if(elapsed>pacer.readBudget())pacer.refresh();
+    pacer.yieldDisk(elapsed,wait);
    }else{
     pacer.admit(n,wait);
     check(WriteFile(dest,job.bytes.get()+offset,n,&written,nullptr)&&written==n,L"文件写入失败，请检查磁盘空间。");
@@ -304,11 +331,14 @@ void bulkExtract(const P& file,const vector<const Entry*>& todo,const P& root,un
   try{
    ZipBackground priority(true);
    ZipReader reader(file);
+   FILE_IO_PRIORITY_HINT_INFO hint{IoPriorityHintLow};
+   SetFileInformationByHandle(reader.f,FileIoPriorityHintInfo,&hint,sizeof(hint));
    while(auto e=queue.claim(todo)){
     queue.checkRun();
     // 避免把上个 Deflate 文件的大输入缓冲当作小 Store 文件长期留在队列。
     if(reader.ic>e->packed+1&&e->method==L"Store"){reader.in.reset();reader.ic=0;}
-    auto data=reader.read(*e);
+    bool shareInput=ZipWriteQueue::cost(*e)>queue.limit&&e->packed>=queue.limit/2;
+    auto data=reader.read(*e,nullptr,shareInput);
     // Store 直接移交输入，Deflate 只移交完成 CRC 校验的输出。
     if(data==reader.in.get()){
      reader.ic=0;queue.submit({e,std::move(reader.in)});

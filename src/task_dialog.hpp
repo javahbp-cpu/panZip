@@ -5,6 +5,7 @@ constexpr UINT Finished=WM_APP+62;
 enum State{Waiting,Running,Stopped,Failed,Complete};
 struct Job{P file;State state=Waiting;S detail;int cp=0;};
 struct Dialog{
+ int px(int n)const{return appearance::scale(w,n);}
  HWND w=nullptr,list=nullptr;
  vector<Job> jobs;
  int active=-1;
@@ -36,7 +37,7 @@ struct Dialog{
   move(Add,m,m,px(120),px(30));move(Remove,m+px(128),m,px(76),px(30));
   move(Resume,right-px(124),m,px(124),px(30));
   move(Rows,m,px(54),width,bottom-px(168));
-  int space=width-GetSystemMetrics(SM_CXVSCROLL)-px(10);
+  int space=width-appearance::scrollWidth(appearance::dpiFor(w,dpi))-px(10);
   ListView_SetColumnWidth(list,0,space*34/100);
   ListView_SetColumnWidth(list,1,px(106));
   ListView_SetColumnWidth(list,2,space-space*34/100-px(106));
@@ -71,7 +72,7 @@ struct Dialog{
  }
  void init(HWND dialog){
   w=dialog;list=GetDlgItem(w,Rows);
-  SetWindowTheme(list,L"Explorer",nullptr);
+  appearance::listColors(list);
   ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
   ListView_SetImageList(list,ImageList_Create(px(2),px(26),ILC_COLOR32,1,1),LVSIL_SMALL);
   int i=0;
@@ -186,11 +187,11 @@ struct Dialog{
 inline INT_PTR CALLBACK dialogProc(HWND w,UINT msg,WPARAM a,LPARAM b){
  auto d=(Dialog*)GetWindowLongPtrW(w,GWLP_USERDATA);
  try{
-  if(msg==WM_INITDIALOG){
+  if(msg==WM_INITDIALOG){appearance::dialog(w);
    d=(Dialog*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);d->init(w);return TRUE;
   }
   if(!d)return FALSE;
-  if(msg==WM_GETMINMAXINFO){((MINMAXINFO*)b)->ptMinTrackSize={px(590),px(370)};return TRUE;}
+  if(msg==WM_GETMINMAXINFO){((MINMAXINFO*)b)->ptMinTrackSize={d->px(590),d->px(370)};return TRUE;}
   if(msg==WM_SIZE&&d->list&&a!=SIZE_MINIMIZED){d->layout();return TRUE;}
   if(msg==WM_CLOSE){d->command(IDCANCEL);return TRUE;}
   if(msg==WM_COMMAND&&HIWORD(a)==BN_CLICKED){d->command(LOWORD(a));return TRUE;}

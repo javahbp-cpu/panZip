@@ -142,11 +142,16 @@ bool safePath(const S& name){
  for(wchar_t c:name)if(c<32)return false;
  size_t i=0;
  for(;;){
-  size_t j=name.find(L'\\',i);S s=name.substr(i,j-i);
+  size_t j=name.find(L'\\',i);auto s=wstring_view(name).substr(i,j-i);
   if(s.empty()||s.back()=='.'||s.back()==' '||s.size()>255)return false;
-  S base=lower(s.substr(0,s.find(L'.')));while(!base.empty()&&base.back()==' ')base.pop_back();
-  if(base==L"con"||base==L"prn"||base==L"aux"||base==L"nul"||base==L"conin$"||base==L"conout$")return false;
-  if(base.size()==4&&(base.starts_with(L"com")||base.starts_with(L"lpt"))&&wcschr(L"0123456789¹²³",base[3]))return false;
+  // 设备名只可能是以下四种长度。先裁掉扩展名和尾空格，避免每层目录都分配并转换字符串。
+  auto stem=s.substr(0,s.find(L'.'));
+  while(!stem.empty()&&stem.back()==' ')stem.remove_suffix(1);
+  if(stem.size()==3||stem.size()==4||stem.size()==6||stem.size()==7){
+   S base=lower(S(stem));
+   if(base==L"con"||base==L"prn"||base==L"aux"||base==L"nul"||base==L"conin$"||base==L"conout$")return false;
+   if(base.size()==4&&(base.starts_with(L"com")||base.starts_with(L"lpt"))&&wcschr(L"0123456789¹²³",base[3]))return false;
+  }
   if(j==S::npos)break;i=j+1;
  }
  return true;
@@ -315,12 +320,34 @@ struct ZipReader{
   check(f.h!=INVALID_HANDLE_VALUE,L"无法读取源文件");
  }
  // 返回空指针表示已直接写入并校验映射文件。
- const unsigned char* read(const Entry& e,HANDLE mapped=nullptr){
+ const unsigned char* read(const Entry& e,HANDLE mapped=nullptr,bool shareInput=false){
   LARGE_INTEGER where;where.QuadPart=e.offset;
   check(SetFilePointerEx(f,where,nullptr,FILE_BEGIN),L"ZIP 偏移无效");
   unsigned char head[30];readExact(f,head,30);auto word=[&](int i){return head[i]+256*head[i+1];};
   check(!memcmp(head,"PK\003\004",4)&&!(word(6)&1)&&word(8)==(e.method==L"Store"?0:8),L"ZIP 文件头不一致，请尝试兼容解压。");
   where.QuadPart=word(26)+word(28);check(SetFilePointerEx(f,where,nullptr,FILE_CURRENT),L"ZIP 文件头损坏");
+  // 大包单项独占队列时只读映射压缩输入，避免同时提交两份大缓冲。输出始终在用户态校验后交给写线程。
+  if(shareInput&&word(8)==8&&e.packed&&!mapped){
+   Handle source(CreateFileMappingW(f,nullptr,PAGE_READONLY,0,0,nullptr));
+   if(source.h){
+    SYSTEM_INFO sys{};GetSystemInfo(&sys);
+    U start=e.offset+30+where.QuadPart,skip=start%sys.dwAllocationGranularity,base=start-skip;
+    LARGE_INTEGER length{};
+    if(GetFileSizeEx(f,&length)&&start<=U(length.QuadPart)&&e.packed<=U(length.QuadPart)-start){
+     if(!dec){dec.reset(libdeflate_alloc_decompressor());check(dec!=nullptr,L"可用内存不足");}
+     if(oc<e.size+1)out.reset(new unsigned char[oc=e.size+1]);
+     auto view=static_cast<const unsigned char*>(MapViewOfFile(source,FILE_MAP_READ,DWORD(base>>32),DWORD(base),SIZE_T(skip+e.packed)));
+     if(view){
+      auto result=panZipInflateView(out.get(),DWORD(e.size),dec.get(),view+skip,DWORD(e.packed),e.crc);
+      bool released=UnmapViewOfFile(view)!=FALSE;
+      if(result==-1)throw S(L"解码失败\n")+e.name;
+      if(result==-2)throw S(L"CRC 校验失败\n")+e.name;
+      check(result==1&&released,L"无法读取 ZIP 数据，请检查源文件所在磁盘。");
+      return out.get();
+     }
+    }
+   }
+  }
   if(ic<e.packed+1)in.reset(new unsigned char[ic=e.packed+1]);
   readExact(f,in.get(),DWORD(e.packed));auto data=in.get();
   if(word(8)==8){

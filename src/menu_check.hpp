@@ -1,4 +1,5 @@
 #pragma once
+#include "appearance.hpp"
 #include <tlhelp32.h>
 #include "menu_evidence.hpp"
 
@@ -285,7 +286,7 @@ struct Diagnosis{
   using namespace evidence;
   S details=L"检查时段    "+clockText(range.start)+L" 至 "+clockText(range.end)+L"\r\n"+difference;
   S title;
-  if(watching)title=L"单选本地 ZIP，按 Shift + F10 停留一秒。看到 panZip 请展开，再点「结束复现」。";
+  if(watching)title=L"右键单个 ZIP，点「显示更多选项」或按 Shift + F10，停留一秒，再点「结束复现」。";
   else if(events.hits||imported.hits)title=L"已确认有命中的安全记录。请对照时间与目标，核实是否与这次故障有关。";
   else if(report.restricted)title=L"已确认存在菜单限制。请查看下方策略信息。";
   else if(!imported.suspect.empty())title=L"高度疑似存在拦截。请在火绒安全日志中核对完整目标路径。";
@@ -332,7 +333,7 @@ struct Diagnosis{
 INT_PTR CALLBACK dialog(HWND w,UINT msg,WPARAM wp,LPARAM){
  auto d=reinterpret_cast<Diagnosis*>(GetWindowLongPtrW(w,DWLP_USER));
  try{
-  if(msg==WM_INITDIALOG){
+  if(msg==WM_INITDIALOG){appearance::dialog(w);
    d=new Diagnosis;SetWindowLongPtrW(w,DWLP_USER,reinterpret_cast<LONG_PTR>(d));
    d->refresh(w);return TRUE;
   }

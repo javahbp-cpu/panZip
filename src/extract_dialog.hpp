@@ -13,7 +13,7 @@ inline S description(const WIN32_FILE_ATTRIBUTE_DATA& info){
  return text;
 }
 inline INT_PTR CALLBACK conflictProc(HWND w,UINT msg,WPARAM a,LPARAM b){
- if(msg==WM_INITDIALOG){
+ if(msg==WM_INITDIALOG){appearance::dialog(w);
   auto& c=*(const Conflict*)b;
   SetDlgItemTextW(w,Name,c.path.c_str());
   if(c.canReplace){

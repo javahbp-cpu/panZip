@@ -2,6 +2,7 @@
 namespace menuEditor {
 enum {Rows=1500,Up,Down,Reset};
 struct Dialog{
+ int px(int n)const{return appearance::scale(w,n);}
  HWND w=nullptr,list=nullptr;
  menu::Order order;
  int selected(){return ListView_GetNextItem(list,-1,LVNI_SELECTED);}
@@ -26,11 +27,11 @@ struct Dialog{
  }
  void init(HWND dialog){
   w=dialog;list=GetDlgItem(w,Rows);order=menu::readOrder();
-  SetWindowTheme(list,L"Explorer",nullptr);
+  appearance::listColors(list);
   ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_CHECKBOXES);
   ListView_SetImageList(list,ImageList_Create(px(2),px(28),ILC_COLOR32,1,1),LVSIL_SMALL);
   RECT rc;GetClientRect(list,&rc);
-  LVCOLUMNW col{};col.mask=LVCF_WIDTH;col.cx=rc.right-GetSystemMetrics(SM_CXVSCROLL)-px(4);
+  LVCOLUMNW col{};col.mask=LVCF_WIDTH;col.cx=rc.right-appearance::scrollWidth(appearance::dpiFor(w,dpi))-px(4);
   ListView_InsertColumn(list,0,&col);render(0);
  }
  void command(int id){
@@ -52,7 +53,7 @@ struct Dialog{
 inline INT_PTR CALLBACK dialogProc(HWND w,UINT m,WPARAM a,LPARAM b){
  auto d=(Dialog*)GetWindowLongPtrW(w,GWLP_USERDATA);
  try{
-  if(m==WM_INITDIALOG){d=(Dialog*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);d->init(w);return TRUE;}
+  if(m==WM_INITDIALOG){appearance::dialog(w);d=(Dialog*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);d->init(w);return TRUE;}
   if(!d)return FALSE;
   if(m==WM_CLOSE){EndDialog(w,0);return TRUE;}
   if(m==WM_NOTIFY&&((NMHDR*)b)->code==LVN_ITEMCHANGED)d->state();

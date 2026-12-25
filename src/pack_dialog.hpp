@@ -42,6 +42,7 @@ inline S stem(const P& path){
 }
 struct Plan{P dest;PackOptions options;Key key;bool separate=false;};
 struct Dialog{
+ int px(int n)const{return appearance::scale(w,n);}
  const vector<P>& files;
  bool secure=false,separate=false,expanded=false;
  bool levelsReady=false,hadStore=false,hadLevel=false;
@@ -239,7 +240,7 @@ struct Dialog{
 inline INT_PTR CALLBACK dialogProc(HWND w,UINT msg,WPARAM a,LPARAM b){
  auto d=(Dialog*)GetWindowLongPtrW(w,GWLP_USERDATA);
  try{
-  if(msg==WM_INITDIALOG){d=(Dialog*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);d->init(w);return FALSE;}
+  if(msg==WM_INITDIALOG){appearance::dialog(w);d=(Dialog*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);d->init(w);return FALSE;}
   if(!d)return FALSE;
   if(msg==WM_CTLCOLORSTATIC){
    int id=GetDlgCtrlID((HWND)b);

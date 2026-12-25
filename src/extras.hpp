@@ -1,4 +1,5 @@
 #pragma once
+#include "appearance.hpp"
 #include <wincred.h>
 #include <shlwapi.h>
 HWND win,listBox,query,progress;
@@ -83,7 +84,7 @@ bool passwordControl(HWND w,WPARAM a,bool creating){
 struct PasswordPrompt {bool creating;Key result;};
 INT_PTR CALLBACK passwordDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  auto ctx=(PasswordPrompt*)GetWindowLongPtrW(w,GWLP_USERDATA);HWND box=GetDlgItem(w,1100);
- if(m==WM_INITDIALOG){
+ if(m==WM_INITDIALOG){appearance::dialog(w);
   ctx=(PasswordPrompt*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);
   if(ctx->creating)SetWindowTextW(w,L"加密压缩 · AES-256");
   else{ShowWindow(GetDlgItem(w,1102),SW_HIDE);ShowWindow(GetDlgItem(w,1103),SW_HIDE);}
@@ -108,7 +109,7 @@ Key askKey(bool creating=false){
  return ctx.result;
 }
 INT_PTR CALLBACK renameDlg(HWND w,UINT m,WPARAM a,LPARAM b){
- if(m==WM_INITDIALOG){
+ if(m==WM_INITDIALOG){appearance::dialog(w);
   SetWindowLongPtrW(w,GWLP_USERDATA,b);SetDlgItemTextW(w,1105,((S*)b)->c_str());
   SendDlgItemMessageW(w,1105,EM_SETLIMITTEXT,255,0);return TRUE;
  }
@@ -121,7 +122,7 @@ INT_PTR CALLBACK renameDlg(HWND w,UINT m,WPARAM a,LPARAM b){
 }
 INT_PTR CALLBACK vaultDlg(HWND w,UINT m,WPARAM a,LPARAM){
  auto combo=GetDlgItem(w,1002),pass=GetDlgItem(w,1003);
- if(m==WM_INITDIALOG){
+ if(m==WM_INITDIALOG){appearance::dialog(w);
   SendMessageW(pass,EM_SETLIMITTEXT,512,0);SendMessageW(combo,CB_LIMITTEXT,100,0);
   DWORD count=0;PCREDENTIALW* records=nullptr;
   if(CredEnumerateW((vaultPrefix+L"*").c_str(),0,&count,&records)){
@@ -179,7 +180,7 @@ struct Preview{S title,text,entry;string data;double zoom=1.0;bool editing=false
 };
 INT_PTR CALLBACK viewDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  auto p=(Preview*)GetWindowLongPtrW(w,GWLP_USERDATA);
- if(m==WM_INITDIALOG){
+ if(m==WM_INITDIALOG){appearance::dialog(w);
   p=(Preview*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);SetWindowTextW(w,p->title.c_str());
   if(p->image){ShowWindow(GetDlgItem(w,1001),SW_HIDE);SetWindowTextW(w,(p->title+L"    滚轮缩放  ·  单击复位  ·  右键旋转").c_str());}
   else{
@@ -208,7 +209,7 @@ INT_PTR CALLBACK viewDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_SIZE){MoveWindow(GetDlgItem(w,1001),0,0,LOWORD(b),HIWORD(b),TRUE);InvalidateRect(w,nullptr,TRUE);}
  if(m==WM_PAINT&&p&&p->image){
   PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);RECT rc;GetClientRect(w,&rc);
-  {Gdiplus::Graphics g(dc);g.Clear(Gdiplus::Color(245,248,250));int x=p->image->GetWidth(),y=p->image->GetHeight();
+  {Gdiplus::Graphics g(dc);g.Clear(appearance::dark?Gdiplus::Color(30,32,36):Gdiplus::Color(245,248,250));int x=p->image->GetWidth(),y=p->image->GetHeight();
   double z=p->zoom*min(double(rc.right)/x,double(rc.bottom)/y);int dx=int(x*z),dy=int(y*z);
   g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
   g.DrawImage(p->image.get(),(rc.right-dx)/2,(rc.bottom-dy)/2,dx,dy);}
