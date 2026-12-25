@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">
-  <img src="./assets/sail.png" width="40" height="40" align="absmiddle" alt="">
+  <img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/sail.png" width="40" height="40" align="absmiddle" alt="">
   panZip · Archiver
 </h1>
 
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.3.1/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.3.1/panZip.exe"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
   Windows x64 · 6.0 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v2.3.1">SHA-256</a>
 </p>
 
@@ -35,7 +35,7 @@ Click **解压到** to see the expected output name, file count and size in the 
 
 If a file already exists, compare the sizes and timestamps. Choose **保留两份** to keep both, **跳过** to skip or **替换文件** to replace the file.
 
-<p align="center"><img src="./assets/panzip-conflict.png" width="625" alt="Comparing the existing file and the archived copy"></p>
+<p align="center"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/panzip-conflict.png" width="625" alt="Comparing the existing file and the archived copy"></p>
 
 Folders are never merged. Batch extraction, the task queue and the CLI keep both copies automatically.
 
@@ -43,7 +43,7 @@ Folders are never merged. Batch extraction, the task queue and the CLI keep both
 
 Drag files into the window to create a single archive. Select **分别压缩** to create one per item, using each original name.
 
-<p align="center"><img src="./assets/panzip-pack.png" width="663" alt="Choosing an archive format and compression level for three spreadsheets"></p>
+<p align="center"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/panzip-pack.png" width="663" alt="Choosing an archive format and compression level for three spreadsheets"></p>
 
 - Choose a format and compression level, or click **采用推荐** to apply the suggestion. panZip can remember both settings.
 - Expand **密码与分卷** to encrypt a ZIP or 7Z archive or set the volume size in MiB. Each set of volumes goes into its own folder.
@@ -53,7 +53,7 @@ Drag files into the window to create a single archive. Select **分别压缩** t
 
 Open **工具 → 自定义右键菜单**. Uncheck commands you rarely use, move the others up or down and click **保存**.
 
-<p align="center"><img src="./assets/panzip-menu.png" width="523" alt="Explorer command visibility and order"></p>
+<p align="center"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/panzip-menu.png" width="523" alt="Explorer command visibility and order"></p>
 
 </details>
 
@@ -78,7 +78,7 @@ Press **Ctrl + Shift + F**, choose a folder, enter part of a filename or an exte
 
 Switch **文件名** to **文本内容** to search inside plain text files such as CSVs, logs and source code. Each file can be up to 2 MiB. Encrypted contents, Office documents, PDFs and images are skipped.
 
-![Text search in CSV and TXT files across ZIP and 7Z archives](./assets/panzip-text-search.png)
+![Text search in CSV and TXT files across ZIP and 7Z archives](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/panzip-text-search.png)
 
 Double-click to preview an image or text file. **提取到** extracts the selected file with its directory structure. **打开原包** opens the source archive and selects the matching entry.
 
@@ -93,7 +93,7 @@ The Windows app searches filenames in ZIP, 7Z, RAR, ZIPX, TAR, JAR and APK files
 
 ## Benchmarks
 
-[![Archive creation and extraction times for panZip 2.3.1, Bandizip, 7-Zip and WinRAR](./assets/benchmark-en.svg)](./benchmarks/README.md)
+[![Archive creation and extraction times for panZip 2.3.1, Bandizip, 7-Zip and WinRAR](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/benchmark-en.svg)](./benchmarks/README.md)
 
 [Test setup, archive sizes and raw data](./benchmarks/README.md)
 

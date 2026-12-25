@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">
-  <img src="./assets/sail.png" width="40" height="40" align="absmiddle" alt="">
+  <img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/sail.png" width="40" height="40" align="absmiddle" alt="">
   panZip · 压缩与解压
 </h1>
 
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.3.1/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.3.1/panZip.exe"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
   Windows x64 · 6.0 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v2.3.1">版本说明与校验值</a>
 </p>
 
@@ -39,7 +39,7 @@
 
 **同名文件怎么处理？** 单包解压时可以对照大小和修改时间。拿不准就选「保留两份」，新文件会自动编号。
 
-<p align="center"><img src="./assets/panzip-conflict.png" width="625" alt="解压时比较同名文件的大小和修改时间"></p>
+<p align="center"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/panzip-conflict.png" width="625" alt="解压时比较同名文件的大小和修改时间"></p>
 
 同名文件夹不会合并。批量解压、解压任务和命令行会自动保留两份。
 
@@ -49,7 +49,7 @@
 
 把文件拖进窗口，默认合成一个包。勾选**分别压缩**，就会按原名各打一个包。比如选中三个月的报表，能得到 `一月.zip`、`二月.zip` 和 `三月.zip`。
 
-<p align="center"><img src="./assets/panzip-pack.png" width="663" alt="新建压缩包，选中三个月的报表"></p>
+<p align="center"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/panzip-pack.png" width="663" alt="新建压缩包，选中三个月的报表"></p>
 
 - **格式和等级**可以记住。想试试适合这批文件的设置，点「采用推荐」。
 - **密码与分卷**按需展开。选 ZIP 或 7Z，填入每卷大小即可分卷。每组单独放一个文件夹。
@@ -59,7 +59,7 @@
 
 打开「工具 → 自定义右键菜单」，取消勾选不常用的命令。选中一行，用「上移」「下移」调整顺序，最后点「保存」。
 
-<p align="center"><img src="./assets/panzip-menu.png" width="523" alt="勾选右键命令并调整顺序"></p>
+<p align="center"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/panzip-menu.png" width="523" alt="勾选右键命令并调整顺序"></p>
 
 </details>
 
@@ -84,7 +84,7 @@
 
 按 **Ctrl + Shift + F**，选文件夹。知道文件名就搜 `合同` 或 `.xlsx`。只记得正文里写过「到货日期」，可以切换到「文本内容」。
 
-![在 ZIP 和 7Z 的 CSV、TXT 文件中搜索到货日期](./assets/panzip-text-search.png)
+![在 ZIP 和 7Z 的 CSV、TXT 文件中搜索到货日期](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/panzip-text-search.png)
 
 双击图片或文本就能预览。点「提取到」只取选中的文件，保留包内目录。点「打开原包」会定位到它在包里的位置。
 
@@ -99,7 +99,7 @@ Windows 版支持 ZIP、7Z、RAR、ZIPX、TAR、JAR 和 APK，默认包含子文
 
 ## 性能实测
 
-[![panZip 2.3.1、Bandizip、7-Zip 和 WinRAR 压缩与解压用时](./assets/benchmark.svg)](./benchmarks/README.md)
+[![panZip 2.3.1、Bandizip、7-Zip 和 WinRAR 压缩与解压用时](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/benchmark.svg)](./benchmarks/README.md)
 
 [测试环境、压缩包大小和原始数据](./benchmarks/README.md)
 

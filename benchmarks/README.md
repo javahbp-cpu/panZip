@@ -1,6 +1,6 @@
 # panZip 2.3.1 性能实测
 
-![压缩与解压用时](../assets/benchmark.svg)
+![压缩与解压用时](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/benchmark.svg)
 
 Windows 11 x64 · Core Ultra 7 270K Plus · 24 个逻辑处理器
 
