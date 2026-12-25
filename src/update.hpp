@@ -5,7 +5,7 @@
 #include "update_key.hpp"
 
 namespace updates {
-constexpr char version[]="2.0.1";
+constexpr char version[]="2.0.2";
 constexpr size_t limit=64u<<20;
 constexpr wchar_t settings[]=L"Software\\FengZip";
 constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/panZip/releases/download/";
@@ -95,7 +95,7 @@ string download(S url,size_t cap,stop_token stop){
  // WinHTTP 的默认代理可能是直连。优先采用当前用户已启用的手动代理及例外列表。
  WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg{};
  bool manual=WinHttpGetIEProxyConfigForCurrentUser(&cfg)&&cfg.lpszProxy&&*cfg.lpszProxy;
- Http session(WinHttpOpen(L"panZip/2.0.1",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+ Http session(WinHttpOpen(L"panZip/2.0.2",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                           manual?cfg.lpszProxy:nullptr,manual?cfg.lpszProxyBypass:nullptr,0),WinHttpCloseHandle);
  GlobalFree(cfg.lpszProxy);GlobalFree(cfg.lpszProxyBypass);GlobalFree(cfg.lpszAutoConfigUrl);
  check(session&&WinHttpSetTimeouts(session.get(),3500,4000,5000,5000),error);
@@ -167,7 +167,7 @@ string fileDigest(HANDLE file){
 }
 P pending(const P& dir,const string& sha){return dir/(L".fengzip-"+hex(sha)+L".exe");}
 // 通过继承的进程句柄确定目标，事件确保父进程退出前已取得路径，不接受自定义下载地址或目标路径。
-int apply(const vector<S>& args){
+int apply(const vector<S>& args,P& updated){
  if(args.size()!=4||args[2].size()!=64)return 2;
  Handle parent(reinterpret_cast<HANDLE>(uintptr_t(number(utf8(args[1])))));
  DWORD flags=0;
@@ -183,12 +183,19 @@ int apply(const vector<S>& args){
  if(self.h==INVALID_HANDLE_VALUE||pending(home,fileDigest(self))!=executable)return 6;
  self.close();
  if(fileVersion(target)>=fileVersion(executable))return 7;
+ // 只有原本包含 Explorer 组件的桌面程序才联动更新菜单。
+ auto module=LoadLibraryExW(target.c_str(),nullptr,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+ bool desktop=module&&FindResourceW(module,MAKEINTRESOURCEW(210),RT_RCDATA);
+ if(module)FreeLibrary(module);
  // 多窗口退出时仅替换启动更新的原文件，其他实例占用时留待下次重试。
  for(int i=0;i<60;i++){
   Handle old(CreateFileW(target.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
   if(old.h==INVALID_HANDLE_VALUE||hex(fileDigest(old))!=args[2])return 8;
   old.close();
-  if(MoveFileExW(executable.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return 0;
+  if(MoveFileExW(executable.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){
+   if(desktop)updated=std::move(target);
+   return 0;
+  }
   auto e=GetLastError();if(e!=ERROR_SHARING_VIOLATION&&e!=ERROR_ACCESS_DENIED)break;
   Sleep(250);
  }

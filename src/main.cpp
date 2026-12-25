@@ -25,6 +25,7 @@ void prepareEngine(const P& dir){
 #ifndef CORE_TEST
 #include "shell_install.hpp"
 #include "update.hpp"
+#include "shell_sync.hpp"
 #include "resume.hpp"
 #include "window.hpp"
 #endif
@@ -37,7 +38,12 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
  int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);vector<S> args(argv+1,argv+argc);LocalFree(argv);
  try{
 #ifndef CORE_TEST
-  if(!args.empty()&&args[0]==L"--apply-update")return updates::apply(args);
+  if(!args.empty()&&args[0]==L"--apply-update"){
+   P updated;
+   int code=updates::apply(args,updated);
+   if(!code&&!updated.empty())integration::syncShell(updated,true);
+   return code;
+  }
 #endif
   // 只有操作确实需要兼容引擎时才释放组件，纯 7Z 读取不依赖临时目录。
   once_flag initialized;unique_ptr<Stage> runtime;

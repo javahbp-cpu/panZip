@@ -1,6 +1,42 @@
 // 隐藏创建实际的任务对话框。仅在本进程中发消息，不操作用户桌面。
 #include "main.cpp"
 #include <iostream>
+#include "test_registry.hpp"
+// 用临时 HKCU 和测试目录模拟旧菜单，不碰机器上已安装的副本。
+void testShellSync(const P& root){
+ namespace shell=integration;
+ TestRegistry registry;
+ wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
+ P source=path,dir=root/L"panZip/Shell"/updates::version;
+ P old=dir.parent_path()/L"2.0.1",legacy=root/L"FengZip/Shell/1.3.0";
+ auto dll=resource(210);
+ auto sync=[&]{return shell::syncEnabled(dir,source,dll);};
+ check(!sync()&&!fs::exists(dir),L"never enabled");
+ shell::install(old,source,dll);
+ shell::put(shell::handler,nullptr,L"other.dll");
+ check(!sync()&&shell::get(shell::handler)==L"other.dll",L"foreign menu");
+ shell::put(shell::handler,nullptr,shell::shellLibrary(old).wstring());
+ shell::drop(shell::verb);
+ check(!sync()&&!fs::exists(dir),L"missing menu verb");
+ shell::put(shell::verb,L"ExplorerCommandHandler",shell::guid);
+ fs::create_directories(dir);
+ P conflict=dir/L"panZip.exe";ofstream(conflict)<<"keep";
+ bool failed=false;
+ try{sync();}catch(const S&){failed=true;}
+ check(failed&&fs::file_size(conflict)==4&&shell::registered(old)&&fs::exists(old/L"panZip.exe"),L"sync rollback");
+ fs::remove(conflict);
+ check(sync()&&!fs::exists(old)&&shell::registered(dir),L"retry menu sync");
+ check(!sync()&&fs::file_size(conflict)==fs::file_size(source),L"idempotent");
+ check(shell::remove(dir)&&!sync()&&!fs::exists(dir),L"stay disabled");
+ fs::create_directories(legacy);
+ fs::copy_file(source,legacy/L"FengZip.exe");
+ ofstream(shell::shellLibrary(legacy),ios::binary).write(dll.data(),dll.size());
+ shell::put(shell::verb,L"ExplorerCommandHandler",shell::guid);
+ shell::put(shell::handler,nullptr,shell::shellLibrary(legacy).wstring());
+ check(sync()&&shell::registered(dir)&&!fs::exists(legacy),L"legacy menu sync");
+ check(shell::remove(dir),L"remove synced legacy menu");
+ cout<<"Menu sync: disabled, foreign, incomplete, conflict, retry, repeat, removal and legacy PASS"<<endl;
+}
 int wmain(){
  namespace t=extraction;
  try{
@@ -10,6 +46,7 @@ int wmain(){
   InitCommonControlsEx(&classes);
   dpi=screenDpi();home=fs::current_path();engineDir=home/L"7zip-26.06";
   Stage stage(home);
+  testShellSync(stage.path);
   P src=stage.path/L"资料",out=stage.path/L"输出",missing=stage.path/L"缺失.zip";
   fs::create_directory(src);
   for(int i=0;i<400;++i)ofstream(src/to_wstring(i))<<string(16384,'a');

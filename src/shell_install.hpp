@@ -37,12 +37,12 @@ void removeLegacy(const vector<S>& keys){
 P folder(){
  PWSTR raw=nullptr;
  check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)),L"无法获取本地应用目录。");
- P base(raw);CoTaskMemFree(raw);return base/L"panZip/Shell/2.0.1";
+ P base(raw);CoTaskMemFree(raw);return base/L"panZip/Shell/2.0.2";
 }
 P previousFolder(const P& dir){
  if(get(verb,L"ExplorerCommandHandler")!=guid)return {};
  auto dll=P(get(handler));
- for(auto name:{L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0"}){
+ for(auto name:{L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1"}){
   auto last=dir.parent_path()/name;
   if(last!=dir&&dll==last/L"panZipShell.dll")return last;
  }
@@ -64,7 +64,7 @@ bool removeFiles(const P& dir){
  // Explorer 可能仍持有 DLL。允许注销立即生效，下次启用可复用相同文件。
  error_code ec;fs::remove(dir/(legacyFolder(dir)?L"FengZip.exe":L"panZip.exe"),ec);
  fs::remove(shellLibrary(dir),ec);
- fs::remove(dir,ec);return !fs::exists(dir);
+ fs::remove(dir,ec);return !fs::exists(dir,ec)&&!ec;
 }
 bool remove(const P& dir){
  if(!registered(dir))return true;
@@ -72,8 +72,9 @@ bool remove(const P& dir){
  if(!get(handler).empty()){drop(handler);drop(server);}
  return removeFiles(dir);
 }
-bool install(const P& dir,const P& source,string_view dll){
+bool install(const P& dir,const P& source,string_view dll,const P& expectedPrev={}){
  auto prev=previousFolder(dir);
+ check(expectedPrev.empty()||prev==expectedPrev,L"右键菜单配置已改变。");
  if(prev.empty()&&registered(dir))return true;
  auto app=dir/L"panZip.exe",lib=dir/L"panZipShell.dll";
  fs::create_directories(dir);
@@ -91,6 +92,7 @@ bool install(const P& dir,const P& source,string_view dll){
   check(CopyFileW(source.c_str(),app.c_str(),TRUE),L"无法复制主程序，可能存在旧文件或空间不足。");newApp=true;
   // 升级时先准备好新版文件，最后切换 COM 路径。失败时旧版继续可用。
   if(!prev.empty()){
+   check(expectedPrev.empty()||previousFolder(dir)==expectedPrev,L"右键菜单配置已改变。");
    auto icon=get(verb,L"Icon"),title=get(verb,L"MUIVerb");
    put(verb,L"Icon",app.wstring()+L",0");
    try{put(verb,L"MUIVerb",menu::items[menu::Root].title);put(handler,nullptr,lib.wstring());}
@@ -118,7 +120,7 @@ inline void shellIntegration(HWND parent){
  bool upgrade=!active&&(!prev.empty()||!old.empty());
  auto title=L"资源管理器右键菜单";
  auto prompt=active?L"移除当前用户的 panZip 右键菜单？":
-  upgrade?L"将资源管理器右键菜单升级至 panZip 2.0.1？\n\n是：将程序和组件复制到本地应用目录，替换旧菜单\n否：只移除旧菜单\n取消：保持原样":
+  upgrade?L"将资源管理器右键菜单升级至 panZip 2.0.2？\n\n是：将程序和组件复制到本地应用目录，替换旧菜单\n否：只移除旧菜单\n取消：保持原样":
   L"为当前用户添加 panZip 子菜单？\n会将主程序和菜单组件复制到本地应用目录，不修改默认应用。\nWindows 11 请在「显示更多选项」中使用。";
  int answer=MessageBoxW(parent,prompt,title,(upgrade?MB_YESNOCANCEL:MB_YESNO)|MB_ICONQUESTION);
  if(answer!=IDYES&&!(upgrade&&answer==IDNO))return;
