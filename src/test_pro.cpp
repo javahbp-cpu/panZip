@@ -282,11 +282,34 @@ int wmain(int argc,wchar_t** argv){
    check(!adaptive.stalls,L"release write budget after latency recovers");
    adaptive.busy=true;adaptive.waiter.timer.close();
    bool waited=false;
-   adaptive.yieldDisk(0.006,[&](DWORD ms){waited=ms>0;});
+   adaptive.yieldDisk(adaptive.chunk,0.006,[&](DWORD ms){waited=ms>0;});
    check(waited,L"yield on busy disk");
    adaptive.busy=false;
-   adaptive.yieldDisk(0.006,[](DWORD){throw S(L"unexpected wait");});
+   adaptive.yieldDisk(adaptive.chunk,0.006,[](DWORD){throw S(L"unexpected wait");});
    check(adaptive.debt==0,L"clear debt after congestion");
+   ZipWritePacer paced;
+   for(int i=0;i<32;i++)paced.service(paced.chunk,0.004);
+   check(abs(paced.serviceRate-125*MiB)<1,L"completed writes measure active throughput");
+   paced.busy=true;
+   check(paced.spacing(paced.chunk,0.080,0)<=0,L"already stalled write needs no extra wait");
+   check(paced.spacing(paced.chunk,0.001,0)>0,L"long stall does not fund another burst");
+   check(paced.spacing(paced.chunk,0.001,0.010)<=0,L"account for scheduling and decoder gaps");
+   paced.debt=0;
+   double delay=paced.spacing(paced.chunk,0.001,0);
+   check(abs(delay-0.001/3)<1e-8,L"bound quick write delay by actual service time");
+   check(paced.spacing(paced.chunk,0.001,0.016)<-0.010,L"count coarse timer oversleep once");
+   paced.debt=0;
+   check(abs(paced.spacing(paced.chunk,0.004,0)+0.004-0.004/0.75)<1e-8,L"leave one quarter of service time under pressure");
+   paced.busy=false;
+   check(!paced.spacing(paced.chunk,0.001,0),L"idle device is unrestricted");
+   for(double speed:{40.,6000.}){
+    ZipWritePacer device;
+    double duration=device.chunk/(speed*MiB);
+    for(int i=0;i<2048;++i)device.service(device.chunk,duration);
+    device.busy=true;
+    check(abs(device.spacing(device.chunk,duration,0)-duration/3)<1e-8,L"scale by device service time");
+    check(device.spacing(device.chunk,duration*8,duration/3)<=0,L"no double wait after a slow write");
+   }
    adaptive.fast=false;adaptive.service(adaptive.block,0.04);
    check(adaptive.block==adaptive.chunk,L"sequential HDD access");
    bool refused=false;try{pacer.admit(ZipDiskModel::chunk+1,[](DWORD){});}catch(const S&){refused=true;}

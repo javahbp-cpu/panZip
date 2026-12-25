@@ -168,23 +168,38 @@ struct ZipWritePacer:ZipDiskModel {
  }
  // 单路直写已限制并发。按当前盘的服务时长调节块长，避免慢读后长时间消耗小块写入。
  DWORD block=chunk;
- double debt=0;
+ double debt=0,serviceSeconds=0,serviceRate=0;
+ U serviceBytes=0;
  Clock::time_point served{};
  void service(DWORD bytes,double spent){
+  // 只统计同步 WriteFile 的实际服务时间，不能把主动退让算成设备变慢。
+  serviceBytes+=bytes;serviceSeconds+=spent;
+  if(serviceSeconds>=period){
+   double speed=serviceBytes/serviceSeconds;
+   serviceRate=serviceRate?serviceRate+(speed-serviceRate)*0.25:speed;
+   serviceSeconds=0;serviceBytes=0;
+  }
   if(!fast||!sector||bytes<block||spent<=0)return;
   auto target=readBudget()/2;
   if(pressure>0&&spent>target)block=max(chunk/4,block/2);
   else if(!pressure||spent<target/2)block=min(chunk,block*2);
  }
- template<class Wait> void yieldDisk(double spent,Wait wait){
-  // 按写盘实际占用时长让行，扣除线程调度、上次等待以及取下一项的空档。
+ double spacing(DWORD bytes,double spent,double gap){
+  double load=max(busy?1.:pressure/2,stalls);
+  if(!load)return debt=0;
+  // 长写已经耗尽本块的时间，不再追加等待。短写只按实际耗时退让。
+  double cost=serviceRate?bytes/serviceRate:min(spent,readBudget());
+  double extra=min(cost,spent)*load/3-max(0.,spent-cost);
+  // 旧系统的定时器可能多睡一个时钟周期。只抵扣真实空档，不让一次慢写积累突发额度。
+  debt=clamp(debt-gap,-0.015,0.015);
+  debt=min(0.015,max(min(debt,0.),debt+extra));
+  return debt;
+ }
+ template<class Wait> void yieldDisk(DWORD bytes,double spent,Wait wait){
   auto now=Clock::now();
   double gap=served==Clock::time_point{}?0.:max(0.,chrono::duration<double>(now-served).count()-spent);
   served=now;
-  double share=max(busy?1./3:pressure/6,stalls);
-  if(!share){debt=0;return;}
-  debt=clamp(debt-gap,-0.015,0.030)+min(spent,0.030)*share;
-  if(debt>=0.0005)waiter.sleep100ns(static_cast<long long>(min(debt,0.015)*ticks),wait);
+  if(spacing(bytes,spent,gap)>=0.0005)waiter.sleep100ns(static_cast<long long>(debt*ticks),wait);
  }
  // 不支持直写的卷沿用缓存写入。采样停顿不能永久锁死解压，也不能将积压清零。
  template<class Wait> void admit(DWORD n,Wait wait){
@@ -313,7 +328,7 @@ void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const 
     double elapsed=chrono::duration<double>(ZipWritePacer::Clock::now()-start).count();
     pacer.service(count,elapsed);
     if(elapsed>pacer.readBudget())pacer.refresh();
-    pacer.yieldDisk(elapsed,wait);
+    pacer.yieldDisk(count,elapsed,wait);
    }else{
     pacer.admit(n,wait);
     check(WriteFile(dest,job.bytes.get()+offset,n,&written,nullptr)&&written==n,L"文件写入失败，请检查磁盘空间。");
