@@ -1,4 +1,5 @@
 #pragma once
+#include "choice.hpp"
 // 只管理当前用户的 FengZip 注册项。先检查归属，再迁移旧版单项菜单。
 namespace integration {
 const S classes=L"Software\\Classes\\";
@@ -37,9 +38,9 @@ void removeLegacy(const vector<S>& keys){
 P folder(){
  PWSTR raw=nullptr;
  check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)),L"无法获取本地应用目录。");
- P base(raw);CoTaskMemFree(raw);return base/L"panZip"/L"Shell"/L"2.4.1";
+ P base(raw);CoTaskMemFree(raw);return base/L"panZip"/L"Shell"/L"2.4.2";
 }
-constexpr const wchar_t* earlierVersions[]={L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1",L"2.0.2",L"2.1.0",L"2.2.0",L"2.3.0",L"2.3.1",L"2.3.2",L"2.3.3",L"2.4.0"};
+constexpr const wchar_t* earlierVersions[]={L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1",L"2.0.2",L"2.1.0",L"2.2.0",L"2.3.0",L"2.3.1",L"2.3.2",L"2.3.3",L"2.4.0",L"2.4.1"};
 P previousFolder(const P& dir){
  if(get(verb,L"ExplorerCommandHandler")!=guid)return {};
  auto dll=P(get(handler));
@@ -60,6 +61,120 @@ bool registered(const P& dir){
  auto dll=get(handler),id=get(verb,L"ExplorerCommandHandler");
  check((dll.empty()||P(dll)==shellLibrary(dir))&&(id.empty()||id==guid),L"右键菜单已由其他版本注册，请先用该版本移除。");
  return !dll.empty()||!id.empty();
+}
+bool hasKey(const S& path){
+ HKEY key=nullptr;
+ auto rc=RegOpenKeyExW(HKEY_CURRENT_USER,path.c_str(),0,KEY_QUERY_VALUE,&key);
+ if(rc==ERROR_SUCCESS){RegCloseKey(key);return true;}
+ check(rc==ERROR_FILE_NOT_FOUND||rc==ERROR_PATH_NOT_FOUND,L"无法检查右键菜单注册状态。");
+ return false;
+}
+bool hasValue(const S& path,LPCWSTR name){
+ DWORD n=0;
+ auto rc=RegGetValueW(HKEY_CURRENT_USER,path.c_str(),name,RRF_RT_ANY,nullptr,nullptr,&n);
+ if(rc==ERROR_FILE_NOT_FOUND||rc==ERROR_PATH_NOT_FOUND)return false;
+ check(rc==ERROR_SUCCESS,L"无法检查右键菜单注册状态。");return true;
+}
+// 少数资源管理器不加载扩展。用户可主动切换为静态单选菜单，保留原有多选菜单配置。
+const S singleOwner=L"panZip.Single."+guid;
+const S singleKeys[]={classes+L"*\\shell\\panZip.Single",classes+L"Directory\\shell\\panZip.Single"};
+constexpr auto hideNormal=L"ProgrammaticAccessOnly";
+bool compatible(){return get(verb,hideNormal)==singleOwner;}
+bool ours(const S& key){
+ if(!hasKey(key))return false;
+ check(get(key,L"Owner")==singleOwner,L"已有其他程序的同名菜单，已保留原设置。");
+ return true;
+}
+void clearSingle(){
+ for(auto& key:singleKeys)if(ours(key))
+  check(RegDeleteTreeW(HKEY_CURRENT_USER,key.c_str())==ERROR_SUCCESS,L"移除兼容菜单失败。");
+}
+void writeSingle(const P& app){
+ for(auto& key:singleKeys)ours(key);
+ auto exe=quote(app.wstring());
+ for(auto& key:singleKeys){
+  put(key,L"Owner",singleOwner);put(key,L"MUIVerb",L"panZip");put(key,L"Icon",exe+L",0");
+  put(key,L"MultiSelectModel",L"Single");put(key,L"SubCommands",L"");
+  int index=0;
+  for(auto action:{menu::Open,menu::Here,menu::Folder,menu::Smart,menu::Pack,menu::Zip,menu::Seven,menu::TarGz,menu::Secure}){
+   if(key==singleKeys[1]&&action<menu::Pack)continue;
+   S sub=key+L"\\shell\\0"+to_wstring(++index);
+   put(sub,L"MUIVerb",menu::items[action].title);put(sub,L"MultiSelectModel",L"Single");
+   put(sub+L"\\command",nullptr,exe+L" "+menu::items[action].arg+L" \"%1\"");
+  }
+ }
+}
+void switchSingle(const P& dir,bool on){
+ check(registered(dir)&&get(verb,L"ExplorerCommandHandler")==guid&&P(get(handler))==shellLibrary(dir),L"请先修复右键菜单。");
+ if(on){
+  check(!hasValue(verb,hideNormal),L"标准菜单已隐藏，请检查系统设置。");
+  for(auto& key:singleKeys)check(!ours(key),L"兼容菜单已存在。");
+  try{writeSingle(dir/L"panZip.exe");put(verb,hideNormal,singleOwner);}
+  catch(...){clearSingle();throw;}
+ }else if(compatible()){
+  clearSingle();
+  check(RegDeleteKeyValueW(HKEY_CURRENT_USER,verb.c_str(),hideNormal)==ERROR_SUCCESS,L"恢复标准菜单失败。");
+ }
+}
+bool present(const P& file){
+ WIN32_FILE_ATTRIBUTE_DATA info{};
+ return GetFileAttributesExW(file.c_str(),GetFileExInfoStandard,&info)&&
+        !(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))&&
+        (info.nFileSizeLow||info.nFileSizeHigh);
+}
+enum class MenuState { Off, On, Single, Repair, Upgrade };
+MenuState menuState(const P& dir){
+ if(!previousFolder(dir).empty())return MenuState::Upgrade;
+ if(!registered(dir)){
+  check(!hasKey(verb)&&!hasKey(server),L"存在无法识别的右键菜单注册项，已保留原设置。");
+  return MenuState::Off;
+ }
+ if(get(verb,L"ExplorerCommandHandler").empty()&&hasKey(verb)){
+  auto title=get(verb,L"MUIVerb");
+  check(title.empty()||title==menu::items[menu::Root].title,L"同名右键菜单已被占用，已保留原设置。");
+ }
+ auto app=dir/L"panZip.exe";
+ bool single=compatible();
+ if(hasValue(verb,L"LegacyDisable")||hasValue(verb,L"Extended")||(!single&&hasValue(verb,hideNormal)))throw S(L"右键菜单已被系统或其他工具隐藏。");
+ if(get(verb,L"ExplorerCommandHandler")!=guid||P(get(handler))!=shellLibrary(dir)||
+    get(handler,L"ThreadingModel")!=L"Apartment"||get(verb,L"MultiSelectModel")!=L"Player"||
+    get(verb,L"MUIVerb")!=menu::items[menu::Root].title||get(verb,L"Icon")!=app.wstring()+L",0"||
+    !present(app)||!present(shellLibrary(dir)))return MenuState::Repair;
+ if(single)for(auto& key:singleKeys)
+  if(!ours(key)||get(key,L"Icon")!=quote(app.wstring())+L",0"||!hasKey(key+L"\\shell\\01\\command"))return MenuState::Repair;
+ return single?MenuState::Single:MenuState::On;
+}
+bool sameProgram(const P& app,const P& source){
+ if(fs::file_size(source)!=fs::file_size(app))return false;
+ ifstream a(app,ios::binary),b(source,ios::binary);
+ char x[16384],y[16384];
+ do{
+  a.read(x,sizeof(x));b.read(y,sizeof(y));
+  if(a.gcount()!=b.gcount()||memcmp(x,y,size_t(a.gcount())))return false;
+ }while(a&&b);
+ return a.eof()&&b.eof()&&!a.bad()&&!b.bad();
+}
+void checkPaths(const P& dir,const P& prev){
+ auto base=dir.parent_path().parent_path().parent_path();
+ // 不沿目录链接写入组件或清理旧目录。
+ for(auto path:{dir,prev})for(;!path.empty()&&path!=base;path=path.parent_path()){
+  DWORD attr=GetFileAttributesW(path.c_str());
+  if(attr!=INVALID_FILE_ATTRIBUTES){
+   check((attr&FILE_ATTRIBUTE_DIRECTORY)&&!(attr&FILE_ATTRIBUTE_REPARSE_POINT),L"菜单目录异常。");
+  }else{
+   auto err=GetLastError();
+   check(err==ERROR_FILE_NOT_FOUND||err==ERROR_PATH_NOT_FOUND,L"无法检查菜单目录。");
+  }
+ }
+ auto checkFile=[](const P& file){
+  DWORD attr=GetFileAttributesW(file.c_str());
+  if(attr!=INVALID_FILE_ATTRIBUTES)check(!(attr&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)),L"菜单文件异常。");
+ };
+ checkFile(shellLibrary(dir));
+ checkFile(dir/L"panZip.exe");
+ if(!prev.empty()){
+  checkFile(prev/(legacyFolder(prev)?L"FengZip.exe":L"panZip.exe"));checkFile(shellLibrary(prev));
+ }
 }
 // Explorer 缓存的旧 DLL 仍按自身目录找图标和程序。先准备新入口，替换失败时保留原文件。
 void linkCachedApp(const P& app,const P& target) noexcept{
@@ -106,14 +221,20 @@ void refreshCachedApps(const P& prev,const P& app) noexcept{
 }
 bool remove(const P& dir){
  if(!registered(dir))return true;
+ checkPaths(dir,{});
+ if(compatible())clearSingle();
  if(get(verb,L"ExplorerCommandHandler")==guid)drop(verb);
  if(!get(handler).empty()){drop(handler);drop(server);}
+ else if(!hasKey(handler)&&hasKey(server))drop(server);
  return removeFiles(dir);
 }
 bool install(const P& dir,const P& source,string_view dll,const P& expectedPrev={}){
  auto prev=previousFolder(dir);
  check(expectedPrev.empty()||prev==expectedPrev,L"右键菜单配置已改变。");
- if(prev.empty()&&registered(dir))return true;
+ bool fresh=prev.empty()&&!registered(dir);
+ if(prev.empty())menuState(dir);
+ checkPaths(dir,prev);
+ bool single=compatible();
  auto app=dir/L"panZip.exe",lib=dir/L"panZipShell.dll";
  fs::create_directories(dir);
  bool newApp=false,newLib=false;
@@ -127,23 +248,36 @@ bool install(const P& dir,const P& source,string_view dll,const P& expectedPrev=
    check(file.h!=INVALID_HANDLE_VALUE,L"无法写入菜单组件。");newLib=true;
    DWORD written=0;check(WriteFile(file,dll.data(),DWORD(dll.size()),&written,nullptr)&&written==dll.size(),L"无法保存菜单组件。");
   }
-  check(CopyFileW(source.c_str(),app.c_str(),TRUE),L"无法复制主程序，可能存在旧文件或空间不足。");newApp=true;
-  // 升级时先准备好新版文件，最后切换 COM 路径。失败时旧版继续可用。
+  if(fs::exists(app)){
+   check(sameProgram(app,source),L"已有不同的菜单程序，请先移除旧版。");
+  }else{
+   check(CopyFileW(source.c_str(),app.c_str(),TRUE),L"无法复制主程序，请检查可用空间。");newApp=true;
+  }
+  // 各项齐备后再切换 COM 路径，修复时只补本程序拥有的注册项和文件。
+  check(previousFolder(dir)==prev,L"右键菜单配置已改变。");
+  auto icon=get(verb,L"Icon"),title=get(verb,L"MUIVerb");
+  try{
+   put(handler,L"ThreadingModel",L"Apartment");
+   put(verb,L"ExplorerCommandHandler",guid);put(verb,L"MUIVerb",menu::items[menu::Root].title);
+   put(verb,L"Icon",app.wstring()+L",0");put(verb,L"MultiSelectModel",L"Player");
+   if(single)writeSingle(app);
+   put(handler,nullptr,lib.wstring());
+  }catch(...){
+   if(!prev.empty()){
+    put(verb,L"Icon",icon);put(verb,L"MUIVerb",title);
+    if(single)writeSingle(prev/L"panZip.exe");
+   }else if(fresh){
+    drop(verb);drop(handler);drop(server);
+   }
+   throw;
+  }
   if(!prev.empty()){
-   check(expectedPrev.empty()||previousFolder(dir)==expectedPrev,L"右键菜单配置已改变。");
-   auto icon=get(verb,L"Icon"),title=get(verb,L"MUIVerb");
-   put(verb,L"Icon",app.wstring()+L",0");
-   try{put(verb,L"MUIVerb",menu::items[menu::Root].title);put(handler,nullptr,lib.wstring());}
-   catch(...){put(verb,L"Icon",icon);put(verb,L"MUIVerb",title);throw;}
    refreshCachedApps(prev,app);
    return removeFiles(prev,app);
   }
-  put(handler,nullptr,lib.wstring());put(handler,L"ThreadingModel",L"Apartment");
-  put(verb,L"ExplorerCommandHandler",guid);put(verb,L"MUIVerb",menu::items[menu::Root].title);
-  put(verb,L"Icon",app.wstring()+L",0");put(verb,L"MultiSelectModel",L"Player");
  }catch(...){
   error_code ec;
-  if(newApp){if(prev.empty())integration::remove(dir);fs::remove(app,ec);}
+  if(newApp)fs::remove(app,ec);
   if(newLib)fs::remove(lib,ec);
   fs::remove(dir,ec);throw;
  }
@@ -170,17 +304,28 @@ inline void shellIntegration(HWND parent){
  using namespace integration;
  Handle lock(CreateMutexW(nullptr,FALSE,L"Local\\FengZip.Shell.2A103E05"));
  check(lock.h&&GetLastError()!=ERROR_ALREADY_EXISTS,L"另一个窗口正在更改右键菜单。");
- auto dir=folder(),prev=previousFolder(dir);bool active=prev.empty()&&registered(dir);
- bool upgrade=!active&&(!prev.empty()||!legacy(executable).empty());
+ auto dir=folder();
+ auto state=menuState(dir);
+ bool single=state==MenuState::Single,active=single||state==MenuState::On;
+ bool upgrade=state==MenuState::Upgrade||!legacy(executable).empty();
  auto title=L"资源管理器右键菜单";
- auto prompt=active?L"移除当前用户的 panZip 右键菜单？移除后，重新打开或更新 panZip 都不会自动添加。":
-  upgrade?L"将资源管理器右键菜单升级至 panZip 2.4.1？\n\n是：将程序和组件复制到本地应用目录，替换旧菜单\n否：只移除旧菜单\n取消：保持原样":
-  L"为当前用户添加 panZip 子菜单？\n会将主程序和菜单组件复制到本地应用目录，不修改默认应用。\nWindows 11 请在「显示更多选项」中使用。";
- int answer=MessageBoxW(parent,prompt,title,(upgrade?MB_YESNOCANCEL:MB_YESNO)|MB_ICONQUESTION);
- if(answer!=IDYES&&!(upgrade&&answer==IDNO))return;
- bool enable=!active&&answer==IDYES;
- bool clean=applyMenuChoice(enable,dir,executable,enable?resource(210):string_view{});
+ auto question=single?L"已启用兼容菜单":active?L"已启用标准菜单":state==MenuState::Repair?L"右键菜单需要修复":
+               upgrade?L"升级旧版右键菜单？":L"添加 panZip 右键菜单？";
+ auto details=single?L"兼容菜单只支持单选。切回标准菜单可恢复多选和自定义命令。":
+  active?L"Windows 11 请按 Shift + F10。仍看不到 panZip 时，可切换为仅支持单选的兼容菜单。":
+  L"仅对当前用户生效，不修改默认打开方式。";
+ constexpr int toggle=101;
+ vector<TASKDIALOG_BUTTON> buttons;
+ if(active)buttons.push_back({toggle,single?L"切回标准菜单":L"切换兼容菜单"});
+ else buttons.push_back({IDYES,state==MenuState::Repair?L"修复":upgrade?L"升级":L"添加"});
+ if(state!=MenuState::Off||upgrade)buttons.push_back({IDNO,L"移除菜单"});
+ buttons.push_back({IDCANCEL,L"取消"});
+ int answer=chooseAction(parent,title,question,details,buttons);
+ if(answer==toggle&&active)switchSingle(dir,!single);
+ else if(answer==IDYES||answer==IDNO){
+  bool enable=answer==IDYES;
+  bool clean=applyMenuChoice(enable,dir,executable,enable?resource(210):string_view{});
+  if(!clean)MessageBoxW(parent,L"设置已生效。部分旧文件仍在使用，请在重新登录后检查。",title,MB_OK);
+ }else return;
  SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);
- MessageBoxW(parent,enable?(clean?L"已添加 panZip 子菜单。Windows 11 请按 Shift + F10 或选择「显示更多选项」。":L"已升级右键菜单，部分旧组件仍被占用。请在重新登录后检查本地应用目录。"):
-  clean?L"已移除右键菜单。":L"已注销菜单，部分文件仍被占用。请关闭相关窗口后检查本地应用目录。",title,MB_OK);
 }
