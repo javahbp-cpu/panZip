@@ -8,14 +8,59 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.3.3",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.4.1",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
+ auto flags=[&](bool installed,bool autoCheck,LPCWSTR suffix=L""){
+  auto h=buildMenu({{SHELLMENU,L"菜单"},{AUTO_UPDATE,L"更新"},{ZIP_THREADS,L"线程"}},dir);
+  auto checked=[](HMENU menu,int id){
+   UINT state=GetMenuState(menu,id,MF_BYCOMMAND);
+   check(state!=UINT(-1),L"missing menu item");return bool(state&MF_CHECKED);
+  };
+  wchar_t text[100]{};
+  check(GetMenuStringW(h,SHELLMENU,text,100,MF_BYCOMMAND)&&S(text).find(suffix)!=S::npos,L"shell label");
+  check(checked(h,SHELLMENU)==installed&&checked(h,AUTO_UPDATE)==autoCheck,L"settings checks");
+  auto choices=GetSubMenu(h,2);int count=0;
+  for(int i=0;i<GetMenuItemCount(choices);i++)count+=checked(choices,GetMenuItemID(choices,i));
+  check(count==1&&checked(choices,THREAD_BASE+requestedThreads),L"one active thread option");
+  DestroyMenu(h);
+ };
+ flags(false,true);
+ updates::enable(false);requestedThreads=64;flags(false,false);requestedThreads=0;updates::enable(true);
  check(!sync(Event::ExplorerCommand)&&!fs::exists(dir),L"no first install from Explorer command");
  check(sync(Event::AfterUpdate)&&shell::registered(dir)&&fs::exists(dir/L"panZip.exe"),L"auto update adds menu without restart");
  check(!sync(Event::AfterUpdate)&&!sync(),L"update and restart are idempotent");
- check(shell::remove(dir),L"reset isolated first launch");
+ flags(true,true);
+ shell::drop(shell::handler);flags(false,true,L"需修复");
+ check(shell::applyMenuChoice(true,dir,source,dll),L"manual repair missing handler");
+ shell::drop(shell::verb);flags(false,true,L"需修复");
+ check(shell::applyMenuChoice(true,dir,source,dll),L"manual repair missing verb");
+ fs::remove(dir/L"panZip.exe");flags(false,true,L"需修复");
+ check(sync()&&fs::exists(dir/L"panZip.exe"),L"repair missing executable");
+ fs::remove(shell::shellLibrary(dir));flags(false,true,L"需修复");
+ check(sync(),L"repair missing DLL");flags(true,true);
+ shell::put(shell::verb,L"Icon",L"obsolete");flags(false,true,L"需修复");
+ check(sync()&&!sync(),L"repair icon once");
+ shell::put(shell::verb,L"LegacyDisable",L"");flags(false,true,L"请检查");
+ check(!sync(),L"respect hidden menu");
+ RegDeleteKeyValueW(HKEY_CURRENT_USER,shell::verb.c_str(),L"LegacyDisable");
+ shell::put(shell::singleKeys[1],L"Owner",L"other");
+ bool foreign=false;try{shell::switchSingle(dir,true);}catch(const S&){foreign=true;}
+ check(foreign&&!shell::compatible()&&!shell::hasKey(shell::singleKeys[0]),L"keep foreign static menu");
+ shell::drop(shell::singleKeys[1]);
+ shell::switchSingle(dir,true);flags(true,true,L"兼容");
+ for(auto& key:shell::singleKeys){
+  auto cmd=shell::get(key+L"\\shell\\01\\command");
+  S sample=L"C:\\示例 & test\\文件 A.zip";
+  cmd.replace(cmd.find(L"%1"),2,sample);
+  int n=0;auto args=CommandLineToArgvW(cmd.c_str(),&n);
+  check(args&&n==3&&args[0]==dir/L"panZip.exe"&&menu::parse(args[1])==(key==shell::singleKeys[0]?menu::Open:menu::Pack)&&args[2]==sample,L"compat arguments");LocalFree(args);
+ }
+ shell::switchSingle(dir,false);flags(true,true);
+ check(!shell::hasKey(shell::singleKeys[0])&&!shell::hasKey(shell::singleKeys[1]),L"switch back");
+ check(shell::remove(dir),L"reset isolated first launch");flags(false,true);
+ cout<<"Menu checks, missing registration, EXE, DLL, icon, hidden state, compatibility mode PASS"<<endl;
  auto order=menu::defaults();order[1]|=menu::hidden;swap(order[0],order[4]);
  check(menu::writeOrder(order),L"customize before first launch");
  shell::put(shell::classes+L".zip",nullptr,L"Other.Zip");
@@ -38,7 +83,8 @@ void testShellSync(const P& root){
  check(shell::remove(dir)&&shell::defaultMenuAllowed(),L"internal cleanup is not opt-out");
  cout<<"Default Explorer menu, startup retry, associations, customization and opt-out PASS"<<endl;
  shell::install(old,source,dll);
- shell::put(shell::handler,nullptr,L"other.dll");
+ flags(false,true,L"待升级");
+ shell::put(shell::handler,nullptr,L"other.dll");flags(false,true,L"请检查");
  check(!sync()&&shell::get(shell::handler)==L"other.dll",L"foreign menu");
  shell::put(shell::handler,nullptr,shell::shellLibrary(old).wstring());
  shell::drop(shell::verb);
@@ -55,6 +101,8 @@ void testShellSync(const P& root){
  check(shell::applyMenuChoice(false,dir,source,{})&&!sync()&&!fs::exists(dir),L"stay disabled");
  // 模拟 Explorer 跨版本持有旧菜单，覆盖上次升级已删掉 EXE 的情况。
  shell::install(old,source,dll);
+ check(!sync(),L"opt-out also blocks upgrade");shell::put(menu::settings,shell::menuPreference,L"1");
+ shell::switchSingle(old,true);
  auto from=old/L"panZip.exe";
  auto prior=dir.parent_path()/L"2.3.1",linked=dir.parent_path()/L"2.3.0",other=dir.parent_path()/L"2.2.0";
  for(auto& path:{prior,linked,other}){
@@ -65,6 +113,8 @@ void testShellSync(const P& root){
  ofstream(other/L"panZip.exe")<<"keep";
  auto held=LoadLibraryW(shell::shellLibrary(old).c_str());
  check(held&&sync()&&shell::registered(dir),L"upgrade with loaded DLL");
+ flags(true,true,L"兼容");
+ check(shell::get(shell::singleKeys[0]+L"\\shell\\01\\command").starts_with(quote(conflict.wstring())),L"upgrade compatibility paths");
  for(auto& path:{old,prior,linked}){
   auto file=path/L"panZip.exe";
   check(fs::equivalent(file,conflict),L"cached command resolves to current EXE");
@@ -257,7 +307,8 @@ void testPacking(const P& root){
  DestroyMenu(menuHandle);
  current=make_shared<Archive>();current->cp=65001;
  menuHandle=buildMenu(tools);auto codes=GetSubMenu(menuHandle,1);
- check(GetMenuItemCount(codes)==4&&(GetMenuState(codes,CPUTF,MF_BYCOMMAND)&MF_CHECKED),L"encoding menu");
+ auto utf=GetMenuState(codes,CPUTF,MF_BYCOMMAND);
+ check(GetMenuItemCount(codes)==4&&utf!=UINT(-1)&&(utf&MF_CHECKED),L"encoding menu");
  DestroyMenu(menuHandle);current.reset();
  menuEditor::Dialog editor;
  w=CreateDialogParamW(appInst,MAKEINTRESOURCEW(108),nullptr,menuEditor::dialogProc,(LPARAM)&editor);

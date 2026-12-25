@@ -18,7 +18,8 @@ int wmain(int argc,wchar_t** argv){
   executable=fs::absolute(argv[0]);home=executable.parent_path();
   // 只读网络测试在隔离 HKCU 之前运行，保留系统中实际的用户代理设置。
   if(S(argv[1]).find(L"live.update")!=S::npos){
-   auto live=fetch({1,5,0},[](S url,size_t cap){return download(url,cap,{});});
+   auto get=[](S url,size_t cap){return download(url,cap,{});};
+   auto live=fetch(latest({1,5,0},get),get);
    check(live.data==loadFile(argv[2]),L"live download mismatch");cout<<"GitHub update PASS"<<endl;
   }
   TestRegistry isolated;
@@ -42,13 +43,34 @@ int wmain(int argc,wchar_t** argv){
    ++calls;if(url==manifestUrl)return text;
    check(cap==app.size()&&url==S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe",L"download route");return app;
   };
-  check(fetch(parse(rel.tag),mock).data.empty()&&fetch({99,0,0},mock).data.empty()&&calls==2,L"downgrade");
-  auto pkg=fetch({1,5,0},mock);pkg.validate();
+  check(latest(parse(rel.tag),mock).tag.empty()&&latest({99,0,0},mock).tag.empty()&&calls==2,L"downgrade");
+  auto pkg=fetch(latest({1,5,0},mock),mock);pkg.validate();
   pkg.data.back()^=1;reject([&]{pkg.validate();});pkg.data.pop_back();reject([&]{pkg.validate();});
   cout<<"version, settings, HTTPS, signature, hash, truncation and no downgrade PASS"<<endl;
-  checker.manual=false;checker.pkg=fetch({1,5,0},mock);
-  enable(false);checker.close();check(!fs::exists(pending(home,rel.sha)),L"disabled update");
-  enable(true);checker.close();
+  auto transport=[&](S url,size_t cap,stop_token){return mock(url,cap);};
+  auto yes=[](HWND,const Release&){return IDYES;};
+  auto never=[](HWND,const Release&)->int{throw S(L"unexpected prompt");};
+  calls=0;
+  Checker first;first.get=transport;
+  first.start(nullptr,false,{1,5,0});
+  first.finish(nullptr,[](HWND,const Release&){return IDNO;});first.close();
+  check(calls==1&&skipped(rel.tag)&&!skipped("99.0.1")&&!fs::exists(pending(home,rel.sha)),L"skip without binary");
+  checker.get=transport;
+  checker.start(nullptr,false,{1,5,0});checker.finish(nullptr,never);
+  checker.start(nullptr,true,{1,5,0});checker.finish(nullptr,[](HWND,const Release&){return IDCANCEL;});
+  check(calls==3&&!checker.ready,L"skip survives restart, close does not approve");
+  check(skip("99.0.1"),L"simulate different skipped version");
+  Checker another;another.get=transport;
+  another.start(nullptr,false,{1,5,0});another.finish(nullptr,[](HWND,const Release&){return IDCANCEL;});
+  another.start(nullptr,false,{1,5,0});another.finish(nullptr,never);
+  check(calls==5&&!another.ready,L"different version prompts, dismiss for session");
+  checker.start(nullptr,true,{1,5,0});checker.finish(nullptr,yes);checker.cancel();checker.finish(nullptr,never);
+  checker.close();check(!fs::exists(pending(home,rel.sha)),L"cancel approved download");
+  enable(false);checker.start(nullptr,false);check(!checker.worker.joinable(),L"auto check off");
+  checker.start(nullptr,true,{1,5,0});checker.finish(nullptr,yes);checker.finish(nullptr,never);
+  check(checker.ready&&checker.pkg.data==app&&calls==9,L"manual approval downloads exact version");
+  cout<<"Skip, restart, manual override, cancel, consent before EXE download PASS"<<endl;
+  checker.close();
   cout<<"handoff started"<<endl;
   return 0;
  }catch(const S& e){cerr<<utf8(e)<<" ("<<GetLastError()<<")"<<endl;return 1;}

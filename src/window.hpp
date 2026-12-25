@@ -247,7 +247,7 @@ void recoverDialog(){
 }
 void command(int id);
 constexpr int encodings[]={0,936,65001,932};
-HMENU buildMenu(const vector<pair<int,S>>& items){
+HMENU buildMenu(const vector<pair<int,S>>& items,const P& shellDir={}){
  HMENU menu=CreatePopupMenu();
  for(auto& [i,name]:items){
   if(!current&&(i==CPAUTO||i==CHOSEN||i==QUICK||i==SCANNED||i==COMPAT||i==UNLOCK||i==CLEAR))continue;
@@ -258,6 +258,17 @@ HMENU buildMenu(const vector<pair<int,S>>& items){
    for(int n=0;n<int(size(encodings));n++)
     AppendMenuW(choices,MF_STRING|(current->cp==encodings[n]?MF_CHECKED:0),CPAUTO+n,labels[n]);
    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(choices),name.c_str());
+  }else if(i==SHELLMENU){
+   using integration::MenuState;
+   S label=name;bool checked=false;
+   try{
+    auto state=integration::menuState(shellDir.empty()?integration::folder():shellDir);
+    checked=state==MenuState::On||state==MenuState::Single;
+    if(state==MenuState::Repair)label=L"资源管理器右键菜单（需修复）…";
+    if(state==MenuState::Upgrade)label=L"资源管理器右键菜单（待升级）…";
+    if(state==MenuState::Single)label=L"资源管理器右键菜单（兼容）…";
+   }catch(...){label=L"资源管理器右键菜单（请检查）…";}
+   AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),i,label.c_str());
   }else if(i==AUTO_UPDATE){
    AppendMenuW(menu,MF_STRING|(updates::enabled()?MF_CHECKED:0),i,name.c_str());
   }else if(i==ZIP_THREADS){
@@ -336,10 +347,11 @@ void command(int id){
  if(id==AUTO_UPDATE){
   bool on=!updates::enabled();updates::enable(on);
   if(on)updates::checker.start(win,false);else updates::checker.cancel();
-  setStatus(on?L"自动更新已开启":L"自动更新已关闭");return;
+  setStatus(on?L"自动检查更新已开启":L"自动检查更新已关闭");return;
  }
  if(id==CHECK_UPDATE){
-  if(updates::checker.ready)setStatus(L"新版已就绪，正常退出后自动更新");
+  if(updates::checker.ready)setStatus(L"新版已就绪，正常退出后安装");
+  else if(updates::checker.approved&&updates::checker.worker.joinable())setStatus(L"正在下载更新…");
   else{updates::checker.start(win,true);setStatus(L"正在检查更新…");}
   return;
  }
@@ -373,7 +385,7 @@ void command(int id){
    {CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},
    {BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{ZIP_THREADS,L"ZIP 解压线程"},{CPAUTO,L"文件名编码"},{0,L""},
    {UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},
-   {ASSOCIATIONS,L"文件关联…"},{SHELLMENU,L"资源管理器右键菜单…"},{CUSTOM_MENU,L"自定义右键菜单…"},{AUTO_UPDATE,L"自动更新"},{CHECK_UPDATE,L"检查更新"},{0,L""},
+   {ASSOCIATIONS,L"文件关联…"},{SHELLMENU,L"资源管理器右键菜单…"},{CUSTOM_MENU,L"自定义右键菜单…"},{AUTO_UPDATE,L"自动检查更新"},{CHECK_UPDATE,L"检查更新"},{0,L""},
    {HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于 panZip"}},pos);
   return;
  }
@@ -383,9 +395,12 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   2.4.1   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   2.4.2   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
  if(id==ASSOCIATIONS){associations::show(win);return;}
- if(id==CUSTOM_MENU){menuEditor::show();return;}
+ if(id==CUSTOM_MENU){
+  if(integration::compatible()){setStatus(L"兼容菜单使用固定命令。切回标准菜单后可自定义。");return;}
+  menuEditor::show();return;
+ }
  if(id==SHELLMENU){shellIntegration(win);return;}
  if(id==HELPDOC||id==LICENSES){
   Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";
@@ -616,11 +631,18 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   DragFinish(d);dropped(paths);return 0;
  }
  case updates::resultMessage:{
-  auto result=updates::checker.finish();
+  // 解压过程中或窗口最小化时，不打断当前操作。
+  if(!updates::checker.approved&&(busy||IsIconic(w)||!IsWindowEnabled(w))){
+   SetTimer(w,updates::retryTimer,1500,nullptr);return 0;
+  }
+  auto result=updates::checker.finish(w);
   if(!busy&&!result.empty())setStatus(result);
   return 0;
  }
- case WM_TIMER:if(a==updates::timer){
+ case WM_TIMER:if(a==updates::retryTimer){
+  KillTimer(w,updates::retryTimer);PostMessageW(w,updates::resultMessage,0,0);return 0;
+ }
+ if(a==updates::timer){
   SetTimer(w,updates::timer,30*60*1000,nullptr);
   updates::checker.start(w,false);return 0;
  }
