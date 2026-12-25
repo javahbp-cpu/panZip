@@ -34,14 +34,18 @@ def results():
     small = read(f'results-{VERSION}-release.json')
     pack = read(f'pack-{VERSION}.json')
     baseline = read('pack-2.1.0.json')
+    winrar = read('pack-winrar-7.30.json')
     report = (ROOT.parent / '功能对照与实测.txt').read_text(encoding='utf8')
     release_hash = re.search(r'程序 SHA-256\s+([0-9a-fA-F]{64})', report)[1].lower()
     if {large['exe_sha256']['panZip'], small['exe_sha256']['panZip'],
             pack['zip']['panZip']['exe_sha256']} != {release_hash}:
         raise ValueError('Report does not match the published EXE')
-    if not (pack['manifest_sha256'] == baseline['manifest_sha256'] == small['manifest_sha256']):
+    if not (pack['manifest_sha256'] == baseline['manifest_sha256'] == small['manifest_sha256'] == winrar['manifest_sha256']):
         raise ValueError('Small input differs between runs')
     creation = {name: baseline['zip'][name]['seconds'] for name in ('Bandizip', '7-Zip')}
+    if winrar['zip']['WinRAR']['exe_sha256'] != read('results-pre-zip64.json')['exe_sha256']['WinRAR']:
+        raise ValueError('WinRAR binary differs between runs')
+    creation['WinRAR'] = winrar['zip']['WinRAR']['seconds']
     creation['panZip'] = pack['zip']['panZip']['seconds']
     return (timings('large-original.json', large), creation,
             timings('results-pre-zip64.json', small, 'zip'),
@@ -92,7 +96,7 @@ def chart(large, creation, zip_times, seven_times, english):
         color, weight = (accent, 700) if not i else (ink, 500)
         label(24, y, name, 20, color, weight)
         for x, values in zip(positions, (creation, zip_times, seven_times)):
-            number = f'{values[name] * 1000:.0f} ms' if name in values else ('N/A' if english else '未测')
+            number = f'{values[name] * 1000:.0f} ms'
             label(x, y, number, 20, color, weight, 'end')
     svg.extend(['</g>', '</svg>'])
     return '\n'.join(svg) + '\n'

@@ -24,6 +24,8 @@ def benchmark(work, tools):
             target = work / 'result.zip'
             if name == 'Bandizip':
                 args = ['c', '-fmt:zip']
+            elif name == 'WinRAR':
+                args = ['a', '-afzip', '-y', '-inul']
             elif name == '7-Zip':
                 args = ['a', '-tzip']
             else:
@@ -47,13 +49,23 @@ if __name__ == '__main__':
     parser.add_argument('--panzip', type=Path, default=Path('panZip.exe'))
     parser.add_argument('--previous', type=Path)
     parser.add_argument('--seven', type=Path, default=Path('build/7zip-26.06/7z.exe'))
-    parser.add_argument('--bandizip', type=Path, required=True)
+    parser.add_argument('--bandizip', type=Path)
+    parser.add_argument('--winrar', type=Path)
+    parser.add_argument('--winrar-only', action='store_true', help='Only measure WinRAR ZIP creation')
     parser.add_argument('--output', type=Path, default=Path('build/pack.json'))
     args = parser.parse_args()
     tools = {'7-Zip': args.seven, 'Bandizip': args.bandizip}
     if args.previous:
         tools['panZip previous'] = args.previous
     tools['panZip'] = args.panzip
+    if args.winrar:
+        tools['WinRAR'] = args.winrar
+    if args.winrar_only:
+        if not args.winrar:
+            parser.error('--winrar-only requires --winrar')
+        tools = {'WinRAR': args.winrar}
+    elif not args.bandizip:
+        parser.error('Supply --bandizip or use --winrar-only')
     if args.output.exists():
         parser.error('Choose a new report file')
     with tempfile.TemporaryDirectory() as tmp:
