@@ -289,7 +289,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   2.0.0   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   2.0.1   x64\n\n常用 7Z 使用 panZip 解码器\nZIP 并行解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
  if(id==SHELLMENU){shellIntegration(win);return;}
  if(id==HELPDOC||id==LICENSES){
   Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";

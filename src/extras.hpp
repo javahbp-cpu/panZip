@@ -29,15 +29,41 @@ vector<P> choose(bool archives,bool multi,HWND owner=win){
  }
  return v;
 }
+struct SaveFormat{const wchar_t* label;const wchar_t* suffix;};
+const vector<SaveFormat>& saveFormats(bool secure){
+ static const vector<SaveFormat> encrypted={{L"ZIP · AES-256",L".zip"},{L"7Z · 加密文件名",L".7z"}};
+ static const vector<SaveFormat> normal={
+  {L"ZIP 文件",L".zip"},{L"7Z 文件",L".7z"},{L"ZIPX (LZMA)",L".zipx"},{L"TAR 文件",L".tar"},
+  {L"TAR.GZ 文件",L".tar.gz"},{L"TAR.BZ2 文件",L".tar.bz2"},{L"TAR.XZ 文件",L".tar.xz"},
+  {L"TGZ 文件",L".tgz"},{L"TBZ2 文件",L".tbz2"},{L"TXZ 文件",L".txz"},
+  {L"GZip 单文件",L".gz"},{L"BZip2 单文件",L".bz2"},{L"XZ 单文件",L".xz"},
+  {L"ISO 光盘镜像",L".iso"},{L"自解压程序",L".exe"},{L"LZH 文件 (LH7)",L".lzh"}
+ };
+ return secure?encrypted:normal;
+}
+P saveName(P path,const vector<SaveFormat>& formats,DWORD index){
+ auto chosen=formats.at(index-1).suffix;
+ S suffix=lower(archiveSuffix(path));
+ bool known=any_of(formats.begin(),formats.end(),[&](auto& f){return suffix==f.suffix;});
+ // 默认类型下允许直接键入完整后缀，切换类型时只替换已识别的格式。
+ if(known&&index==1)return path;
+ auto name=path.filename().wstring();
+ if(known)name.resize(name.size()-suffix.size());
+ if(lower(name).ends_with(L".tar")&&wstring_view(chosen).starts_with(L".tar."))name.resize(name.size()-4);
+ return path.parent_path()/(name+chosen);
+}
 P savePath(P suggested,bool secure=false){
  wchar_t buf[32768]={};wcsncpy(buf,suggested.c_str(),32767);
- OPENFILENAMEW of{sizeof(of)};of.hwndOwner=win;of.lpstrFile=buf;of.nMaxFile=32768;of.lpstrFilter=secure?L"ZIP · AES-256\0*.zip\0" L"7Z · 加密文件名\0*.7z\0":L"ZIP 文件\0*.zip\0" L"7Z 文件\0*.7z\0ZIPX (LZMA)\0*.zipx\0TAR 文件\0*.tar\0TGZ 文件\0*.tgz\0TBZ2 文件\0*.tbz2\0TXZ 文件\0*.txz\0GZip 单文件\0*.gz\0BZip2 单文件\0*.bz2\0XZ 单文件\0*.xz\0ISO 光盘镜像\0*.iso\0自解压程序\0*.exe\0LZH 文件 (LH7)\0*.lzh\0";
- of.lpstrDefExt=L"zip";of.lpstrTitle=L"保存新压缩包（重名自动编号）";of.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;
+ const auto& formats=saveFormats(secure);
+ S filters;
+ for(auto& f:formats){
+  filters+=f.label;filters+=L'\0';filters+=L'*';filters+=f.suffix;filters+=L'\0';
+ }
+ OPENFILENAMEW of{sizeof(of)};of.hwndOwner=win;of.lpstrFile=buf;of.nMaxFile=32768;
+ of.lpstrFilter=filters.c_str();of.nFilterIndex=1;
+ of.lpstrTitle=L"保存新压缩包（重名自动编号）";of.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;
  if(!GetSaveFileNameW(&of))return {};
- P path=buf;vector<S> suffix={L".zip",L".7z",L".zipx",L".tar",L".tgz",L".tbz2",L".txz",L".gz",L".bz2",L".xz",L".iso",L".exe",L".lzh"};
- S chosen=suffix.at(of.nFilterIndex-1);
- if(of.nFilterIndex!=1)path.replace_extension(chosen);
- else if(find(suffix.begin(),suffix.end(),lower(path.extension().wstring()))==suffix.end())path+=chosen;
+ P path=saveName(buf,formats,of.nFilterIndex);
  if(lower(path.extension().wstring())==L".exe"&&MessageBoxW(win,L"创建可执行的自解压文件？请仅打包可信内容。",L"自解压",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return {};
  return path;
 }

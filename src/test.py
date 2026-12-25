@@ -1,7 +1,7 @@
 """panZip Windows smoke and integrity tests. Uses only a disposable directory."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import os, subprocess, zipfile
+import os, subprocess, tarfile, zipfile
 base=Path(__file__).resolve().parents[1]
 app=base/os.environ.get('FENGZIP_TEST_BIN','panZip.exe')
 def call(*args,ok=True):
@@ -97,6 +97,16 @@ with TemporaryDirectory(dir=base/'build') as tmp:
         call('--extract',arc,target)
         if single:assert next(target.iterdir()).read_bytes()==files.read_bytes(),ext
         else:assert contents(target/legacy.name)==contents(legacy),(ext,list(contents(target)))
+        if ext.startswith('tar.'):
+            original=arc.read_bytes()
+            call('--pack',arc,files)
+            numbered=root/('archive (2).'+ext)
+            assert arc.read_bytes()==original and numbered.is_file()
+            # 强制使用指定的外层解码器，避免自动检测掩盖后缀与内容不符。
+            with tarfile.open(numbered,'r:'+ext.split('.')[1]) as tar:
+                for item in legacy.iterdir():
+                    assert tar.extractfile(legacy.name+'/'+item.name).read()==item.read_bytes()
+            print(ext,'numbering + independent tar reader PASS',flush=True)
         print(ext,'roundtrip PASS',flush=True)
     before=root/'unusable.zip'
     with zipfile.ZipFile(before,'w') as f:

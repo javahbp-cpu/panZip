@@ -193,10 +193,21 @@ Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false){
  }
  finish();return a;
 }
+// TAR 的双后缀必须一起处理，否则重名编号会把 .tar.gz 拆成 .tar (2).gz。
+S archiveSuffix(const P& path){
+ auto ext=path.extension().wstring(),type=lower(ext);
+ if(type==L".gz"||type==L".bz2"||type==L".xz"){
+  auto inner=path.stem().extension().wstring();
+  if(lower(inner)==L".tar")return inner+ext;
+ }
+ return ext;
+}
 P uniqueName(const P& p,bool folder){
  if(!fs::exists(p))return p;
+ S name=p.filename().wstring(),suffix=folder?L"":archiveSuffix(p);
+ name.resize(name.size()-suffix.size());
  for(int i=2;i<=9999;i++){
-  P next=p.parent_path()/((folder?p.filename():p.stem()).wstring()+L" ("+to_wstring(i)+L")"+(folder?L"":p.extension().wstring()));
+  P next=p.parent_path()/(name+L" ("+to_wstring(i)+L")"+suffix);
   if(!fs::exists(next))return next;
  }
  throw S(L"目标目录重名文件太多");
@@ -447,7 +458,7 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={}){
     args={L"a",L"-t"+codec,L"-mx=3",L"--",tmp.wstring(),(stage->path/L"payload.tar").wstring()};
    }
   }else if(ext==L".gz"||ext==L".bz2"||ext==L".xz"){
-   check(files.size()==1&&fs::is_regular_file(files.front()),L"该格式仅压缩一个文件，多个文件请选 TGZ、TBZ2 或 TXZ。");
+   check(files.size()==1&&fs::is_regular_file(files.front()),L"该格式仅压缩一个文件，多个文件请选 TAR.GZ、TAR.BZ2 或 TAR.XZ。");
    args[1]=ext==L".gz"?L"-tgzip":ext==L".xz"?L"-txz":L"-tbzip2";
   }else check(ext==L".zip"||ext==L".7z",L"无法创建这种格式。");
  }

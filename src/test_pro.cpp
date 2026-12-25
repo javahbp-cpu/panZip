@@ -63,6 +63,21 @@ int wmain(int argc,wchar_t** argv){
   Stage scratch(home/L"build");auto dir=scratch.path;auto source=dir/L"素材";fs::create_directory(source);
   testShell(dir);
   {
+   const auto& formats=saveFormats(false);
+   vector<S> suffixes={L".zip",L".7z",L".zipx",L".tar",L".tar.gz",L".tar.bz2",L".tar.xz",L".tgz",L".tbz2",L".txz",L".gz",L".bz2",L".xz",L".iso",L".exe",L".lzh"};
+   check(formats.size()==suffixes.size()&&saveFormats(true).size()==2,L"save formats");
+   for(DWORD i=1;i<=formats.size();++i){
+    auto result=dir/(L"项目.1"+suffixes[i-1]);
+    check(saveName(dir/L"项目.1.zip",formats,i)==result,L"change format");
+    check(saveName(result,formats,1)==result&&saveName(result,formats,i)==result,L"typed extension");
+   }
+   check(saveName(dir/L"资料.tar",formats,5)==dir/L"资料.tar.gz",L"tar to tar.gz");
+   check(saveName(dir/L"资料.TAR.GZ",formats,7)==dir/L"资料.tar.xz",L"switch compound suffix");
+   check(saveName(dir/L"资料",formats,6)==dir/L"资料.tar.bz2",L"missing extension");
+   check(saveName(dir/L"资料.zip",saveFormats(true),2)==dir/L"资料.7z",L"secure formats");
+   cout<<"Save dialog formats, manual suffix and compound suffix changes PASS"<<endl;
+  }
+  {
    // 检查非整页长度、映射对象释放以及仅写句柄的回退条件。
    P path=dir/L"mapped.bin";
    string bytes((1u<<20)+97,'a');bytes.front()='b';bytes.back()='c';
