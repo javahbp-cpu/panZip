@@ -106,11 +106,36 @@ with TemporaryDirectory(dir=base/'build') as tmp:
         (legacy/'中文内容.txt').write_bytes(b'abcd'*12000)
         (legacy/'second.bin').write_bytes(b'\x00\x01')
         files=(legacy/'中文内容.txt') if single else legacy
-        if ext=='iso' and not (Path(os.environ['SystemRoot'])/'System32/tar.exe').is_file():
-            call('--pack',arc,files,ok=False)
-            assert not arc.exists()
-            print('ISO creation unavailable without system tar, no output PASS')
-            continue
+        # 系统 tar 和传统 LZH 依赖当前 Windows 环境。独立验证中文支持，再检查失败清理及英文往返。
+        if ext in ('iso','lzh'):
+            names_ok=True
+            if ext=='iso':
+                tar_exe=Path(os.environ['SystemRoot'])/'System32/tar.exe'
+                if not tar_exe.is_file():
+                    call('--pack',arc,files,ok=False)
+                    assert not arc.exists()
+                    print('ISO creation unavailable without system tar, no output PASS')
+                    continue
+                probe=subprocess.run([tar_exe,'-cf',root/'probe.iso','--format','iso9660','--',legacy.name],
+                                     cwd=root,stdin=subprocess.DEVNULL,capture_output=True,
+                                     creationflags=subprocess.CREATE_NO_WINDOW,timeout=30)
+                names_ok=probe.returncode==0
+                if not names_ok:
+                    print('System tar failed on Chinese names',probe.returncode,probe.stderr[:300],flush=True)
+            else:
+                try:
+                    (legacy.name+'/中文内容.txt').encode('mbcs')
+                except UnicodeEncodeError:
+                    names_ok=False
+            if not names_ok:
+                call('--pack',arc,files,ok=False)
+                assert not arc.exists()
+                print(ext,'unsupported names rejected without output PASS',flush=True)
+                legacy=root/'plain'
+                legacy.mkdir(exist_ok=True)
+                (legacy/'contents.txt').write_bytes(b'abcd'*12000)
+                (legacy/'second.bin').write_bytes(b'\\x00\\x01')
+                files=legacy
         call('--pack',arc,files)
         call('--test',arc)
         call('--extract',arc,target)
