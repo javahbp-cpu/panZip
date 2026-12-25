@@ -1,4 +1,4 @@
-panZip 2.3.2 · Windows x64
+panZip 2.3.3 · Windows x64
 
 启动
 适用于 Windows 10 / 11 x64，另支持 Windows 7 SP1 x64 兼容构建。Win7 已通过系统接口静态检查，尚未做实机验收。32 位 Windows 无法运行主程序。
@@ -14,7 +14,7 @@ panZip 2.3.2 · Windows x64
 • 需要能访问 GitHub、支持 TLS 1.2 且程序目录可写。目录只读或被占用时保留当前版本。主程序更新成功后，已启用的右键子菜单会直接使用本机新版文件升级，无需再次安装。1.5 及更早版本需要手动下载新版主程序。
 
 资源管理器右键菜单
-• 启用后在当前用户的 %LOCALAPPDATA%\panZip\Shell\2.3.2 中保留主程序副本和菜单组件。移除前请先关闭从菜单启动的程序。资源管理器占用组件时，已注销的文件可能暂时保留。
+• 启用后在当前用户的 %LOCALAPPDATA%\panZip\Shell\2.3.3 中保留主程序副本和菜单组件。移除前请先关闭从菜单启动的程序。升级时如果资源管理器仍在使用旧菜单，panZip 会保留它需要的程序入口。移除菜单后，被占用的组件可能暂时保留。
 • 右键压缩或解压完成后自动退出。耗时较长时会显示进度，可随时取消。要查看压缩包内容，选“打开压缩包”。
 • 右键文件或文件夹，选“panZip → 压缩为 ZIP / 7Z / TAR.GZ”。多选同一目录下的项目时，还可以选“分别压缩…”。
 • 在“工具 → 自定义右键菜单”里勾选常用命令，选中一行后点“上移”或“下移”。点“保存”生效。菜单会根据选中的文件显示适用的命令。
@@ -81,6 +81,6 @@ panZip.exe --repair "D:\受损.zip" "D:\恢复"
 组件和许可证
 在“工具 → 第三方许可”中可查看随程序提供的完整组件声明。
 7-Zip 26.06 © Igor Pavlov。按 GNU LGPL、unRAR 限制与各组件适用的 BSD 许可证使用。
-对应源码 https://github.com/javahbp-cpu/panZip/releases/download/v2.3.2/7z2606-src.tar.xz
+对应源码 https://github.com/javahbp-cpu/panZip/releases/download/v2.3.3/7z2606-src.tar.xz
 libdeflate 1.25、Brotli 1.2.0、yyjson 0.12.0 采用 MIT 许可证。LZ4 1.10.0 库采用 BSD 2-Clause 许可证。
 本软件为独立工具，与 Bandisoft 无隶属关系。未包含 Bandizip 程序、密钥或授权文件。

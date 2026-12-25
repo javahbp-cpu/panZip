@@ -8,7 +8,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.3.1",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.3.2",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  auto sync=[&]{return shell::syncEnabled(dir,source,dll);};
  check(!sync()&&!fs::exists(dir),L"never enabled");
@@ -28,6 +28,29 @@ void testShellSync(const P& root){
  check(sync()&&!fs::exists(old)&&shell::registered(dir),L"retry menu sync");
  check(!sync()&&fs::file_size(conflict)==fs::file_size(source),L"idempotent");
  check(shell::remove(dir)&&!sync()&&!fs::exists(dir),L"stay disabled");
+ // 模拟 Explorer 跨版本持有旧菜单，覆盖上次升级已删掉 EXE 的情况。
+ shell::install(old,source,dll);
+ auto from=old/L"panZip.exe";
+ auto prior=dir.parent_path()/L"2.3.1",linked=dir.parent_path()/L"2.3.0",other=dir.parent_path()/L"2.2.0";
+ for(auto& path:{prior,linked,other}){
+  fs::create_directory(path);
+  fs::copy_file(shell::shellLibrary(old),shell::shellLibrary(path));
+ }
+ fs::create_hard_link(from,linked/L"panZip.exe");
+ ofstream(other/L"panZip.exe")<<"keep";
+ auto held=LoadLibraryW(shell::shellLibrary(old).c_str());
+ check(held&&sync()&&shell::registered(dir),L"upgrade with loaded DLL");
+ for(auto& path:{old,prior,linked}){
+  auto file=path/L"panZip.exe";
+  check(fs::equivalent(file,conflict),L"cached command resolves to current EXE");
+  HICON icon=nullptr;
+  check(ExtractIconExW(file.c_str(),0,nullptr,&icon,1)&&icon,L"cached menu icon");
+  DestroyIcon(icon);
+ }
+ check(fs::file_size(other/L"panZip.exe")==4,L"keep unrelated EXE");
+ FreeLibrary(held);
+ check(shell::remove(dir)&&shell::removeFiles(old),L"unloaded menu cleanup");
+ cout<<"Loaded Explorer DLL, icon, missing EXE, linked upgrade and foreign file PASS"<<endl;
  fs::create_directories(legacy);
  fs::copy_file(source,legacy/L"FengZip.exe");
  ofstream(shell::shellLibrary(legacy),ios::binary).write(dll.data(),dll.size());
