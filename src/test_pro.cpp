@@ -257,6 +257,21 @@ int wmain(int argc,wchar_t** argv){
   cancelTask=true;bool cancelled=false;
   try{unpack(solid,dir/L"cancelled");}catch(const S& msg){cancelled=msg==L"操作已取消";}
   cancelTask=false;check(cancelled&&fs::is_empty(dir/L"cancelled"),L"7z cancel");
+  auto rar=inspect(home/L"build/v11/test_read_format_rar5_stored.rar");
+  check(rar.rar&&rar.files.size()==1,L"native RAR directory");
+  Preview rarText;preview(rar,rar.files.front(),rarText);
+  check(rarText.text==L"hello libarchive test suite!\r\n",L"native RAR preview");
+  archiveSearch::Stats stats;
+  check(archiveSearch::matching(rar,L"libarchive",stats).at(0),L"native RAR search");
+  auto group=inspect(home/L"build/v11/test_read_format_rar5_multiple_files_solid.rar");
+  check(group.rar&&group.files.size()==4&&group.rar->files.back().solid,L"RAR solid group");
+  auto last=unpack(group,dir/L"rar-only",false,{3});
+  check(last.filename()==group.files.back().name&&fs::file_size(last)==4096&&
+        !fs::exists(last.parent_path()/group.files.front().name),L"RAR solid selection");
+  cancelTask=true;cancelled=false;
+  try{unpack(group,dir/L"rar-cancel");}catch(const S& msg){cancelled=msg==L"操作已取消";}
+  cancelTask=false;check(cancelled&&fs::is_empty(dir/L"rar-cancel"),L"rar cancel");
+  cout<<"native RAR preview, search, solid selection and cancellation PASS"<<endl;
   engineDir=prevEngine;
   cout<<"native 7z preview, selection and cancellation PASS"<<endl;
   auto uu=dir/L"sample.uu";write(uu,"begin 644 a.txt\n#86)C\nend\nbegin 644 b.txt\n#9&5F\nend\n");

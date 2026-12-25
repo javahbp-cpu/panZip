@@ -1,0 +1,324 @@
+#pragma once
+// RAR 3.x/5.x 的 LZ 匹配、规范 Huffman 表和滑动窗口。复用已有 CRC32。
+#include "seven_lz.hpp"
+#include <deque>
+
+namespace fengzip::rar {
+using Byte=std::uint8_t;
+using Word=std::uint32_t;
+using Size=std::uint64_t;
+using Buffer=std::vector<Byte>;
+using Poll=std::function<void()>;
+using Sink=std::function<void(const Byte*,size_t)>;
+struct Invalid:std::runtime_error{Invalid():runtime_error("RAR 数据损坏或不完整"){}};
+struct Unsupported:std::runtime_error{Unsupported():runtime_error("此 RAR 编码需要兼容引擎"){}};
+inline void require(bool ok){if(!ok)throw Invalid();}
+inline void support(bool ok){if(!ok)throw Unsupported();}
+
+class Input{
+ std::istream& in;
+ Buffer buf;
+ size_t pos=0,end=0;
+ Size remaining;
+ const Poll& poll;
+public:
+ Input(std::istream& source,Size offset,Size n,const Poll& cb):in(source),buf(size_t(std::min<Size>(65536,n))),remaining(n),poll(cb){
+  require(bool(in.seekg(std::streamoff(offset))));
+ }
+ Size left()const{return remaining+end-pos;}
+ Byte next(){
+  if(pos==end){
+   if(poll)poll();
+   require(remaining!=0);
+   end=size_t(std::min<Size>(remaining,buf.size()));pos=0;
+   require(bool(in.read(reinterpret_cast<char*>(buf.data()),end)));remaining-=end;
+  }
+  return buf[pos++];
+ }
+};
+// 位流按高位在前读取。最后一个字节的填充位不参与解码。
+class Bits{
+ Input& in;
+ Size value=0;
+ unsigned count=0;
+public:
+ Size left;
+ Bits(Input& s,Size n):in(s),left(n){}
+ unsigned get(unsigned n){
+  require(n<=32&&n<=left);
+  while(count<n){value=(value<<8)|in.next();count+=8;}
+  count-=n;left-=n;
+  return unsigned((value>>count)&((Size(1)<<n)-1));
+ }
+ void align(){get(count);}
+};
+struct Tree{
+ std::array<unsigned,16> first{},base{},count{};
+ std::vector<unsigned> symbols;
+ void build(const Byte* lengths,unsigned n){
+  count.fill(0);symbols.resize(n);
+  for(unsigned i=0;i<n;++i)if(lengths[i])++count[lengths[i]];
+  unsigned code=0,offset=0;
+  for(unsigned i=1;i<=15;++i){
+   first[i]=code;base[i]=offset;
+   code+=count[i];offset+=count[i];require(code<=(1u<<i));code*=2;
+  }
+  auto at=base;
+  for(unsigned i=0;i<n;++i)if(lengths[i])symbols[at[lengths[i]]++]=i;
+ }
+ unsigned read(Bits& bits)const{
+  unsigned code=0;
+  for(unsigned n=1;n<=15;++n){
+   code=code*2+bits.get(1);
+   if(code-first[n]<count[n])return symbols[base[n]+code-first[n]];
+  }
+  throw Invalid();
+ }
+};
+struct Tables{
+ Tree main,distance,low,repeat;
+ // 新版 RAR5 可以使用 80 个距离符号，旧版为 64 个。
+ std::array<Byte,306+80+16+44> lengths{};
+ bool valid=false;
+ void read(Bits& bits,bool five,bool wide=false){
+  const unsigned nc=five?306:299,dc=five?(wide?80:64):60,lc=five?16:17,rc=five?44:28;
+  const unsigned total=nc+dc+lc+rc;
+  require(total<=lengths.size());
+  if(!five){
+   bits.align();
+   support(!bits.get(1)); // PPMd 块交给兼容引擎。
+   if(!bits.get(1))lengths.fill(0);
+  }
+  Byte alphabet[20]{};
+  for(unsigned i=0;i<20;){
+   unsigned len=bits.get(4);
+   if(len==15){
+    unsigned run=bits.get(4);
+    if(run){i+=run+2;continue;}
+   }
+   alphabet[i++]=Byte(len);
+  }
+  Tree description;description.build(alphabet,20);
+  for(unsigned i=0;i<total;){
+   unsigned s=description.read(bits);
+   if(s<16){
+    lengths[i]=Byte((s+(five?0:lengths[i]))&15);++i;
+   }else{
+    require(s>=18||i);
+    unsigned run=(s&1)?11+bits.get(7):3+bits.get(3);
+    const Byte v=s>=18?0:lengths[i-1];
+    require(run<=total-i);
+    std::fill_n(lengths.data()+i,run,v);i+=run;
+   }
+  }
+  auto p=lengths.data();main.build(p,nc);distance.build(p+nc,dc);
+  low.build(p+nc+dc,lc);repeat.build(p+nc+dc+lc,rc);valid=true;
+ }
+};
+inline unsigned length(Bits& bits,unsigned slot){
+ if(slot<8)return slot;
+ unsigned extra=slot/4-1;
+ return ((4+(slot&3))<<extra)+bits.get(extra);
+}
+struct History{
+ Tables code;
+ std::array<Size,4> recent{};
+ unsigned last=0,low=0,reuse=0;
+ Buffer window;
+ Size head=0;
+ void reset(size_t capacity){
+  recent.fill(0);last=low=reuse=0;head=0;code={};
+  window.resize(capacity);
+ }
+ void remember(Size d,unsigned slot=3){
+  for(unsigned i=slot;i>0;--i)recent[i]=recent[i-1];
+  recent[0]=d;
+ }
+ Size distance(Bits& bits,bool five){
+  unsigned slot=code.distance.read(bits);
+  if(slot<4)return slot+1;
+  unsigned n=slot/2-1;
+  Size base=Size(2+(slot&1))<<n;
+  if(!five&&slot>=34){
+   // RAR 3 的长距离分为 14 个 64 KiB 区间和 12 个 256 KiB 区间。
+   n=slot<48?16:18;
+   base=slot<48?(Size(slot-32)<<16):(Size(slot-44)<<18);
+  }
+  if(n<4)return base+1+bits.get(n);
+  support(n<=32);
+  base+=Size(bits.get(n-4))<<4;
+  if(!five&&reuse)--reuse;
+  else{
+   auto v=code.low.read(bits);
+   if(!five&&v==16)reuse=15;
+   else low=v;
+  }
+  return base+low+1;
+ }
+};
+// 过滤器只修改输出副本，后续 LZ 引用始终取未过滤的字典。
+struct Filter{
+ Size start;
+ unsigned size,type,channels;
+ static Word number(Bits& b){
+  unsigned n=b.get(2)+1;
+  Word v=0;
+  for(unsigned j=0;j<n;++j)v|=Word(b.get(8))<<(8*j);
+  return v;
+ }
+ void apply(Buffer& data)const{
+  if(type==0){
+   Buffer out(size);size_t p=0;
+   for(unsigned c=0;c<channels;++c){
+    Byte x=0;
+    for(unsigned i=c;i<size;i+=channels){x=Byte(x-data[p++]);out[i]=x;}
+   }
+   data.swap(out);
+  }else if(type==3){
+   for(unsigned i=0;i+3<size;i+=4)if(data[i+3]==0xeb){
+    Word v=data[i]|Word(data[i+1])<<8|Word(data[i+2])<<16;
+    v-=Word((start+i)/4);
+    for(unsigned k=0;k<3;++k)data[i+k]=Byte(v>>(k*8));
+   }
+  }else{
+   for(unsigned i=0;i+4<size;++i)if(data[i]==0xe8||(type==2&&data[i]==0xe9)){
+    ++i;
+    Word pos=Word((start+i)&0xffffff),v=0;
+    for(unsigned k=0;k<4;++k)v|=Word(data[i+k])<<(8*k);
+    if(v&0x80000000u){if(!((v+pos)&0x80000000u))v+=1u<<24;}
+    else if(v<(1u<<24))v-=pos;
+    for(unsigned k=0;k<4;++k)data[i+k]=Byte(v>>(8*k));
+    i+=3;
+   }
+  }
+ }
+};
+class Decoder{
+ History& h;
+ Size size,produced=0;
+ Sink write;
+ const Poll& poll;
+ std::deque<Filter> filters;
+ Buffer raw,filtered;
+ seven::Crc crc;
+ void send(const Byte* data,size_t n){
+  crc.add(data,n);
+  if(write)write(data,n);
+ }
+ void flush(){
+  if(poll)poll();
+  Size at=produced-raw.size();
+  const Byte* p=raw.data();
+  while(at<produced){
+   if(filters.empty()||at<filters.front().start){
+    size_t n=size_t((filters.empty()?produced:std::min(produced,filters.front().start))-at);
+    send(p,n);p+=n;at+=n;
+   }else{
+    auto& f=filters.front();
+    size_t n=std::min<size_t>(size_t(produced-at),f.size-filtered.size());
+    filtered.insert(filtered.end(),p,p+n);p+=n;at+=n;
+    if(filtered.size()==f.size){
+     f.apply(filtered);send(filtered.data(),filtered.size());filtered.clear();filters.pop_front();
+    }
+   }
+  }
+  raw.clear();
+ }
+ void emit(Byte x){
+  require(produced<size);
+  h.window[size_t(h.head%h.window.size())]=x;++h.head;++produced;
+  raw.push_back(x);
+  if(raw.size()==65536)flush();
+ }
+ void copy(Size d,unsigned n){
+  require(d&&d<=h.head&&d<=h.window.size()&&n&&n<=size-produced);
+  h.last=n;
+  while(n--)emit(h.window[size_t((h.head-d)%h.window.size())]);
+ }
+ void filter(Bits& b){
+  auto offset=Filter::number(b),n=Filter::number(b);
+  auto kind=b.get(3);
+  support(kind<=3&&n<=(4u<<20)&&filters.size()<8192);
+  require(n&&offset<=size-produced&&n<=size-produced-offset);
+  Size start=produced+offset;
+  if(!filters.empty())support(start>=filters.back().start+filters.back().size);
+  filters.push_back({start,n,kind,kind?1:b.get(5)+1});
+ }
+ void symbol(Bits& b,unsigned s,bool five){
+  if(s<256){emit(Byte(s));return;}
+  if(five&&s==256){filter(b);return;}
+  if(!five&&s==257)throw Unsupported(); // 旧版 RAR VM。
+  unsigned again=five?257:258;
+  if(s==again){copy(h.recent[0],h.last);return;}
+  if(s<=again+4){
+   unsigned slot=s-again-1;
+   h.remember(h.recent[slot],slot);
+   copy(h.recent[0],2+length(b,h.code.repeat.read(b)));return;
+  }
+  if(!five&&s<271){
+   static constexpr unsigned width[]={2,2,3,4,5,6,6,6},start[]={1,5,9,17,33,65,129,193};
+   unsigned i=s-263;
+   h.remember(start[i]+b.get(width[i]));copy(h.recent[0],2);return;
+  }
+  unsigned n=(five?2:3)+length(b,s-(five?262:271));
+  Size d=h.distance(b,five);
+  n+=(five&&d>256)+(d>8192)+(d>262144);
+  h.remember(d);copy(d,n);
+ }
+ void modern(Input& in,bool wide){
+  bool last=false;
+  do{
+   unsigned flags=in.next(),sum=in.next(),count=1+((flags>>3)&3);
+   require(count<=3);
+   Word bytes=0;
+   for(unsigned i=0;i<count;++i)bytes|=Word(in.next())<<(8*i);
+   require(sum==((0x5a^flags^bytes^(bytes>>8)^(bytes>>16))&255));
+   last=flags&64;
+   require(bytes<=in.left()&&(bytes||last));
+   if(!bytes){require(!(flags&128));break;}
+   Bits b(in,Size(bytes-1)*8+(flags&7)+1);
+   if(flags&128)h.code.read(b,true,wide);
+   require(h.code.valid);
+   while(b.left)symbol(b,h.code.main.read(b),true);
+  }while(!last);
+  require(!in.left());
+ }
+ void legacy(Input& in){
+  require(in.left()<=UINT64_MAX/8);
+  Bits b(in,in.left()*8);
+  for(;;){
+   if(!h.code.valid){
+    h.low=h.reuse=0;
+    h.code.read(b,false);
+   }
+   unsigned s=h.code.main.read(b);
+   if(s!=256){symbol(b,s,false);continue;}
+   h.code.valid=false;
+   if(!b.get(1)){
+    h.code.valid=!b.get(1);
+    require(b.left<=7);return;
+   }
+  }
+ }
+public:
+ Decoder(History& state,Size expected,Sink sink,const Poll& cb):h(state),size(expected),write(std::move(sink)),poll(cb){
+  raw.reserve(size_t(std::min<Size>(65536,size)));
+ }
+ void run(Input& in,bool stored,bool five,bool wide,Word expected){
+  if(stored){
+   require(in.left()==size);
+   while(in.left()){
+    size_t n=size_t(std::min<Size>(65536,in.left()));
+    raw.resize(n);
+    for(auto& v:raw)v=in.next();
+    send(raw.data(),n);produced+=n;
+   }
+  }else if(size||in.left()){
+   if(five)modern(in,wide);else legacy(in);
+   flush();
+  }
+  require(produced==size&&filters.empty());
+  if(crc.get()!=expected)throw std::runtime_error("RAR CRC 校验失败");
+ }
+};
+} // namespace fengzip::rar

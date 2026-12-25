@@ -77,8 +77,10 @@ void pipeline(const sz::Producer& produce,const sz::Sink& consume){
  }catch(...){stop();throw;}
  stop();if(error)rethrow_exception(error);
 }
-void extract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,string* preview=nullptr){
- ifstream in(a.file,ios::binary);check(bool(in),L"无法打开 7Z 文件。");
+} // namespace sevenWin
+// 两种流式解码器共享文件创建、时间戳、选中提取及内存预览。
+void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,string* preview=nullptr){
+ ifstream in(a.file,ios::binary);check(bool(in),L"无法打开压缩包。");
  vector<bool> selected(a.files.size());
  set<P> dirs;P lastDir;
  for(auto e:entries){
@@ -92,7 +94,7 @@ void extract(const Archive& a,const vector<const Entry*>& entries,const P& root,
  Handle dest;size_t active=SIZE_MAX;
  auto close=[&]{
   if(dest.h&&dest.h!=INVALID_HANDLE_VALUE){
-   auto stamp=a.seven->files[active].mtime;
+   auto stamp=a.rar?a.rar->files[active].mtime:a.seven->files[active].mtime;
    FILETIME ft{DWORD(stamp),DWORD(stamp>>32)};
    if(stamp)SetFileTime(dest,nullptr,nullptr,&ft);
    dest.close();
@@ -106,7 +108,7 @@ void extract(const Archive& a,const vector<const Entry*>& entries,const P& root,
  };
  workers=1;
  if(!testing)for(auto e:entries)if(!e->dir&&!e->size){checkpoint();open(size_t(e-a.files.data()));close();}
- sz::extract(in,*a.seven,selected,[&](size_t i,const sz::Byte* data,size_t n){
+ auto write=[&](size_t i,const unsigned char* data,size_t n){
   if(preview)preview->append(reinterpret_cast<const char*>(data),n);
   else if(!testing){
    if(active!=i||!dest.h)open(i);
@@ -114,7 +116,8 @@ void extract(const Archive& a,const vector<const Entry*>& entries,const P& root,
    check(WriteFile(dest,data,DWORD(n),&count,nullptr)&&count==n,L"无法写入解压文件，请检查剩余空间。");
   }
   if(!preview)doneBytes+=n;
- },checkpoint,preview?sz::Pipeline{}:pipeline);
+ };
+ if(a.rar)fengzip::rar::extract(in,*a.rar,selected,write,checkpoint);
+ else fengzip::seven::extract(in,*a.seven,selected,write,checkpoint,preview?fengzip::seven::Pipeline{}:sevenWin::pipeline);
  close();
 }
-} // namespace sevenWin

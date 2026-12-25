@@ -23,6 +23,7 @@
 #include "shell_actions.hpp"
 #include "parallel.hpp"
 #include "seven.hpp"
+#include "rar.hpp"
 using namespace std;
 namespace fs=std::filesystem;
 using P=fs::path;
@@ -132,6 +133,7 @@ struct Archive{
  P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false;int cp=0;
  U diskSize=0;fs::file_time_type modified;
  shared_ptr<const fengzip::seven::Archive> seven;
+ shared_ptr<const fengzip::rar::Archive> rar;
  shared_ptr<Stage> inner;P tarFile;Key key;P src() const{return inner?tarFile:file;}
 };
 bool safePath(const S& name){
@@ -231,6 +233,7 @@ struct Stage{
 };
 #include "native_read.hpp"
 #include "seven_win.hpp"
+#include "rar_win.hpp"
 #include "zip_directory.hpp"
 #include "lha_writer.hpp"
 #include "volumes.hpp"
@@ -249,6 +252,10 @@ Archive inspect(P file,int cp=0,Key key={}){
  if(ext==L".7z"&&!key&&!cp){
   try{return sevenWin::inspect(file);}
   catch(const fengzip::seven::Unsupported&){/* 加密包和未实现的编码保留兼容引擎。 */}
+ }
+ if(ext==L".rar"&&!key&&!cp&&!menu::part(file).number){
+  try{return rarWin::inspect(file);}
+  catch(const fengzip::rar::Unsupported&){/* 加密、分卷及旧编码走兼容引擎。 */}
  }
  if(extra.contains(ext))return nativeRead::inspect(file,ext);
  if(!layered(file))return inspectRaw(file,cp,key);
@@ -435,10 +442,19 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  totalBytes=sum;doneBytes=0;workers=0;
  unique_ptr<Stage> stage;P temp;
  if(!test){fs::create_directories(parent);outputFiles::space(sum,fs::space(parent).available);stage=make_unique<Stage>(parent);temp=stage->path;}
- if(a.seven&&!compat)sevenWin::extract(a,list,temp,test);
+ bool useEngine=false;
+ if((a.rar||a.seven)&&!compat){
+  try{streamExtract(a,list,temp,test);}
+  catch(const fengzip::rar::Unsupported&){
+   // 旧版 PPMd、VM 等要读到压缩流才知道。清理本轮暂存，禁止覆盖已有结果。
+   checkpoint();useEngine=true;doneBytes=0;workers=0;
+   if(!test){stage.reset();stage=make_unique<Stage>(parent);temp=stage->path;}
+  }
+ }
  else if(a.native)nativeRead::extract(a,list,temp,test);
  else if(a.fast&&!compat)fastExtract(a,list,temp,test);
- else{
+ else useEngine=true;
+ if(useEngine){
   vector<S> args={test?L"t":L"x",L"-aou",L"-spd"};
   if(!test)args.push_back(L"-o"+temp.wstring());
   if(a.cp)args.push_back(codePage(a.cp));

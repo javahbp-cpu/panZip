@@ -303,6 +303,22 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 </details>
 
 <details>
+<summary>单独编译 RAR 解码器（开发版）</summary>
+
+当前源码可直接读取常见的未加密单卷 RAR 3.x、4.x 和 RAR5，支持存储、LZ 压缩和固实包。Windows 2.4.3 仍使用内置 7-Zip 读取 RAR。
+
+下面的 C++17 程序只使用标准库，核对每个文件的长度和 CRC，不写出文件。返回 0 表示校验通过，2 表示需要兼容引擎，3 表示读取或校验失败。
+
+```sh
+c++ -std=c++17 -O2 src/test_rar.cpp -o test-rar
+./test-rar sample.rar
+```
+
+Windows 开发版遇到加密、分卷、旧版 PPMd、RAR VM 过滤器或超过 128 MiB 的字典时，仍会尝试兼容引擎。内置的 7-Zip 组件仍受原许可约束。
+
+</details>
+
+<details>
 <summary>单独编译 7Z 解码器</summary>
 
 [seven.hpp](./src/seven.hpp) 负责文件头、固实块和过滤器，[seven_lz.hpp](./src/seven_lz.hpp) 负责 LZMA、LZMA2 和 CRC。两者只依赖 C++17 标准库。下面的测试程序会读取一个 7Z 文件，输出每个文件的字节数和 CRC，不往磁盘写解压结果。
@@ -328,8 +344,11 @@ python src/test_portable.py
 python src/test_resume.py
 ./src/test_tasks.ps1
 python src/test_seven.py
+python src/test_rar.py
 ./src/test_pro.ps1
 ```
+
+`test_rar.py` 禁用 panZip 的兼容引擎，用独立运行的 7-Zip 对照 14 个 RAR 样本的文件路径和 SHA-256，并检查旧过滤器回退和损坏文件清理。
 
 `test_win7.py` 使用 [YY-Thunks 的 Win7 接口清单](https://github.com/Chuyu-Team/YY-Thunks/tree/6214e558dcbd9f21c78b51e45787d290701aa4b8/src/YY.Depends.Analyzer/Config)，校验下载摘要、嵌入文件、架构、系统版本和静态导入。
 

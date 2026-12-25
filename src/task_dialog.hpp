@@ -131,7 +131,7 @@ struct Dialog{
    try{
     checkpoint();auto a=inspect(file,cp);checkpoint();
     bool durable=resume&&resumeZip::supported(a);
-    mode=durable?Durable:(a.fast||a.seven)?Direct:Regular;
+    mode=durable?Durable:(a.fast||a.seven||a.rar)?Direct:Regular;
     saved=durable?resumeZip::run(a,dest,progress):unpack(a,dest);
    }catch(...){error=failure();}
    PostMessageW(w,Finished,0,0);

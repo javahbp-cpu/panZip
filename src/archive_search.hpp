@@ -20,7 +20,7 @@ inline bool candidate(const P& path){
  auto ext=lower(path.extension().wstring());
  return ext==L".zip"||ext==L".7z"||ext==L".rar"||ext==L".zipx"||ext==L".tar"||ext==L".jar"||ext==L".apk";
 }
-// 固实 7Z 内的文本一次解码，按文件匹配。整块校验成功后再返回命中项。
+// 固实 7Z 和 RAR 内的文本一次解码，整组校验成功后再返回命中项。
 inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
  vector<bool> selected(a.files.size()),hits(a.files.size());
  unique_ptr<ZipReader> zip;
@@ -28,7 +28,7 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
   checkpoint();auto& e=a.files[i];
   if(e.dir||e.link||!e.size||!textFile(lower(P(e.name).extension().wstring())))continue;
   if(e.enc||e.size>(2u<<20)){++stats.skipped;continue;}
-  if(a.seven){selected[i]=true;continue;}
+  if(a.seven||a.rar){selected[i]=true;continue;}
   try{
    if(a.fast){
     if(!zip)zip=make_unique<ZipReader>(a.file);
@@ -40,16 +40,25 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
   }catch(const bad_alloc&){throw;}
   catch(...){checkpoint();++stats.skipped;}
  }
- if(a.seven){
+ if(a.seven||a.rar){
   ifstream source(a.file,ios::binary);check(bool(source),L"无法读取压缩包。");
   string bytes;
-  fengzip::seven::extract(source,*a.seven,selected,[&](size_t i,const unsigned char* data,size_t n){
+  auto match=[&](size_t i,const unsigned char* data,size_t n){
    bytes.append(reinterpret_cast<const char*>(data),n);
    if(bytes.size()==a.files[i].size){
     hits[i]=lower(decodeText(bytes)).find(term)!=S::npos;
     bytes.clear();
    }
-  },checkpoint);
+  };
+  if(a.seven)fengzip::seven::extract(source,*a.seven,selected,match,checkpoint);
+  else try{fengzip::rar::extract(source,*a.rar,selected,match,checkpoint);}
+  catch(const fengzip::rar::Unsupported&){
+   // 未支持的旧过滤器按原方式逐项预览，不保留只校验了一半的结果。
+   for(size_t i=0;i<selected.size();++i)if(selected[i]){
+    checkpoint();Preview p;preview(a,a.files[i],p);
+    hits[i]=lower(std::move(p.text)).find(term)!=S::npos;
+   }
+  }
  }
  return hits;
 }
@@ -128,7 +137,7 @@ inline Archive reopen(const Hit& hit){
 }
 inline void uniqueEntry(const Archive& a,const Hit& hit){
  // 兼容引擎按名称提取，重名时不能保证只返回所选项。
- if(a.fast||a.seven)return;
+ if(a.fast||a.seven||a.rar)return;
  auto name=lower(hit.name);
  for(size_t i=0;i<a.files.size();++i)
   if(i!=size_t(hit.index)&&lower(a.files[i].name)==name)throw S(L"包内存在重名项，请打开原包核对。");

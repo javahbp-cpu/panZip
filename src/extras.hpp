@@ -238,15 +238,21 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  Reply r{};
  if(ar.fast){
   ZipReader reader(ar.file);r.data.assign(reinterpret_cast<const char*>(reader.read(e)),size_t(e.size));
- }else if(ar.seven)sevenWin::extract(ar,{&e},{},true,&r.data);
- else if(ar.native){
+ }else if(ar.native){
   ifstream in(ar.src(),ios::binary);r.data.resize(e.size);
   check(bool(in.seekg(streamoff(e.offset)).read(r.data.data(),e.size)),L"预览读取失败。");
  }else{
-  vector<S> args={L"x",L"-so",L"-spd",L"-bse0",L"-bsp0"};
-  if(ar.cp)args.push_back(codePage(ar.cp));
-  args.insert(args.end(),{L"--",ar.src().wstring(),e.name});
-  r=engine(args,false,{},e.size+1,ar.key);
+  bool useEngine=!ar.seven&&!ar.rar;
+  if(!useEngine){
+   try{streamExtract(ar,{&e},{},true,&r.data);}
+   catch(const fengzip::rar::Unsupported&){useEngine=true;checkpoint();}
+  }
+  if(useEngine){
+   vector<S> args={L"x",L"-so",L"-spd",L"-bse0",L"-bsp0"};
+   if(ar.cp)args.push_back(codePage(ar.cp));
+   args.insert(args.end(),{L"--",ar.src().wstring(),e.name});
+   r=engine(args,false,{},e.size+1,ar.key);
+  }
  }
  check(!r.code&&r.data.size()==e.size,L"预览读取失败。");
  p.title=L"预览 · "+e.name;

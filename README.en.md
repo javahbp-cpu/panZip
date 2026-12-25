@@ -244,8 +244,25 @@ python src/test_portable.py
 python src/test_resume.py
 ./src/test_tasks.ps1
 python src/test_seven.py
+python src/test_rar.py
 ./src/test_pro.ps1
 ```
+
+</details>
+
+<details>
+<summary>Build the standalone RAR decoder (development version)</summary>
+
+The current source reads common unencrypted, single-volume RAR 3.x, 4.x and RAR5 archives, including stored files, LZ compression and solid groups. Windows 2.4.3 still uses the bundled 7-Zip engine for RAR.
+
+This C++17 program uses only the standard library. It checks file sizes and CRCs without writing files. Exit codes are 0 for success, 2 for an unsupported feature and 3 for a read or verification failure.
+
+```sh
+c++ -std=c++17 -O2 src/test_rar.cpp -o test-rar
+./test-rar sample.rar
+```
+
+The Windows development build falls back to the bundled engine for encryption, split archives, legacy PPMd, RAR VM filters and dictionaries over 128 MiB. The original 7-Zip license terms still apply. The Windows test disables fallback for 14 RAR fixtures and compares paths and SHA-256 hashes with a separate 7-Zip run.
 
 </details>
 
