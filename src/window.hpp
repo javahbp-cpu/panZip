@@ -351,7 +351,7 @@ void command(int id){
   setStatus(on?L"自动检查更新已开启":L"自动检查更新已关闭");return;
  }
  if(id==CHECK_UPDATE){
-  if(updates::checker.ready)setStatus(L"新版已就绪，正常退出后安装");
+  if(updates::checker.ready)setStatus(L"新版已就绪，关闭所有 panZip 窗口后自动更新");
   else if(updates::checker.approved&&updates::checker.worker.joinable())setStatus(L"正在下载更新…");
   else{updates::checker.start(win,true);setStatus(L"正在检查更新…");}
   return;

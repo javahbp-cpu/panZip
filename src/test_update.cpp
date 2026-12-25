@@ -12,6 +12,28 @@ template<class F>void reject(F fn){
  try{fn();}catch(const S&){return;}
  throw S(L"unexpected acceptance");
 }
+void testReplacement(const P& app,const Release& rel){
+ auto target=home/L"被占用的旧版.exe",source=pending(home,rel.sha);
+ fs::copy_file(executable,target);fs::copy_file(app,source);
+ auto before=hex(digest(loadFile(target)));
+ P updated;
+ Handle lock(CreateFileW(target.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));
+ check(lock.h!=INVALID_HANDLE_VALUE,L"cannot lock old version");
+ int prompts=0;
+ auto blocked=[&](const P& file,DWORD error){
+  check(file==target&&(error==ERROR_ACCESS_DENIED||error==ERROR_SHARING_VIOLATION),L"missing locked path or error");
+  ++prompts;return false;
+ };
+ check(replaceUpdate(source,target,before,updated,blocked)==9&&prompts==1,L"cancel locked replacement");
+ check(fs::exists(source)&&hex(digest(loadFile(target)))==before,L"cancel changed target");
+ auto retry=[&](const P& file,DWORD error){
+  blocked(file,error);check(prompts==2,L"retry loop");lock.close();return true;
+ };
+ check(replaceUpdate(source,target,L"wrong",updated,blocked)==8&&fs::exists(source),L"changed target");
+ check(!replaceUpdate(source,target,before,updated,retry)&&prompts==2&&!fs::exists(source)
+       &&digest(loadFile(target))==rel.sha,L"retry after release");
+ cout<<"Locked update: report error, cancel, reject changed target, release and retry PASS"<<endl;
+}
 int wmain(int argc,wchar_t** argv){
  try{
   if(argc!=3)return 2;
@@ -35,6 +57,7 @@ int wmain(int argc,wchar_t** argv){
    sample.validate();cout<<"GitHub asset PASS"<<endl;return 0;
   }
   auto text=loadFile(argv[1]),app=loadFile(argv[2]);auto rel=verify(text);
+  testReplacement(argv[2],rel);
   auto invalid=text;invalid.back()=invalid.back()=='0'?'1':'0';
   reject([&]{verify(invalid);});reject([&]{verify(text+"extra");});
   invalid=text;invalid[invalid.find('|')+1]='9';reject([&]{verify(invalid);});

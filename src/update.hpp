@@ -169,6 +169,43 @@ string fileDigest(HANDLE file){
  return digest(data);
 }
 P pending(const P& dir,const string& sha){return dir/(L".fengzip-"+hex(sha)+L".exe");}
+// 只在短暂占用持续存在时打扰用户。重试仍需核对两个文件，不能覆盖被换过的程序。
+bool retryUpdate(const P& target,DWORD error){
+ S msg=L"无法替换以下文件：\n"+target.wstring()+L"\n\n请关闭其他 panZip 窗口，确认目录可写后点“重试”。\n点“取消”保留当前版本。";
+ msg+=L"\n\nWindows 错误 "+to_wstring(error);
+ return MessageBoxW(nullptr,msg.c_str(),L"panZip 更新未完成",MB_RETRYCANCEL|MB_ICONWARNING|MB_SETFOREGROUND)==IDRETRY;
+}
+int replaceUpdate(const P& source,const P& target,const S& expected,P& updated,
+                  const function<bool(const P&,DWORD)>& retry=retryUpdate){
+ for(;;){
+  Handle self(CreateFileW(source.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+  if(self.h==INVALID_HANDLE_VALUE||pending(target.parent_path(),fileDigest(self))!=source)return 6;
+  auto next=fileVersion(source);
+  self.close();
+  DWORD error=0;
+  for(int i=0;i<12;i++){
+   if(i)Sleep(250);
+   Handle old(CreateFileW(target.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+   if(old.h==INVALID_HANDLE_VALUE)error=GetLastError();
+   else{
+    if(hex(fileDigest(old))!=expected)return 8;
+    if(fileVersion(target)>=next)return 7;
+    // 只有原本包含 Explorer 组件的桌面程序才联动更新菜单。
+    auto module=LoadLibraryExW(target.c_str(),nullptr,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    bool desktop=module&&FindResourceW(module,MAKEINTRESOURCEW(210),RT_RCDATA);
+    if(module)FreeLibrary(module);
+    old.close();
+    if(MoveFileExW(source.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){
+     if(desktop)updated=target;
+     return 0;
+    }
+    error=GetLastError();
+   }
+   if(error!=ERROR_SHARING_VIOLATION&&error!=ERROR_ACCESS_DENIED&&error!=ERROR_LOCK_VIOLATION)break;
+  }
+  if(!retry(target,error))return 9;
+ }
+}
 // 通过继承的进程句柄确定目标，事件确保父进程退出前已取得路径，不接受自定义下载地址或目标路径。
 int apply(const vector<S>& args,P& updated){
  if(args.size()!=4||args[2].size()!=64)return 2;
@@ -180,29 +217,18 @@ int apply(const vector<S>& args,P& updated){
  P target=path;
  if(target.parent_path()!=home||target==executable||lower(target.extension().wstring())!=L".exe")return 4;
  Handle ready(reinterpret_cast<HANDLE>(uintptr_t(number(utf8(args[3])))));
- if(!SetEvent(ready)||WaitForSingleObject(parent,15000)!=WAIT_OBJECT_0)return 5;
- parent.close();ready.close();
- Handle self(CreateFileW(executable.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,0,nullptr));
- if(self.h==INVALID_HANDLE_VALUE||pending(home,fileDigest(self))!=executable)return 6;
- self.close();
- if(fileVersion(target)>=fileVersion(executable))return 7;
- // 只有原本包含 Explorer 组件的桌面程序才联动更新菜单。
- auto module=LoadLibraryExW(target.c_str(),nullptr,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
- bool desktop=module&&FindResourceW(module,MAKEINTRESOURCEW(210),RT_RCDATA);
- if(module)FreeLibrary(module);
- // 多窗口退出时仅替换启动更新的原文件，其他实例占用时留待下次重试。
- for(int i=0;i<60;i++){
-  Handle old(CreateFileW(target.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
-  if(old.h==INVALID_HANDLE_VALUE||hex(fileDigest(old))!=args[2])return 8;
-  old.close();
-  if(MoveFileExW(executable.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){
-   if(desktop)updated=std::move(target);
-   return 0;
-  }
-  auto e=GetLastError();if(e!=ERROR_SHARING_VIOLATION&&e!=ERROR_ACCESS_DENIED)break;
-  Sleep(250);
+ if(!SetEvent(ready))return 5;
+ try{
+  check(WaitForSingleObject(parent,15000)==WAIT_OBJECT_0,L"原程序未正常退出。");
+  parent.close();ready.close();
+  int code=replaceUpdate(executable,target,args[2],updated);
+  if(code==6||code==8)throw S(code==6?L"新版文件校验失败。":L"原程序已经改变，未覆盖该文件。");
+  return code;
+ }catch(...){
+  auto msg=failure()+L"\n\n请重新打开以下程序，选择“工具 → 检查更新”。\n"+target.wstring();
+  MessageBoxW(nullptr,msg.c_str(),L"panZip 更新未完成",MB_OK|MB_ICONWARNING);
+  return 1;
  }
- return 9;
 }
 // 在同一卷中准备新版，启动前锁定文件并从磁盘再次核对。原 EXE 始终保留到原子替换。
 void install(const Package& pkg){
@@ -249,7 +275,7 @@ bool skip(const string& tag){
 }
 int askUpdate(HWND window,const Release& rel){
  S title=L"发现新版本 panZip "+decode(rel.tag);
- S info=L"当前版本 "+decode(version)+L"。下载并校验完成后，正常退出时安装。\n选择“暂不更新”后，此版本不再提醒。";
+ S info=L"当前版本 "+decode(version)+L"。下载完成后，请关闭所有 panZip 窗口。程序会自动替换当前文件。\n选择“暂不更新”后，此版本不再提醒。";
  return chooseAction(window,L"panZip 更新",title.c_str(),info.c_str(),{{IDYES,L"下载更新"},{IDNO,L"暂不更新"}},IDNO);
 }
 struct Checker{
@@ -290,7 +316,7 @@ struct Checker{
   if(!error.empty())return manual||approved?error:S{};
   if(approved){
    ready=!pkg.data.empty();
-   return ready?L"已验证 panZip "+decode(pkg.release.tag)+L"，正常退出后安装":S{};
+   return ready?L"已验证 panZip "+decode(pkg.release.tag)+L"，关闭所有 panZip 窗口后自动更新":S{};
   }
   if(offer.tag.empty())return manual?L"已是最新正式版":S{};
   Handle lock(CreateMutexW(nullptr,FALSE,L"Local\\panZip.UpdatePrompt.2A103E05"));
