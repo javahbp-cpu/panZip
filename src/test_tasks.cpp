@@ -456,6 +456,17 @@ void testExtraction(const P& root){
  ofstream(file)<<"list";
  auto a=inspect(pack({source/L"资料"},root/L"项目.zip"));
  check(extractionUI::summary(a,{}).find(L"资料\\")!=S::npos,L"output summary");
+ {
+  using namespace extractionUI;
+  check(!separateDisk(1,2,1)&&!separateDisk(1,2,2)&&separateDisk(1,2,0),L"exclude system and source disks, not just letters");
+  check(!separateDisk(MAXDWORD,2,0)&&!separateDisk(0,2,MAXDWORD),L"unknown disk does not qualify");
+  P suggested=root;
+  summary(a,{},&suggested);check(suggested.empty(),L"small extraction has no disk hint");
+  Archive sample;sample.file=a.file;sample.files.resize(2);
+  sample.files[0].size=bulkZipBytes;sample.files[1].size=1;
+  suggested=root;summary(sample,{1},&suggested);check(suggested.empty(),L"only selected bytes count");
+  sample.locked=true;suggested=root;summary(sample,{},&suggested);check(suggested.empty(),L"unknown output size");
+ }
  auto simple=unpack(a,out);
  check(fs::exists(simple/L"清单.txt")&&!fs::exists(simple/L"资料"),L"collapse");
  auto folder=unpack(a,out,false,{},false,false,{},menu::Folder);

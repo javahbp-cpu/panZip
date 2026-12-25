@@ -6,15 +6,20 @@ HWND win,listBox,query,progress;
 HINSTANCE appInst;
 S field(HWND w){int n=GetWindowTextLengthW(w);S s(n+1,0);GetWindowTextW(w,s.data(),n+1);s.resize(n);return s;}
 void warning(S s,HWND w=nullptr){MessageBoxW(w?w:win,s.c_str(),L"panZip",MB_OK|MB_ICONWARNING);}
-P pickFolder(S title,P initial={},HWND owner=win,const S& summary={}){
+P pickFolder(S title,P initial={},HWND owner=win,const S& summary={},const P& alternate={}){
  IFileOpenDialog* dialog=nullptr;P path;
  if(SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog)))){
   dialog->SetOptions(FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST);dialog->SetTitle(title.c_str());
   IFileDialogCustomize* custom=nullptr;
   if(!summary.empty()&&SUCCEEDED(dialog->QueryInterface(IID_PPV_ARGS(&custom)))){
-   custom->AddText(1700,summary.c_str());custom->Release();
+   custom->AddText(1700,summary.c_str());
+   if(!alternate.empty())custom->AddText(1701,(L"选 "+alternate.root_name().wstring().substr(0,1)+L" 盘上的文件夹，可减少系统盘写入。").c_str());
+   custom->Release();
   }
   IShellItem* item=nullptr;
+  if(!alternate.empty()&&SUCCEEDED(SHCreateItemFromParsingName(alternate.c_str(),nullptr,IID_PPV_ARGS(&item)))){
+   dialog->AddPlace(item,FDAP_TOP);item->Release();
+  }
   if(!initial.empty()&&SUCCEEDED(SHCreateItemFromParsingName(initial.c_str(),nullptr,IID_PPV_ARGS(&item)))){dialog->SetFolder(item);item->Release();}
   if(SUCCEEDED(dialog->Show(owner))&&SUCCEEDED(dialog->GetResult(&item))){
    PWSTR p=nullptr;if(SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH,&p))){path=p;CoTaskMemFree(p);}item->Release();

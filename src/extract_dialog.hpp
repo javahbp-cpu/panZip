@@ -39,8 +39,50 @@ inline Decision ask(const Conflict& conflict){
  checkpoint();
  return Decision(SendMessageW(win,conflictMessage,0,(LPARAM)&conflict));
 }
+// 盘符不同也可能是同一块盘。只推荐能确认磁盘编号的本地单盘卷。
+inline DWORD diskNumber(wchar_t drive){
+ wchar_t root[]=L"C:\\";root[0]=drive;
+ if(GetDriveTypeW(root)!=DRIVE_FIXED)return MAXDWORD;
+ wchar_t device[]=LR"(\\.\C:)";device[4]=drive;
+ Handle volume(CreateFileW(device,0,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr));
+ VOLUME_DISK_EXTENTS extents{};DWORD size=0;
+ if(volume.h==INVALID_HANDLE_VALUE||
+    !DeviceIoControl(volume,IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,nullptr,0,&extents,sizeof(extents),&size,nullptr)||
+    size<sizeof(extents)||extents.NumberOfDiskExtents!=1)return MAXDWORD;
+ return extents.Extents[0].DiskNumber;
+}
+inline bool separateDisk(DWORD system,DWORD source,DWORD candidate){
+ return system!=MAXDWORD&&candidate!=MAXDWORD&&candidate!=system&&candidate!=source;
+}
+inline P alternateDisk(const P& file,U total){
+ if(total<bulkZipBytes)return {};
+ wchar_t windows[MAX_PATH]{};
+ auto length=GetWindowsDirectoryW(windows,MAX_PATH);
+ if(!length||length>=MAX_PATH||windows[1]!=L':')return {};
+ auto system=diskNumber(windows[0]);
+ if(system==MAXDWORD)return {};
+ wchar_t sourceRoot[MAX_PATH]{};
+ auto source=GetVolumePathNameW(file.c_str(),sourceRoot,MAX_PATH)&&wcslen(sourceRoot)==3
+             ?diskNumber(sourceRoot[0]):MAXDWORD;
+ static auto list=reinterpret_cast<decltype(&GetLogicalDrives)>(
+  GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GetLogicalDrives"));
+ auto drives=list?list():0;
+ for(unsigned i=0;i<26;++i){
+  if(!(drives&(1u<<i)))continue;
+  wchar_t root[]=L"C:\\";root[0]=wchar_t(L'A'+i);
+  if(root[0]==windows[0]||root[0]==sourceRoot[0])continue;
+  auto candidate=diskNumber(root[0]);
+  if(!separateDisk(system,source,candidate))continue;
+  DWORD flags=0;
+  if(!GetVolumeInformationW(root,nullptr,0,nullptr,nullptr,&flags,nullptr,0)||(flags&FILE_READ_ONLY_VOLUME))continue;
+  error_code ec;auto space=fs::space(root,ec);
+  if(!ec&&space.available>=total)return root;
+ }
+ return {};
+}
 // 复用系统目录选择器。只列出计划的顶层结果，路径最终以磁盘上的重名处理为准。
-inline S summary(const Archive& a,const vector<int>& selected){
+inline S summary(const Archive& a,const vector<int>& selected,P* alternate=nullptr){
+ if(alternate)alternate->clear();
  if(a.locked)return L"文件名已加密，输入密码后才能读取目录。";
  S top;bool many=false,folder=false;U total=0;size_t count=0;
  auto visit=[&](const Entry& e){
@@ -55,6 +97,7 @@ inline S summary(const Archive& a,const vector<int>& selected){
  if(selected.empty()){for(auto& e:a.files)visit(e);}
  else for(auto i:selected)visit(a.files.at(i));
  if(many)top=volumes::stem(a);
+ if(alternate)*alternate=alternateDisk(a.file,total);
  if(top.size()>40)top=top.substr(0,26)+L"…"+top.substr(top.size()-10);
  return L"解压后   "+top+((folder||many)?L"\\":L"")+L"       "+to_wstring(count)+L" 个文件    "+sizeText(total);
 }

@@ -515,7 +515,12 @@ void command(int id){
  }
  if(id==TEST||id==EXTRACT||id==QUICK||id==CHOSEN||id==COMPAT||id==SCANNED){
   vector<int> selected;if(id==CHOSEN){selected=expanded();if(selected.empty()){warning(L"请先选中要提取的项目。");return;}}
-  P parent=a->file.parent_path();if(id!=TEST&&id!=QUICK)parent=pickFolder(L"选择解压位置",parent,win,extractionUI::summary(*a,selected));
+  P parent=a->file.parent_path();
+  if(id!=TEST&&id!=QUICK){
+   P alternate;
+   auto summary=extractionUI::summary(*a,selected,&alternate);
+   parent=pickFolder(L"选择解压位置",parent,win,summary,alternate);
+  }
   if(parent.empty())return;
   begin(id==TEST?L"测试":L"解压",[=](Result& r){
    if(id==SCANNED)scan(a->file);
