@@ -6,8 +6,8 @@
   "manifest_sha256": "a7fc2f1c7543766a4192c3657c7ee4035ef344fd299a47d3e53f63f24c65e09d",
   "zip": {
     "panZip": {
-      "exe_sha256": "6d1c00998df45148498e03f8053edcc26af5f9f91e76c16cc252d6a7bdefc574",
-      "seconds": 0.067969,
+      "exe_sha256": "d0b25d0293045f2974993b29cb24d010a64b32459f481fad523d5d368c8e98ac",
+      "seconds": 0.084594,
       "bytes": 47504230
     }
   }

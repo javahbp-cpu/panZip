@@ -125,8 +125,13 @@ void testShell(const P& root){
  }
  cmd->Release();plain->Release();archives->Release();only->Release();
  check(unload()==S_OK,L"unload");FreeLibrary(mod);
- for(int i=0;i<100&&!fs::exists(work/L"received");i++)Sleep(30);
- check(read(work/L"received")==utf8(a.wstring()+L"\n"+b.wstring()),L"argv");
+ // 子进程重命名后文件可能短暂被占用。沿用原超时，只在读到数据后校验完整参数。
+ string received;
+ for(int i=0;i<100;++i){
+  if(fs::exists(work/L"received")&&!(received=read(work/L"received")).empty())break;
+  Sleep(30);
+ }
+ check(received==utf8(a.wstring()+L"\n"+b.wstring()),L"argv");
  // 参数文件就绪时，测试子进程可能仍在退出，等它释放 EXE 后再验证移除。
  auto pid=stoul(read(work/L"child.pid"));
  Handle child(OpenProcess(SYNCHRONIZE,FALSE,pid));

@@ -118,6 +118,10 @@ def sample(handle, buffer, volume, work, seconds, cmd=None):
     if errors:
         raise errors[0]
     report['read4k'] = summary(reads)
+    # A synchronous read can span several probe intervals. Count it once and
+    # keep its excess time as well, without manufacturing missing samples.
+    report['read4k']['over100ms_per_minute'] = round(report['read4k']['over100ms'] * 60 / report['seconds'], 2)
+    report['read4k']['excess_over100ms_ms'] = round(sum(max(0, value - 100) for value in reads), 3)
     if late:
         report['wake20ms_delay'] = summary(late)
     return report

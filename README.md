@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
-  Windows x64 · 4.15 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.0.1 说明与校验值</a>
+  Windows x64 · 3.86 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.1.0 说明与校验值</a>
 </p>
 
 <p align="center">
@@ -167,13 +167,13 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 <a id="benchmark"></a>
 
-## 压缩和解压速度实测（3.1.0 开发版）
+## panZip 3.1.0 压缩和解压实测
 
-同样的 256 个文件，打成 16 组的 7Z 后，解压耗时从 3.0.1 的 369 毫秒降到 **152 毫秒**。如果所有文件都压在一个固实组里，耗时从 404 毫秒降到 389 毫秒。两版各测 6 轮，取中位数。
+把 256 个文件打成含 16 个独立压缩组的 7Z，解压用时从 3.0.1 的 431 毫秒降到 **163 毫秒**。两版各测 6 轮，取中位数。同一固实组内的文件仍按顺序解压。
 
 [![panZip 3.1.0、Bandizip、7-Zip 和 WinRAR 压缩与解压用时，越短越快](./assets/benchmark.svg)](./benchmarks/README.md)
 
-图中对比的是 3.1.0 开发初版和其他三款软件在同一台电脑、同一样本上的首次计时。[查看新版 20.15 GiB 大包复测、读盘延迟和原始数据](./benchmarks/README.md)
+图中采用各款软件在同一台电脑、同一样本上的首次计时。[查看 20.15 GiB 大包的四次实测、读盘延迟和原始数据](./benchmarks/README.md)
 
 ## 支持的压缩格式
 
@@ -189,7 +189,7 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 - **ZIP / ZIP64**　常规 ZIP 的独立文件可并行解压，最多设置 64 个解码线程。单个大文件按块处理。文件数量、大小或偏移超出经典 ZIP 的范围时，创建压缩包会自动使用 ZIP64。
 - **大 ZIP**　压缩包或解压内容达到 2 GiB 时，自动模式最多用 4 个线程解码，1 个线程顺序写盘。程序根据可用内存和磁盘负载调整写入速度。
-- **7Z**　panZip 可以直接创建和提取普通 7Z。3.1.0 开发版支持并行解压多个独立的 LZMA 或 LZMA2 压缩组，最多同时处理 4 组。同一固实组里的文件仍需按顺序解码。ZIP 线程设置不影响 7Z。
+- **7Z**　panZip 可以直接创建和提取普通 7Z。3.1.0 支持并行解压多个独立的 LZMA 或 LZMA2 压缩组，最多同时处理 4 组。同一固实组里的文件仍需按顺序解码。ZIP 线程设置不影响 7Z。
 - **TAR 和 GZIP**　直接按流读写。处理 TAR.GZ、TAR.XZ 和 TAR.BZ2 时，无需在临时目录放一份完整 TAR。
 
 加密压缩、分卷、部分编码和编辑操作会用到内置兼容组件，正常退出后清理。电脑上无需另装 7-Zip 或 Java。[完整使用说明](./使用说明.txt) · [格式与测试记录](./功能对照与实测.txt)
@@ -261,6 +261,7 @@ panZip 默认在打开主窗口时检查更新，之后每 30 分钟检查一次
 
 可以，不用逐版安装。第一次升级时，提示方式取决于你现在用的版本。
 
+- **3.0.1 起**　可以先看更新内容和下载大小，再决定是否下载。
 - **2.4.2 至 3.0.0**　先询问是否下载，旧提示框里没有更新摘要。
 - **1.6.0 至 2.4.1**　开启自动更新后会在后台下载，正常退出时安装。
 - **1.5 及更早版本**　请[下载最新版](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe)，关闭旧程序后使用新文件。

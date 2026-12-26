@@ -3,7 +3,7 @@
   "python": "3.13.15",
   "logical_cpus": 24,
   "exe_sha256": {
-    "panZip": "6d1c00998df45148498e03f8053edcc26af5f9f91e76c16cc252d6a7bdefc574"
+    "panZip": "d0b25d0293045f2974993b29cb24d010a64b32459f481fad523d5d368c8e98ac"
   },
   "winrar_background": false,
   "file_count": 256,
@@ -20,7 +20,7 @@
             "panZip"
           ],
           "seconds": {
-            "panZip": 0.084878
+            "panZip": 0.116648
           }
         },
         {
@@ -29,12 +29,12 @@
             "panZip"
           ],
           "seconds": {
-            "panZip": 0.087016
+            "panZip": 0.081934
           }
         }
       ],
       "median_seconds": {
-        "panZip": 0.087016
+        "panZip": 0.081934
       }
     },
     "7z": {
@@ -47,7 +47,7 @@
             "panZip"
           ],
           "seconds": {
-            "panZip": 0.431738
+            "panZip": 0.38533
           }
         },
         {
@@ -56,12 +56,12 @@
             "panZip"
           ],
           "seconds": {
-            "panZip": 0.38815
+            "panZip": 0.382147
           }
         }
       ],
       "median_seconds": {
-        "panZip": 0.38815
+        "panZip": 0.382147
       }
     }
   },
