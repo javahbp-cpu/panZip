@@ -532,35 +532,42 @@ inline Archive inspect(std::istream& source,Limits limits={}){
 using Writer=std::function<void(size_t,const Byte*,size_t)>;
 using Producer=std::function<void(const Sink&)>;
 using Pipeline=std::function<void(const Producer&,const Sink&)>;
+inline bool wanted(const Folder& f,const std::vector<bool>& selected){
+ return std::any_of(f.parts.begin(),f.parts.end(),[&](const Part& p){return selected[p.file];});
+}
+inline void extractFolder(std::istream& source,const Archive& archive,const Folder& f,
+                          const std::vector<bool>& selected,const Writer& write,
+                          const std::function<void()>& poll,const Pipeline& pipe={}){
+ const bool sharedCrc=f.parts.size()==1&&f.crc&&f.parts[0].crc==f.crc;
+ size_t index=0;Size offset=0;Crc fileCrc;
+ auto finish=[&]{
+  while(index<f.parts.size()&&offset==f.parts[index].size){
+   if(!sharedCrc)verify(f.parts[index].crc,fileCrc);
+   ++index;offset=0;fileCrc={};
+  }
+ };
+ Sink consume=[&](const Byte* data,size_t n){
+  if(poll)poll();
+  while(n){
+   finish();require(index<f.parts.size());
+   auto& part=f.parts[index];
+   size_t count=size_t(std::min<Size>(n,part.size-offset));
+   if(part.crc&&!sharedCrc)fileCrc.add(data,count);
+   if(selected[part.file])write(part.file,data,count);
+   offset+=count;data+=count;n-=count;
+  }
+ };
+ if(pipe&&f.raw>=(4u<<20)){
+  pipe([&](const Sink& send){decodeFolder(source,f,archive.limits,send,poll);},consume);
+ }else decodeFolder(source,f,archive.limits,consume,poll);
+ finish();require(index==f.parts.size());
+}
 inline void extract(std::istream& source,const Archive& archive,const std::vector<bool>& selected,
                     const Writer& write,const std::function<void()>& poll={},const Pipeline& pipe={}){
  require(selected.size()==archive.files.size());
  for(const auto& f:archive.folders){
   if(poll)poll();
-  if(std::none_of(f.parts.begin(),f.parts.end(),[&](const Part& p){return selected[p.file];}))continue;
-  const bool sharedCrc=f.parts.size()==1&&f.crc&&f.parts[0].crc==f.crc;
-  size_t index=0;Size offset=0;Crc fileCrc;
-  auto finish=[&]{
-   while(index<f.parts.size()&&offset==f.parts[index].size){
-    if(!sharedCrc)verify(f.parts[index].crc,fileCrc);
-    ++index;offset=0;fileCrc={};
-   }
-  };
-  Sink consume=[&](const Byte* data,size_t n){
-   if(poll)poll();
-   while(n){
-    finish();require(index<f.parts.size());
-    auto& part=f.parts[index];
-    size_t count=size_t(std::min<Size>(n,part.size-offset));
-    if(part.crc&&!sharedCrc)fileCrc.add(data,count);
-    if(selected[part.file])write(part.file,data,count);
-    offset+=count;data+=count;n-=count;
-   }
-  };
-  if(pipe&&f.raw>=(4u<<20)){
-   pipe([&](const Sink& send){decodeFolder(source,f,archive.limits,send,poll);},consume);
-  }else decodeFolder(source,f,archive.limits,consume,poll);
-  finish();require(index==f.parts.size());
+  if(wanted(f,selected))extractFolder(source,archive,f,selected,write,poll,pipe);
  }
 }
 } // namespace fengzip::seven

@@ -1,0 +1,277 @@
+{
+  "windows": "10.0.26300",
+  "python": "3.13.15",
+  "logical_cpus": 24,
+  "exe_sha256": {
+    "panZip previous": "27f47942ed8f0c93470762564c44570c16d7b677c82053db237468b1a1c5d847",
+    "panZip": "6d1c00998df45148498e03f8053edcc26af5f9f91e76c16cc252d6a7bdefc574"
+  },
+  "winrar_background": false,
+  "file_count": 256,
+  "bytes": 134217728,
+  "manifest_sha256": "a7fc2f1c7543766a4192c3657c7ee4035ef344fd299a47d3e53f63f24c65e09d",
+  "archives": {
+    "zip": {
+      "bytes": 45303201,
+      "sha256": "172d927170922c1cc73f8056a25fa8d429479224d76d9394b7ee8b274b4c3268",
+      "rounds": [
+        {
+          "warmup": true,
+          "order": [
+            "panZip",
+            "panZip previous"
+          ],
+          "seconds": {
+            "panZip": 0.112692,
+            "panZip previous": 0.091194
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip previous",
+            "panZip"
+          ],
+          "seconds": {
+            "panZip previous": 0.084504,
+            "panZip": 0.27326
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip",
+            "panZip previous"
+          ],
+          "seconds": {
+            "panZip": 0.423042,
+            "panZip previous": 0.090497
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip previous",
+            "panZip"
+          ],
+          "seconds": {
+            "panZip previous": 0.081067,
+            "panZip": 0.081116
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip",
+            "panZip previous"
+          ],
+          "seconds": {
+            "panZip": 0.080154,
+            "panZip previous": 0.082343
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip previous",
+            "panZip"
+          ],
+          "seconds": {
+            "panZip previous": 0.087007,
+            "panZip": 0.087406
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip",
+            "panZip previous"
+          ],
+          "seconds": {
+            "panZip": 0.082061,
+            "panZip previous": 0.084175
+          }
+        }
+      ],
+      "median_seconds": {
+        "panZip previous": 0.084339,
+        "panZip": 0.084733
+      }
+    },
+    "7z": {
+      "bytes": 36175553,
+      "sha256": "826a78bf76f503aae1a3689f112f434f6808a60dba5a5f8b016fd316bc9c5558",
+      "rounds": [
+        {
+          "warmup": true,
+          "order": [
+            "panZip",
+            "panZip previous"
+          ],
+          "seconds": {
+            "panZip": 0.411903,
+            "panZip previous": 0.399904
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip previous",
+            "panZip"
+          ],
+          "seconds": {
+            "panZip previous": 0.459018,
+            "panZip": 0.40434
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip",
+            "panZip previous"
+          ],
+          "seconds": {
+            "panZip": 0.389633,
+            "panZip previous": 0.403738
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip previous",
+            "panZip"
+          ],
+          "seconds": {
+            "panZip previous": 0.456637,
+            "panZip": 0.388717
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip",
+            "panZip previous"
+          ],
+          "seconds": {
+            "panZip": 0.38571,
+            "panZip previous": 0.405122
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip previous",
+            "panZip"
+          ],
+          "seconds": {
+            "panZip previous": 0.398486,
+            "panZip": 0.385049
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip",
+            "panZip previous"
+          ],
+          "seconds": {
+            "panZip": 0.391699,
+            "panZip previous": 0.402593
+          }
+        }
+      ],
+      "median_seconds": {
+        "panZip previous": 0.40443,
+        "panZip": 0.389175
+      }
+    },
+    "groups.7z": {
+      "bytes": 37371566,
+      "sha256": "d62a5a3308d6b2413a2abdded7c6fb6328824fa6b71518dabdc462f9f76d641f",
+      "rounds": [
+        {
+          "warmup": true,
+          "order": [
+            "panZip",
+            "panZip previous"
+          ],
+          "seconds": {
+            "panZip": 0.154256,
+            "panZip previous": 0.360377
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip previous",
+            "panZip"
+          ],
+          "seconds": {
+            "panZip previous": 0.354991,
+            "panZip": 0.146728
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip",
+            "panZip previous"
+          ],
+          "seconds": {
+            "panZip": 0.146087,
+            "panZip previous": 0.356102
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip previous",
+            "panZip"
+          ],
+          "seconds": {
+            "panZip previous": 0.36881,
+            "panZip": 0.150978
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip",
+            "panZip previous"
+          ],
+          "seconds": {
+            "panZip": 0.224633,
+            "panZip previous": 0.491434
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip previous",
+            "panZip"
+          ],
+          "seconds": {
+            "panZip previous": 0.394995,
+            "panZip": 0.283577
+          }
+        },
+        {
+          "warmup": false,
+          "order": [
+            "panZip",
+            "panZip previous"
+          ],
+          "seconds": {
+            "panZip": 0.153537,
+            "panZip previous": 0.368685
+          }
+        }
+      ],
+      "median_seconds": {
+        "panZip previous": 0.368748,
+        "panZip": 0.152257
+      }
+    }
+  },
+  "packager_sha256": "dc0493429fe28136fcb177a0e77c9875cbb3b0bff5f2f8eeba4df302e98cef76"
+}

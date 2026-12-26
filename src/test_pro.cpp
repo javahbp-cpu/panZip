@@ -168,6 +168,57 @@ void testSevenLevels(const P& dir){
  }
  cout<<"Native 7z: 0/1/3/5/7/9, substream checksums, shared sizes and external decoding PASS"<<endl;
 }
+void testSevenGroups(const P& dir){
+ namespace sz=fengzip::seven;
+ auto source=dir/L"groups";fs::create_directories(source);
+ for(int i=0;i<6;i++)write(source/(to_wstring(i)+L".bin"),string(3u<<20,char('a'+i)));
+ auto a=inspect(pack({source},dir/L"groups.7z"));
+ check(a.seven&&a.seven->folders.size()==3,L"three native 7Z groups");
+ auto& archive=*a.seven;
+ vector<bool> selected(archive.files.size(),true);
+ vector<const sz::Folder*> groups;
+ auto plan=[&](U ram){return sevenWin::groupWorkers(archive,selected,groups,ram);};
+ check(plan(16ull<<30)==min(3u,max(1u,thread::hardware_concurrency()))&&groups.size()==3,L"7Z concurrency");
+ check(plan(16u<<20)==1&&groups.size()==3,L"limited memory, no duplicate groups");
+ bool rejected=false;
+ selected.pop_back();
+ try{plan(1);}catch(const sz::Invalid&){rejected=true;}
+ check(rejected,L"short selection");
+ selected.assign(a.files.size(),false);
+ vector<int> subset;
+ for(int i:{0,2}){
+  const auto& parts=archive.folders.at(i).parts;
+  check(parts.size()==2,L"partial solid group");
+  selected.at(parts[1].file)=true;subset.push_back(int(parts[1].file));
+  if(!i)check(plan(16ull<<30)==1,L"single selected group");
+ }
+ plan(16ull<<30);
+ check(groups.size()==2,L"skip unselected group");
+ auto root=dir/L"group-out";unpack(a,root,false,subset);
+ size_t seen=0;
+ for(auto& file:fs::recursive_directory_iterator(root))if(file.is_regular_file()){
+  ++seen;auto path=file.path();
+  check(read(path)==read(source/path.filename()),L"selected 7Z data");
+ }
+ check(seen==2&&doneBytes==(6u<<20),L"selected 7Z sizes and progress");
+ // 未选的同组文件也要做 CRC 校验。任意线程失败都不应留下可见成品。
+ auto damaged=make_shared<sz::Archive>(archive);
+ auto& sum=damaged->folders[2].parts[0].crc;
+ check(sum.has_value(),L"member CRC");*sum^=1;
+ auto broken=a;broken.seven=damaged;
+ rejected=false;auto bad=dir/L"group-bad";
+ try{unpack(broken,bad,false,subset);}catch(const sz::Invalid&){rejected=true;}
+ check(rejected&&fs::is_empty(bad),L"unselected member corruption not published");
+ cancelTask=true;
+ bool stopped=false;
+ try{
+  ifstream in(a.file,ios::binary);
+  sevenWin::parallelGroups(a,root,true,selected,groups,2,in);
+ }catch(const S& reason){stopped=reason==L"操作已取消";}
+ cancelTask=false;
+ check(stopped,L"cancel parallel groups and join");
+ cout<<"7Z independent groups, low memory, partial selection, CRC and cancellation PASS"<<endl;
+}
 void testIndex(const P& dir){
  namespace s=archiveSearch;
  auto root=dir/L"index-data",src=dir/L"index-items";fs::create_directories(root);fs::create_directories(src);
@@ -413,6 +464,25 @@ int wmain(int argc,wchar_t** argv){
    check(!adaptive.pressure&&adaptive.stalls>0,L"do not forget completed stalls");
    adaptive.observeRead(2.5,0.0004);
    check(!adaptive.stalls,L"release write budget after latency recovers");
+   {
+    ZipDiskModel disk;disk.fast=true;
+    disk.feedback(disk.period,true,true);
+    disk.observeRead(0.1,0.1);
+    check(!disk.deferWrites(),L"one long read does not trigger background mode");
+    disk.observeRead(0.1,0.1);
+    check(disk.deferWrites(),L"repeated slow reads on busy SSD");
+    disk.fast=false;check(!disk.deferWrites(),L"preserve spindle scheduling");
+    disk.fast=true;disk.feedback(0.2,false,false);
+    check(!disk.deferWrites(),L"resume immediately on idle disk");
+    auto before=GetThreadPriority(GetCurrentThread());
+    try{
+     ZipDiskPriority priority;
+     priority.update(true);priority.update(true);priority.update(false);
+     check(!priority.active,L"background mode is paired");
+     priority.update(true);throw S(L"cancel");
+    }catch(const S& reason){if(reason!=L"cancel")throw;}
+    check(GetThreadPriority(GetCurrentThread())==before,L"restore priority on exception");
+   }
    adaptive.busy=true;adaptive.waiter.timer.close();
    bool waited=false;
    adaptive.yieldDisk(adaptive.chunk,0.006,[&](DWORD ms){waited=ms>0;});
@@ -449,6 +519,31 @@ int wmain(int argc,wchar_t** argv){
    check(refused,L"large write must be split");
    ZipWriteQueue queue;
    check(queue.fits(queue.limit+1),L"oversized entry alone");
+   check(queue.limit<=ZipReader::bufferLimit,L"bounded by one maximum decoded entry");
+   {
+    Entry boundary{};boundary.method=L"Deflate";
+    boundary.size=boundary.packed=ZipReader::bufferLimit/2;
+    check(!ZipReader::streaming(boundary,true),L"combined buffers fit");
+    ++boundary.packed;
+    check(ZipReader::streaming(boundary,true)&&!ZipReader::streaming(boundary),L"stream combined buffers only in bulk");
+    boundary.method=L"Store";boundary.size=boundary.packed;
+    check(!ZipReader::streaming(boundary,true),L"stored entry shares one buffer");
+   }
+   {
+    ZipWriteQueue accounting;accounting.limit=16*MiB;accounting.direct=true;
+    Entry deflated{},stored{};
+    deflated.size=9*MiB;deflated.packed=6*MiB;deflated.method=L"Deflate";
+    stored.size=stored.packed=4*MiB;stored.method=L"Store";
+    vector<const Entry*> batch{&deflated,&stored};
+    check(accounting.claim(batch)==&deflated&&!accounting.fits(accounting.cost(stored)),L"charge both decode buffers");
+    accounting.submit({&deflated,{}});
+    check(accounting.fits(accounting.cost(stored))&&accounting.claim(batch)==&stored,L"reclaim released input before writing");
+    accounting.submit({&stored,{}});
+    for(auto entry:batch){
+     check(accounting.take().entry==entry,L"queued item order");accounting.release(*entry);
+    }
+    check(!accounting.reserved&&!accounting.active,L"return each reservation exactly once");
+   }
    queue.active=1;queue.reserved=queue.limit;
    check(!queue.fits(1),L"bounded queue");
    cancelTask=true;bool stopped=false;
@@ -572,10 +667,30 @@ int wmain(int argc,wchar_t** argv){
    writeOnly.close();check(fs::remove(path),L"release mapped output");
    cout<<"Bulk ZIP priority, auto/manual workers, mapped store/deflate, exact length, CRC, truncated/trailing input, write-only fallback PASS"<<endl;
   }
+  {
+   // 单个输入或输出都不超过 64 MiB，但合计超限。模拟大包里的一个待续解文件。
+   auto src=dir/L"combined.bin";
+   string bytes(ZipReader::bufferLimit-123,'X');bytes.back()='Y';write(src,bytes);
+   auto a=inspect(pack({src},dir/L"combined.zip"));
+   auto& e=a.files.front();a.diskSize=bulkZipBytes;
+   check(!ZipReader::streaming(e)&&ZipReader::streaming(e,true),L"combined input and output exceed budget");
+   auto dest=dir/L"combined";fs::create_directory(dest);
+   write(dest/e.name,bytes.substr(0,2*deflateStream::block));
+   ZipPartial partial;atomic<U> reused=0;partial.reused=&reused;
+   partial.sizes[&e]=2*deflateStream::block;doneBytes=0;
+   fastExtract(a,{&e},dest,false,&partial);
+   check(doneBytes==e.size&&reused==2*deflateStream::block&&read(dest/e.name)==bytes,L"pipelined bulk prefix and exact tail");
+   auto bad=e;bad.crc^=1;
+   auto invalid=dir/L"combined-bad";bool rejected=false;
+   try{fastExtract(a,{&bad},invalid,false);}catch(const S& reason){rejected=reason.starts_with(L"CRC");}
+   check(rejected&&fs::is_empty(invalid),L"pipelined CRC rejected, output removed");
+   cout<<"Bulk ZIP streaming threshold, aligned prefix reuse, exact tail and CRC cleanup PASS"<<endl;
+  }
   write(source/L"说明.txt","original\n");write(source/L"auxiliary.bin","123");write(dir/L"added.txt","new");
   testSearch(dir,source);
   testIndex(dir);
   testSevenLevels(dir);
+  testSevenGroups(dir);
   auto key=make_shared<Secret>();key->value=L"TestOnly-中文-AES-42";
   for(S ext:{L".zip",L".7z"}){
    key->value=ext==L".zip"?L"TestOnly-AES-42":L"TestOnly-中文-AES-42";

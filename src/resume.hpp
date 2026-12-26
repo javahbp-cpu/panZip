@@ -24,7 +24,7 @@ inline void directory(const P& path){
  check(attr!=INVALID_FILE_ATTRIBUTES&&(attr&FILE_ATTRIBUTE_DIRECTORY)&&!(attr&FILE_ATTRIBUTE_REPARSE_POINT),
        L"续解目录无效或为链接，请更换保存位置。");
 }
-inline bool intact(const P& path,const Entry& e,vector<unsigned char>& buf,ZipPartial& partial){
+inline bool intact(const P& path,const Entry& e,vector<unsigned char>& buf,ZipPartial& partial,bool bulk){
  Handle h(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
                       FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
  BY_HANDLE_FILE_INFORMATION info{};
@@ -33,7 +33,7 @@ inline bool intact(const P& path,const Entry& e,vector<unsigned char>& buf,ZipPa
        L"续解文件被占用或包含链接，请检查续解目录。");
  U saved=U(info.nFileSizeHigh)<<32|info.nFileSizeLow;
  if(saved!=e.size){
-  if(saved&&saved<e.size&&ZipReader::streaming(e)){partial.sizes.emplace(&e,saved);partial.total+=saved;}
+  if(saved&&saved<e.size&&ZipReader::streaming(e,bulk)){partial.sizes.emplace(&e,saved);partial.total+=saved;}
   return false;
  }
  DWORD crc=0;
@@ -76,7 +76,7 @@ inline vector<const Entry*> remaining(const Archive& a,const P& data,Progress& p
   auto e=it->second;
   if(!e)continue;
   check(e->name==name,L"续解文件名发生变化，请检查目录。");
-  if(!intact(path,*e,buffer,partial)){if(!partial.sizes.contains(e))damaged.push_back(path);continue;}
+  if(!intact(path,*e,buffer,partial,max(a.diskSize,a.bytes)>=bulkZipBytes)){if(!partial.sizes.contains(e))damaged.push_back(path);continue;}
   complete.insert(e);progress.reused++;progress.reusedBytes+=e->size;doneBytes+=e->size;
  }
  vector<const Entry*> pending;

@@ -25,6 +25,9 @@ inline void support(bool ok){if(!ok)throw Unsupported("不支持此 7Z 编码或
 struct Crc {
  Word value=~Word(0);
  void add(const Byte* p,size_t count){
+#ifdef PANZIP_CRC32
+  if(count)value=~PANZIP_CRC32(~value,p,count);
+#else
   static const auto table=[]{
    std::array<std::array<Word,256>,8> t{};
    for(Word i=0;i<256;++i){
@@ -47,6 +50,7 @@ struct Crc {
   }
   while(count--)v=table[0][(v^*p++)&255]^(v>>8);
   value=v;
+#endif
  }
  Word get()const{return ~value;}
 };
@@ -54,7 +58,7 @@ struct Crc {
 // 限定压缩流边界，禁止损坏的块借用后续块或文件头中的数据。
 class Input {
  std::istream& file;
- Buffer buf=Buffer(262144);
+ Buffer buf;
  size_t pos=0,end=0;
  Size left;
  bool checksum;
@@ -65,12 +69,19 @@ class Input {
  }
 public:
  Crc crc;
- Input(std::istream& src,Size offset,Size length,bool checkCrc=false):file(src),left(length),checksum(checkCrc){
+ Input(std::istream& src,Size offset,Size length,bool checkCrc=false):file(src),
+  buf(size_t(std::min<Size>(length,262144))),left(length),checksum(checkCrc){
   require(offset<=INT64_MAX&&bool(file.seekg(std::streamoff(offset))));
  }
  Size remaining()const{return left;}
- const Byte* window(size_t n)const{return end-pos>=n?buf.data()+pos:nullptr;}
- void consume(size_t n){pos+=n;left-=n;}
+ // 只借出当前编码块以内的连续字节。用完这段后才能再次填充缓冲区。
+ const Byte* takeWindow(Size limit,const Byte*& until){
+  if(pos==end)fill();
+  auto first=buf.data()+pos;
+  size_t n=size_t(std::min<Size>(end-pos,limit));
+  pos+=n;left-=n;until=first+n;
+  return first;
+ }
  Byte take(){
   if(pos==end)fill();
   --left;return buf[pos++];
@@ -100,7 +111,15 @@ class Range {
  Input& in;
  Size stop;
  Word code=0,width=~Word(0);
- Byte next(){require(in.remaining()>stop);return in.take();}
+ const Byte* cursor=nullptr;
+ const Byte* end=nullptr;
+ Byte next(){
+  if(cursor==end){
+   require(in.remaining()>stop);
+   cursor=in.takeWindow(in.remaining()-stop,end);
+  }
+  return *cursor++;
+ }
  void normalize(){
   if(width<(1u<<24)){width<<=8;code=(code<<8)|next();}
  }
@@ -110,30 +129,30 @@ public:
   for(int i=0;i<4;i++)code=(code<<8)|next();
   require(code<width);
  }
- bool finished()const{return code==0&&in.remaining()==stop;}
+ bool finished()const{return code==0&&cursor==end&&in.remaining()==stop;}
  unsigned bit(Prob& p){
   Word prob=p,threshold=(width>>11)*prob;
   unsigned one=code>=threshold;
   if(one){code-=threshold;width-=threshold;p-=prob>>5;}else{width=threshold;p+=(2048-prob)>>5;}
   normalize();return one;
  }
- // 解一个字面量最多取 8 个字节。块尾不足时仍逐字节检查。
- template<unsigned Depth=0> PANZIP_INLINE Byte literal(Prob* probs,unsigned node=1){
-  auto start=in.window(8);
-  if(!start||in.remaining()-stop<8){
-   while(node<256)node=2*node+bit(probs[node]);
-   return Byte(node);
+ // 字面量、匹配长度和距离槽共用正向概率树。每位最多补一个字节，窗口末尾逐位检查。
+ template<unsigned Bits,unsigned Depth=0> PANZIP_INLINE unsigned forward(Prob* probs,unsigned node=1){
+  static_assert(Depth<Bits&&Bits<=8);
+  if(size_t(end-cursor)<Bits-Depth){
+   while(node<(1u<<Bits))node=2*node+bit(probs[node]);
+   return node-(1u<<Bits);
   }
-  auto ptr=start;
+  auto ptr=cursor;
   Word c=code,w=width,prob=probs[node];
   #ifdef __clang__
   #pragma clang loop unroll(full)
   #endif
-  for(unsigned i=Depth;i<8;i++){
+  for(unsigned i=Depth;i<Bits;i++){
    Word threshold=(w>>11)*prob;
    // 同时读入两个子节点，让下一位的概率读取不必等当前位解完。
    Word children=0;
-   if(i<7)std::memcpy(&children,probs+2*node,4);
+   if(i+1<Bits)std::memcpy(&children,probs+2*node,4);
    unsigned zero=c<threshold;
    Word lo=c-threshold,hi=w-threshold;
    c=zero?c:lo;w=zero?threshold:hi;
@@ -146,8 +165,8 @@ public:
    node=2*node+unsigned(!zero);
    if(w<(1u<<24)){c=(c<<8)|*ptr++;w<<=8;}
   }
-  in.consume(size_t(ptr-start));code=c;width=w;
-  return Byte(node);
+  cursor=ptr;code=c;width=w;
+  return node-(1u<<Bits);
  }
  Word direct(unsigned bits){
   Word n=0;
@@ -159,22 +178,22 @@ public:
   }
   return n;
  }
- unsigned tree(Prob* probs,unsigned bits,bool reverse=false){
+ unsigned reverse(Prob* probs,unsigned bits){
   unsigned node=1,result=0;
   for(unsigned i=0;i<bits;i++){
    unsigned b=bit(probs[node]);node=2*node+b;
-   if(reverse)result|=b<<i;
+   result|=b<<i;
   }
-  return reverse?result:node-(1u<<bits);
+  return result;
  }
 };
 
 struct LengthModel{
  Prob choice[2],low[16][8],mid[16][8],high[256];
  unsigned read(Range& coder,unsigned position){
-  if(!coder.bit(choice[0]))return 2+coder.tree(low[position],3);
-  if(!coder.bit(choice[1]))return 10+coder.tree(mid[position],3);
-  return 18+coder.tree(high,8);
+  if(!coder.bit(choice[0]))return 2+coder.forward<3>(low[position]);
+  if(!coder.bit(choice[1]))return 10+coder.forward<3>(mid[position]);
+  return 18+coder.forward<8>(high);
  }
 };
 struct Model{
@@ -197,12 +216,12 @@ struct Model{
  }
  // 距离按从零开始的偏移编码，0 表示复制前一个字节。
  Word distance(Range& r,unsigned length){
-  unsigned slot=r.tree(slots[std::min(length-2,3u)],6);
+  unsigned slot=r.forward<6>(slots[std::min(length-2,3u)]);
   if(slot<4)return slot;
   unsigned bits=slot/2-1;
   Word prefix=Word(2+(slot&1))<<bits;
-  if(slot<14)return prefix+r.tree(suffix[slot-4],bits,true);
-  return prefix+(r.direct(bits-4)<<4)+r.tree(align,4,true);
+  if(slot<14)return prefix+r.reverse(suffix[slot-4],bits);
+  return prefix+(r.direct(bits-4)<<4)+r.reverse(align,4);
  }
 };
 
@@ -265,7 +284,7 @@ class Lz {
   unsigned index=((unsigned(position)&((1u<<lp)-1))<<lc)+(previous>>(8-lc));
   Prob* p=literals.data()+index*768;
   unsigned node=1;
-  if(state<7)return r.literal(p);
+  if(state<7)return Byte(r.forward<8>(p));
   {
    unsigned guide=prior(recent[0]);
    while(node<256){
@@ -275,9 +294,9 @@ class Lz {
    }
   }
   // 导引字节较早失配时，剩余位也可沿普通字面量树连续解码。
-  if(node<4)return r.literal<1>(p,node);
-  if(node<8)return r.literal<2>(p,node);
-  if(node<16)return r.literal<3>(p,node);
+  if(node<4)return Byte(r.forward<8,1>(p,node));
+  if(node<8)return Byte(r.forward<8,2>(p,node));
+  if(node<16)return Byte(r.forward<8,3>(p,node));
   while(node<256)node=node*2+r.bit(p[node]);
   return Byte(node);
  }

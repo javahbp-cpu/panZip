@@ -22,7 +22,10 @@
 #include "libdeflate.h"
 #include "shell_actions.hpp"
 #include "parallel.hpp"
+// Windows 已链接 ZIP 的 CRC32 实现，给流式解码也复用它的硬件加速。
+#define PANZIP_CRC32 libdeflate_crc32
 #include "seven.hpp"
+#undef PANZIP_CRC32
 #include "rar.hpp"
 using namespace std;
 namespace fs=std::filesystem;
@@ -272,8 +275,15 @@ struct Stage{
   }
  }
 };
+inline U availablePhysicalMemory(){
+ static auto query=reinterpret_cast<decltype(&GlobalMemoryStatusEx)>(
+  GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GlobalMemoryStatusEx"));
+ MEMORYSTATUSEX st{};st.dwLength=sizeof(st);
+ return query&&query(&st)?st.ullAvailPhys:512ull<<20;
+}
 #include "native_read.hpp"
 #include "rar_win.hpp"
+#include "stream_pipeline.hpp"
 #include "seven_win.hpp"
 #include "zip_directory.hpp"
 #include "lha_writer.hpp"
@@ -369,7 +379,12 @@ struct ZipReader{
   return e.offset+30+where.QuadPart;
  }
  static bool special(const Entry& e){return e.method!=L"Deflate"&&e.method!=L"Store";}
- static bool streaming(const Entry& e){return special(e)||max(e.size,e.packed)>(64ull<<20);}
+ static constexpr U bufferLimit=64ull<<20;
+ static bool streaming(const Entry& e,bool bulk=false){
+  // 大包按同时占用的输入和输出计费，超出队列容量时改为分块解码。
+  return special(e)||max(e.size,e.packed)>bufferLimit||
+         (bulk&&e.method==L"Deflate"&&e.packed>bufferLimit-e.size);
+ }
  void stream(const Entry& e,const deflateStream::Sink& write){
   if(special(e)){
    U bytes=0;DWORD crc=0;
@@ -442,15 +457,6 @@ struct ZipReader{
  }
 };
 constexpr U bulkZipBytes=2ull<<30;
-// 大包解压时给前台应用留出 CPU 时间，离开工作线程时恢复优先级。
-struct ZipBackground {
- int previous;
- bool active;
- explicit ZipBackground(bool enable):previous(enable?GetThreadPriority(GetCurrentThread()):THREAD_PRIORITY_IDLE),
-  active(previous!=THREAD_PRIORITY_ERROR_RETURN&&previous>THREAD_PRIORITY_BELOW_NORMAL&&
-         SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL)){}
- ~ZipBackground(){if(active)SetThreadPriority(GetCurrentThread(),previous);}
-};
 void setZipStamp(HANDLE dest,const Entry& e){
  SYSTEMTIME st{};FILETIME ft,utc;
  if(!e.stamp.empty()&&swscanf(e.stamp.c_str(),L"%hu-%hu-%hu %hu:%hu:%hu",&st.wYear,&st.wMonth,&st.wDay,&st.wHour,&st.wMinute,&st.wSecond)==6&&SystemTimeToFileTime(&st,&ft)&&LocalFileTimeToFileTime(&ft,&utc))SetFileTime(dest,nullptr,nullptr,&utc);

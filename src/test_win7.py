@@ -86,16 +86,22 @@ try:
     assert data.endswith(b'\n') and b'\r' not in data and 1 <= len(changes) <= 3
     assert all(s.strip() == s and 0 < len(s.encode('utf-16le')) <= 72 and '|' not in s for s in changes)
     print('Embedded release notes and version PASS')
-    for ident, file in zip([210, 201, 203, 202, 204], payloads):
+    for ident, file in zip([210, 201, 203, 202, 204, 212], [*payloads, None]):
         resource = ptr(k.FindResourceW(module, ptr(ident), ptr(10)))
         assert resource.value, (file, c.get_last_error())
         length = k.SizeofResource(module, resource)
         raw = c.string_at(k.LockResource(ptr(k.LoadResource(module, resource))), length)
         size, crc = struct.unpack_from('<II', raw)
+        if ident == 212:
+            assert size == 40 + 256 * (1024 + 32)
         decoder = zlib.decompressobj(-15)
         data = decoder.decompress(raw[8:], size+1)
         assert decoder.eof and not decoder.unused_data and not decoder.unconsumed_tail
-        assert len(data) == size and zlib.crc32(data) == crc and data == file.read_bytes(), file
+        assert len(data) == size and zlib.crc32(data) == crc, ident
+        if ident == 212:
+            assert struct.unpack_from('<IiiHHI', data) == (40, 256, 512, 1, 32, 0)
+        else:
+            assert data == file.read_bytes(), file
 finally:
     k.FreeLibrary(module)
 assert (base/'src/manifest.xml').read_bytes() in binary

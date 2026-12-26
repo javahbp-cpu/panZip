@@ -40,9 +40,9 @@ void removeLegacy(const vector<S>& keys){
 P folder(){
  PWSTR raw=nullptr;
  check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)),L"无法获取本地应用目录。");
- P base(raw);CoTaskMemFree(raw);return base/L"panZip"/L"Shell"/L"3.0.1";
+ P base(raw);CoTaskMemFree(raw);return base/L"panZip"/L"Shell"/L"3.1.0";
 }
-constexpr const wchar_t* earlierVersions[]={L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1",L"2.0.2",L"2.1.0",L"2.2.0",L"2.3.0",L"2.3.1",L"2.3.2",L"2.3.3",L"2.4.0",L"2.4.1",L"2.4.2",L"2.4.3",L"2.5.0",L"2.5.1",L"2.5.2",L"2.5.3",L"2.5.4",L"2.5.5",L"2.6.0",L"2.6.1",L"2.7.0",L"2.8.0",L"3.0.0"};
+constexpr const wchar_t* earlierVersions[]={L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1",L"2.0.2",L"2.1.0",L"2.2.0",L"2.3.0",L"2.3.1",L"2.3.2",L"2.3.3",L"2.4.0",L"2.4.1",L"2.4.2",L"2.4.3",L"2.5.0",L"2.5.1",L"2.5.2",L"2.5.3",L"2.5.4",L"2.5.5",L"2.6.0",L"2.6.1",L"2.7.0",L"2.8.0",L"3.0.0",L"3.0.1"};
 P previousFolder(const P& dir){
  if(get(verb,L"ExplorerCommandHandler")!=guid)return {};
  auto dll=P(get(handler));

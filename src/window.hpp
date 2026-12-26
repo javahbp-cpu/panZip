@@ -30,6 +30,12 @@ void resetIcons(){
  if(old)ImageList_Destroy(old);
 }
 HICON logo;
+HICON loadLogo(int size){
+ // 直接使用等像素的 DIB，首屏不必加载系统 PNG 解码器。
+ auto dib=decodeResource(212);
+ auto icon=CreateIconFromResourceEx(reinterpret_cast<BYTE*>(dib.data()),DWORD(dib.size()),TRUE,0x30000,size,size,0);
+ return icon?icon:(HICON)LoadImageW(appInst,MAKEINTRESOURCEW(1),IMAGE_ICON,size,size,0);
+}
 HWND pathBar,statusLine,welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks;
 vector<HWND> buttons;
 shared_ptr<Archive> current;
@@ -881,7 +887,7 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
   pendingRarKey=nullptr;return key;
  };
  INITCOMMONCONTROLSEX common{sizeof(common),ICC_LISTVIEW_CLASSES|ICC_PROGRESS_CLASS};InitCommonControlsEx(&common);
- dpi=screenDpi();logo=(HICON)LoadImageW(inst,MAKEINTRESOURCEW(1),IMAGE_ICON,px(64),px(64),0);
+ dpi=screenDpi();logo=loadLogo(px(64));
  auto action=args.empty()?menu::Root:menu::parse(args.front());
  shellTask=action>=menu::Here&&action<=menu::Separate;
  if(shellTask){

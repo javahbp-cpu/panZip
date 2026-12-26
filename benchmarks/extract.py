@@ -38,7 +38,7 @@ def generate(root):
 
 
 def command(name, exe, archive, output):
-    if name == 'panZip':
+    if name in ('panZip', 'panZip previous'):
         return [exe, '--extract', archive, output]
     if name == 'Bandizip':
         return [exe, 'x', '-y', f'-o:{output}', archive]
@@ -65,7 +65,7 @@ def measure(cmd, work, output, expected):
     return elapsed
 
 
-def benchmark(work, tools, only=False):
+def benchmark(work, tools, only=False, rounds=None):
     source = work / 'input'
     generate(source / 'sample')
     expected = manifest(source)
@@ -78,20 +78,32 @@ def benchmark(work, tools, only=False):
         'archives': {},
     }
     names = ['panZip'] if only else list(tools)
+    formats = FORMATS.copy()
+    if 'panZip previous' in tools:
+        names = ['panZip previous', 'panZip']
+        # 同一份旧版生成独立固实组。固定修改时间，使 7Z 目录也能重现。
+        for path in source.rglob('*'):
+            os.utime(path, (1700000000, 1700000000))
+        formats['groups.7z'] = None
     if only:
         result['packager_sha256'] = result['exe_sha256']['7-Zip']
-        result['exe_sha256'] = {'panZip': result['exe_sha256']['panZip']}
-    for fmt, options in FORMATS.items():
+        result['exe_sha256'] = {k: result['exe_sha256'][k] for k in names}
+    for fmt, options in formats.items():
         arc = work / ('sample.' + fmt)
-        subprocess.run([tools['7-Zip'], 'a', '-bso0', '-mx5', '-mmt=1', '-mtc=off',
-                        '-mtm=off', '-mta=off', *options, arc, 'sample'],
-                       cwd=source, check=True, timeout=300)
+        if options is None:
+            subprocess.run([tools['panZip previous'], '--pack', arc, 'sample'],
+                           cwd=source, check=True, timeout=300)
+        else:
+            subprocess.run([tools['7-Zip'], 'a', '-bso0', '-mx5', '-mmt=1', '-mtc=off',
+                            '-mtm=off', '-mta=off', *options, arc, 'sample'],
+                           cwd=source, check=True, timeout=300)
         samples = {name: [] for name in names}
         info = {'bytes': arc.stat().st_size, 'sha256': sha(arc), 'rounds': []}
         result['archives'][fmt] = info
         # 每个工具预热一次，之后轮换顺序，让各工具在每个位置各跑一次。
-        for index in range(-1, len(names)):
-            order = names[index:] + names[:index]
+        for index in range(-1, rounds or len(names)):
+            offset = index % len(names)
+            order = names[offset:] + names[:offset]
             row = {'warmup': index == -1, 'order': order, 'seconds': {}}
             for name in order:
                 with tempfile.TemporaryDirectory(dir=work) as target:
@@ -114,12 +126,23 @@ if __name__ == '__main__':
     parser.add_argument('--bandizip', type=Path)
     parser.add_argument('--winrar', type=Path)
     parser.add_argument('--panzip-only', action='store_true', help='Use 7-Zip only to create the archives')
+    parser.add_argument('--previous', type=Path, help='Compare against an older panZip and include its multi-group 7Z')
+    parser.add_argument('--rounds', type=int, help='Timed rounds after warm-up')
+    parser.add_argument('--work', type=Path, help='Parent directory for temporary input and output')
     parser.add_argument('--output', type=Path, default=Path('build/benchmark.json'))
     args = parser.parse_args()
+    if args.rounds is not None and args.rounds < 1:
+        parser.error('--rounds must be positive')
+    if args.previous and (not args.panzip_only or args.bandizip or args.winrar):
+        parser.error('Use --previous with --panzip-only and no third-party extractors')
     paths = {'panZip': args.panzip, 'Bandizip': args.bandizip,
              '7-Zip': args.seven, 'WinRAR': args.winrar}
     tools = {name: path.resolve(strict=True) for name, path in paths.items() if path}
+    if args.previous:
+        tools['panZip previous'] = args.previous.resolve(strict=True)
+    if args.output.exists():
+        parser.error('Choose a new output file')
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=args.output.parent.resolve()) as tmp:
-        report = benchmark(Path(tmp), tools, args.panzip_only)
+    with tempfile.TemporaryDirectory(dir=(args.work or args.output.parent).resolve(strict=True)) as tmp:
+        report = benchmark(Path(tmp), tools, args.panzip_only, args.rounds)
     args.output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')

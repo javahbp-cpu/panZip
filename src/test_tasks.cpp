@@ -2,9 +2,37 @@
 #include "main.cpp"
 #include <iostream>
 #include "test_registry.hpp"
+void testLogo(){
+ // 在内存画布上比较浅色、深色背景与不同缩放比例，不依赖桌面截图。
+ auto dib=decodeResource(212);
+ for(int size:{32,48,64,80,96,112,128,160,192,256}){
+  auto original=(HICON)LoadImageW(appInst,MAKEINTRESOURCEW(1),IMAGE_ICON,size,size,0);
+  auto startup=loadLogo(size);
+  // 单独检查快速路径，避免回退到原图标后比较仍通过。
+  auto direct=CreateIconFromResourceEx(reinterpret_cast<BYTE*>(dib.data()),DWORD(dib.size()),TRUE,0x30000,size,size,0);
+  BITMAPINFO info{};info.bmiHeader={sizeof(BITMAPINFOHEADER),size,-size,1,32,BI_RGB};
+  auto dc=CreateCompatibleDC(nullptr);unsigned* pixels=nullptr;
+  auto surface=CreateDIBSection(dc,&info,DIB_RGB_COLORS,reinterpret_cast<void**>(&pixels),nullptr,0);
+  check(original&&startup&&direct&&dc&&surface,L"application icon resources");
+  auto prior=SelectObject(dc,surface);
+  for(unsigned background:{0xff223344u,0xffffffffu}){
+   auto render=[&](HICON icon){
+    fill_n(pixels,size*size,background);
+    check(DrawIconEx(dc,0,0,icon,size,size,0,nullptr,DI_NORMAL)&&GdiFlush(),L"render icon");
+    return vector<unsigned>(pixels,pixels+size*size);
+   };
+   auto a=render(original),b=render(startup);
+   check(b==render(direct),L"startup icon fast path");
+   for(size_t i=0;i<a.size();++i)check(!((a[i]^b[i])&0xffffff),L"startup icon colors");
+  }
+  SelectObject(dc,prior);DeleteObject(surface);DeleteDC(dc);
+  DestroyIcon(original);DestroyIcon(startup);DestroyIcon(direct);
+ }
+ cout<<"Startup icon, original RGB at 10 sizes on light and dark backgrounds PASS"<<endl;
+}
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.0.1"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.1.0"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -724,6 +752,7 @@ int wmain(int argc,wchar_t** argv){
   Stage stage(home);localData::storage()=stage.path/L"state";
   check(leafLess(L"目录\\a.txt",L"b.txt")&&!leafLess(L"目录\\A.txt",L"a.txt")&&
         !leafLess(L"z.txt",L"子目录\\c.txt"),L"file leaf sort");
+  testLogo();
   testAssociations(stage.path);
   testPopup();
   testEvidence();

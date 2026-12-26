@@ -1,0 +1,95 @@
+{
+  "baseline": {
+    "seconds": 10.011577,
+    "writtenMiB": 12.68,
+    "queue": 0,
+    "idlePercent": 97.35,
+    "read4k": {
+      "n": 92,
+      "median_ms": 0.295,
+      "p95_ms": 0.507,
+      "p99_ms": 0.768,
+      "max_ms": 0.768,
+      "over100ms": 0
+    },
+    "wake20ms_delay": {
+      "n": 322,
+      "median_ms": 11.07,
+      "p95_ms": 11.929,
+      "p99_ms": 12.286,
+      "max_ms": 12.556,
+      "over100ms": 0
+    }
+  },
+  "extraction": {
+    "seconds": 162.667035,
+    "writtenMiB": 21847.43,
+    "queue": 1,
+    "idlePercent": 7.9,
+    "peak_commit_MiB": 79.77,
+    "peak_working_set_MiB": 86.07,
+    "read4k": {
+      "n": 1452,
+      "median_ms": 2.429,
+      "p95_ms": 109.903,
+      "p99_ms": 193.733,
+      "max_ms": 369.85,
+      "over100ms": 87
+    },
+    "wake20ms_delay": {
+      "n": 5233,
+      "median_ms": 11.056,
+      "p95_ms": 11.916,
+      "p99_ms": 12.226,
+      "max_ms": 13.679,
+      "over100ms": 0
+    }
+  },
+  "after10s": {
+    "seconds": 10.004912,
+    "writtenMiB": 6.15,
+    "queue": 0,
+    "idlePercent": 98.82,
+    "read4k": {
+      "n": 92,
+      "median_ms": 0.373,
+      "p95_ms": 0.716,
+      "p99_ms": 5.037,
+      "max_ms": 5.037,
+      "over100ms": 0
+    },
+    "wake20ms_delay": {
+      "n": 322,
+      "median_ms": 11.098,
+      "p95_ms": 11.927,
+      "p99_ms": 12.161,
+      "max_ms": 12.305,
+      "over100ms": 0
+    }
+  },
+  "after20s": {
+    "seconds": 10.007155,
+    "writtenMiB": 2.61,
+    "queue": 1,
+    "idlePercent": 99.16,
+    "read4k": {
+      "n": 93,
+      "median_ms": 0.425,
+      "p95_ms": 0.708,
+      "p99_ms": 0.79,
+      "max_ms": 0.79,
+      "over100ms": 0
+    },
+    "wake20ms_delay": {
+      "n": 322,
+      "median_ms": 11.093,
+      "p95_ms": 11.856,
+      "p99_ms": 12.219,
+      "max_ms": 12.384,
+      "over100ms": 0
+    }
+  },
+  "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+  "exe_sha256": "6d1c00998df45148498e03f8053edcc26af5f9f91e76c16cc252d6a7bdefc574",
+  "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1"
+}

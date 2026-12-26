@@ -40,7 +40,7 @@ inline void streamZipEntry(ZipReader& reader,const Entry& e,const P& root,bool t
  if(direct)prefix-=prefix%deflateStream::block;
  vector<unsigned char> previous(prefix&&!direct?deflateStream::block:0);
  try{
-  reader.stream(e,[&](const unsigned char* data,DWORD bytes){
+  auto write=[&](const unsigned char* data,DWORD bytes){
    check(bytes<=e.size-offset,L"ZIP 文件长度异常。");
    if(offset<prefix){
     DWORD n=DWORD(min<U>(prefix-offset,bytes));
@@ -57,7 +57,11 @@ inline void streamZipEntry(ZipReader& reader,const Entry& e,const P& root,bool t
    }
    if(bytes)writeZipBlock(queue,pacer,dest,data,bytes,direct,offset+bytes==e.size?e.size:0);
    offset+=bytes;
-  });
+  };
+  // 普通大条目可在上一个块写盘时读入并校验下一块。保留原有的逐块续解和清理流程。
+  if(!ZipReader::special(e)&&queue.limit>=(2u<<20)&&requestedThreads!=1){
+   streamPipeline<deflateStream::block>([&](const auto& send){reader.stream(e,send);},write,true);
+  }else reader.stream(e,write);
   check(offset==e.size,L"ZIP 文件长度异常。");
   setZipStamp(dest,e);
  }catch(...){
@@ -73,10 +77,11 @@ inline void streamZipEntry(ZipReader& reader,const Entry& e,const P& root,bool t
 }
 inline void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,
                         ZipPartial* partial=nullptr){
+ bool largeArchive=!testing&&max(a.diskSize,a.bytes)>=bulkZipBytes;
  vector<const Entry*> small,streams;
  U bytes=0;
  for(auto e:entries){
-  if(!e->dir&&ZipReader::streaming(*e))streams.push_back(e);
+  if(!e->dir&&ZipReader::streaming(*e,largeArchive))streams.push_back(e);
   else small.push_back(e);
   bytes+=e->size;
  }

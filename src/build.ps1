@@ -13,11 +13,13 @@ $sources=@('../src/zip_view.c','libdeflate-1.25/lib/crc32.c','libdeflate-1.25/li
  'libdeflate-1.25/lib/utils.c','libdeflate-1.25/lib/x86/cpu_features.c','yyjson-0.12.0/src/yyjson.c')
 $sources+=Get-ChildItem 'brotli-1.2.0/c/common/*.c','brotli-1.2.0/c/dec/*.c' -File | Select-Object -ExpandProperty FullName
 $sources+=@('lz4','lz4frame','lz4hc','xxhash') | ForEach-Object {"lz4-1.10.0/lib/$_.c"}
+$buildTime=(Get-Item -LiteralPath $PSCommandPath).LastWriteTimeUtc
 $objects=foreach($source in $sources){
  $obj=[IO.Path]::GetFileNameWithoutExtension($source)+'.msvcrt.o'
- if(!(Test-Path $obj) -or (Get-Item $source).LastWriteTime -gt (Get-Item $obj).LastWriteTime){
+ if(!(Test-Path $obj) -or (Get-Item $obj).LastWriteTimeUtc -lt $buildTime -or (Get-Item $source).LastWriteTime -gt (Get-Item $obj).LastWriteTime){
   $flags=@(if($source -eq '../src/zip_view.c'){'-fms-extensions'})
-  & "$bin/clang.exe" -O3 @flags -D_WIN32_WINNT=0x0601 @includes -c $source -o $obj
+  # 让已有的 --gc-sections 也能移除静态库中未引用的编解码函数和表。
+  & "$bin/clang.exe" -O3 -ffunction-sections -fdata-sections @flags -D_WIN32_WINNT=0x0601 @includes -c $source -o $obj
   if($LASTEXITCODE){throw "Cannot compile $source"}
  }
  $obj
@@ -37,8 +39,26 @@ Set-Content -LiteralPath 'help.txt' -Value ($helpText+"`n"+$gpl) -NoNewline -Enc
 if($LASTEXITCODE){throw "Explorer extension build failed"}
 & "$bin/clang.exe" -O2 -static @includes ../src/pack_resources.c codecs-msvcrt.a -o resource-pack.exe
 if($LASTEXITCODE){throw 'Resource compressor build failed'}
-foreach($file in '7z.exe','7z.dll','7zG.exe','7z.sfx','panZipShell.dll'){
- $source=if($file -eq 'panZipShell.dll'){$file}else{"7zip-26.06-norar/$file"}
+# 从原图标生成等像素的 Win32 图标数据。保留资源 1 供资源管理器使用。
+Add-Type -AssemblyName System.Drawing
+$ico=[IO.File]::ReadAllBytes((Resolve-Path -LiteralPath '../src/sail.ico'))
+$png=[IO.MemoryStream]::new($ico,[BitConverter]::ToInt32($ico,18),[BitConverter]::ToInt32($ico,14),$false)
+$bmp=[IO.MemoryStream]::new()
+try {
+ $image=[Drawing.Bitmap]::new($png)
+ try {$image.Save($bmp,[Drawing.Imaging.ImageFormat]::Bmp)} finally {$image.Dispose()}
+ $raw=$bmp.ToArray()
+} finally {$bmp.Dispose();$png.Dispose()}
+if($raw.Length -ne 54+256*256*4 -or [BitConverter]::ToInt32($raw,10) -ne 54 -or
+   [BitConverter]::ToInt32($raw,18) -ne 256 -or [BitConverter]::ToInt32($raw,22) -ne 256 -or
+   [BitConverter]::ToUInt16($raw,28) -ne 32 -or [BitConverter]::ToInt32($raw,30) -ne 0){throw 'Expected a 256px RGBA icon'}
+# BITMAPINFOHEADER 高度包含透明掩码。沿用 BGRA 像素，尾部补全 1 位掩码。
+$dib=[byte[]]::new(40+256*256*4+256*32)
+[Buffer]::BlockCopy([int[]]@(40,256,512,0x00200001),0,$dib,0,16)
+[Buffer]::BlockCopy($raw,54,$dib,40,256*256*4)
+[IO.File]::WriteAllBytes((Join-Path $PWD.Path 'startup.dib'),$dib)
+foreach($file in '7z.exe','7z.dll','7zG.exe','7z.sfx','panZipShell.dll','startup.dib'){
+ $source=if($file -in 'panZipShell.dll','startup.dib'){$file}else{"7zip-26.06-norar/$file"}
  & ./resource-pack.exe $source "$file.deflate"
  if($LASTEXITCODE){throw "Cannot compress component $file"}
 }

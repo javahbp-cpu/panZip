@@ -76,6 +76,25 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
             check(['--extract', arc, root/'crc-out'], ok=False)
             assert not tree(root/'crc-out')
     print('large solid blocks, dictionary wrap and late CRC failure PASS')
+    # 让 Windows 并行调度独立的固实组。关闭头压缩以便只损坏压缩数据。
+    (large/'空白').touch()
+    (large/'子目录').mkdir()
+    (large/'子目录'/'中文.txt').write_bytes('并行解压'.encode()*14000)
+    for idx, (method, solid) in enumerate((('LZMA2', 'off'), ('LZMA2', '2f'), ('LZMA', '2f'))):
+        arc, target = root/f'groups{idx}.7z', root/f'group-out{idx}'
+        subprocess.run([encoder, 'a', '-bso0', '-mhc=off', '-mf=off', f'-ms={solid}',
+                        f'-m0={method}:d=64k', arc, large.name], cwd=root, check=True, timeout=90)
+        check(['--test', arc])
+        check(['--extract', arc, target])
+        assert tree(target/large.name) == tree(large)
+        damaged = bytearray(arc.read_bytes())
+        end = 32 + struct.unpack_from('<Q', damaged, 12)[0]
+        damaged[end-3000] ^= 0x80
+        arc.write_bytes(damaged)
+        check(['--test', arc], ok=False)
+        check(['--extract', arc, root/'groups-bad'], ok=False)
+        assert not tree(root/'groups-bad')
+    print('Independent LZMA/LZMA2 groups, empty items, Unicode, corruption and cleanup PASS')
     # 没有可用的释放目录，普通 ZIP 仍能列目录、提取并校验。
     simple = root/'simple.zip'
     with zipfile.ZipFile(simple, 'w') as f:

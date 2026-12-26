@@ -1,7 +1,6 @@
 #pragma once
 #include <deque>
 
-
 // 仅由写线程更新。卷计数也包含其他程序的 I/O，pending 是估算，不代表持久化保证。
 struct ZipDiskModel {
  static constexpr U MiB=1ull<<20;
@@ -19,6 +18,8 @@ struct ZipDiskModel {
   if(latency>4*readBudget())stalls=min(1.,stalls+0.5);
  }
  double readBudget()const{return baseline()*(fast?6.:3.)+(fast?0.008:0.025);}
+ // 一次长读只增加 0.5。仅在 SSD 持续繁忙且近期反复慢读时让系统调度写入。
+ bool deferWrites()const{return fast&&pressure>0&&stalls>0.5;}
  void feedback(double elapsed,bool saturated,bool slow){
   if(!saturated){pressure=0;return;}
   pressure=slow?min(1.,pressure+elapsed/period):max(0.,pressure-elapsed/(period*2));
@@ -96,12 +97,6 @@ struct ZipDiskModel {
  }
  bool fits(DWORD bytes)const{return pending<=limit&&bytes<=limit-pending;}
 };
-inline U zipAvailableMemory(){
- static auto query=reinterpret_cast<decltype(&GlobalMemoryStatusEx)>(
-  GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GlobalMemoryStatusEx"));
- MEMORYSTATUSEX st{};st.dwLength=sizeof(st);
- return query&&query(&st)?st.ullAvailPhys:512ull<<20;
-}
 struct ZipWaiter {
  Handle timer;
  using ArmFn=BOOL(WINAPI*)(HANDLE,const LARGE_INTEGER*,LONG,PTIMERAPCROUTINE,LPVOID,BOOL);
@@ -153,12 +148,12 @@ struct ZipWritePacer:ZipDiskModel {
   }
   if(!sample(last))volume.close();
   fast=volume.h&&zipFastSeek(root);
-  memory(zipAvailableMemory());
+  memory(availablePhysicalMemory());
   sampled=memSample=stamp=Clock::now();
  }
  void refresh(){
   auto now=Clock::now();
-  if(now-memSample>=chrono::seconds(1)){memory(zipAvailableMemory());memSample=now;}
+  if(now-memSample>=chrono::seconds(1)){memory(availablePhysicalMemory());memSample=now;}
   if(!volume.h||now<retry||now-sampled<chrono::milliseconds(16))return;
   DISK_PERFORMANCE info{};
   if(sample(info)){adjust(info);sampled=now;retry={};}
@@ -238,7 +233,7 @@ struct ZipWritePacer:ZipDiskModel {
 // 解码前预留空间，计入正在解码、排队和写入的输出缓冲。超出预算的单项独占通道，
 // 解码校验后直接交给写线程，不再复制一份。超过缓冲上限的文件另走流式路径。
 struct ZipWriteQueue {
- U limit=clamp<U>(zipAvailableMemory()/16,ZipWritePacer::chunk,128ull<<20);
+ U limit=clamp<U>(availablePhysicalMemory()/16,ZipWritePacer::chunk,ZipReader::bufferLimit);
  static constexpr size_t slots=256;
  struct Job {
   const Entry* entry;
@@ -279,6 +274,8 @@ struct ZipWriteQueue {
  bool direct=false;
  size_t alignment(const Entry& e)const{return direct&&e.size>=ZipWritePacer::chunk/2?ZipWritePacer::pageAlignment:1;}
  U cost(const Entry& e)const{return e.size+(e.method==L"Deflate"?e.packed:0)+alignment(e)-1;}
+ // 大输入在解码后立即释放，队列只为仍持有的输出保留空间。小输入由解码线程复用。
+ U returnedInput(const Entry& e)const{return e.method==L"Deflate"&&e.packed>=(1u<<20)?e.packed:0;}
  const Entry* claim(const vector<const Entry*>& todo){
   lock_guard hold(*this);
   while(!error&&next<todo.size()&&!fits(cost(*todo[next])))wait(room);
@@ -289,7 +286,9 @@ struct ZipWriteQueue {
  void submit(Job job){
   lock_guard hold(*this);
   if(error)return;
+  auto freed=returnedInput(*job.entry);
   jobs.push_back(std::move(job));WakeConditionVariable(&ready);
+  if(freed){reserved-=freed;WakeAllConditionVariable(&room);}
  }
  Job take(){
   lock_guard hold(*this);
@@ -297,21 +296,33 @@ struct ZipWriteQueue {
   if(error)rethrow_exception(error);
   auto job=std::move(jobs.front());jobs.pop_front();return job;
  }
- void release(U size){
+ void release(const Entry& e){
   lock_guard hold(*this);
-  reserved-=size;--active;WakeAllConditionVariable(&room);
+  reserved-=cost(e)-returnedInput(e);--active;WakeAllConditionVariable(&room);
  }
+};
+// 只配对结束本线程成功开启的后台模式。写入失败或取消时也要恢复原优先级。
+struct ZipDiskPriority {
+ bool active=false;
+ void update(bool defer){
+  if(active==defer)return;
+  auto mode=defer?THREAD_MODE_BACKGROUND_BEGIN:THREAD_MODE_BACKGROUND_END;
+  if(SetThreadPriority(GetCurrentThread(),mode))active=defer;
+ }
+ ~ZipDiskPriority(){update(false);}
 };
 // 可用于完整的小条目或流式大文件。只有最后一块允许补零并截回精确长度。
 inline void writeZipBlock(ZipWriteQueue& queue,ZipWritePacer& pacer,HANDLE dest,const unsigned char* data,
                           DWORD bytes,bool direct,U totalSize){
   auto roundUp=[&](DWORD n){return ((n+pacer.sector-1)/pacer.sector)*pacer.sector;};
+  ZipDiskPriority priority;
   for(DWORD offset=0;offset<bytes;){
    queue.checkRun();
    DWORD n=min(direct?pacer.block:ZipWritePacer::chunk,bytes-offset),written=0;
    auto wait=[&](DWORD ms){queue.checkRun(ms);};
    if(direct){
     pacer.refresh();
+    priority.update(pacer.deferWrites());
     // 尾块填零到扇区边界，写完后恢复 ZIP 的精确长度。
     DWORD count=roundUp(n);
     // 同步写入期间队列仍持有原缓冲，只有尾块补零或地址未对齐时才中转。
@@ -327,7 +338,9 @@ inline void writeZipBlock(ZipWriteQueue& queue,ZipWritePacer& pacer,HANDLE dest,
     double elapsed=chrono::duration<double>(ZipWritePacer::Clock::now()-start).count();
     pacer.service(count,elapsed);
     if(elapsed>pacer.readBudget())pacer.refresh();
-    pacer.yieldDisk(count,elapsed,wait);
+    // 系统已经替后台线程让行时，无需再叠加定时等待。
+    if(priority.active){pacer.served={};pacer.debt=0;}
+    else pacer.yieldDisk(count,elapsed,wait);
    }else{
     pacer.admit(n,wait);
     check(WriteFile(dest,data+offset,n,&written,nullptr)&&written==n,L"文件写入失败，请检查磁盘空间。");
@@ -384,7 +397,7 @@ void bulkExtract(const P& file,const vector<const Entry*>& todo,const P& root,un
     queue.checkRun();
     // 避免把上个 Deflate 文件的大输入缓冲当作小 Store 文件长期留在队列。
     if(reader.ic>e->packed+1&&e->method==L"Store"){reader.in.reset();reader.ic=0;}
-    bool shareInput=queue.cost(*e)>queue.limit&&e->packed>=queue.limit/2;
+    bool shareInput=queue.cost(*e)>queue.limit&&e->packed>=min<U>(1u<<20,queue.limit/2);
     auto data=reader.read(*e,nullptr,shareInput,queue.alignment(*e));
     // Store 直接移交输入，Deflate 只移交完成 CRC 校验的输出。
     bool stored=e->method==L"Store";
@@ -411,7 +424,7 @@ void bulkExtract(const P& file,const vector<const Entry*>& todo,const P& root,un
    auto job=queue.take();
    queue.checkRun();
    writeBulkZip(queue,pacer,root/job.entry->name,job);
-   job.bytes.reset();queue.release(queue.cost(*job.entry));
+   job.bytes.reset();queue.release(*job.entry);
   }
  }catch(...){queue.fail(current_exception());}
  pool.clear();
