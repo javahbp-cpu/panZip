@@ -39,6 +39,11 @@ def results():
     if {large['exe_sha256']['panZip'], small['exe_sha256']['panZip'],
             pack['zip']['panZip']['exe_sha256']} != {release_hash}:
         raise ValueError('Report does not match the published EXE')
+    latency = read(f'responsiveness-{VERSION}.json')
+    if (latency['exe_sha256'] != release_hash or latency['archive_sha256'] != large['archive_sha256']
+            or latency['manifest_sha256'] != large['manifest_sha256']
+            or latency['extraction']['seconds'] != large['rounds'][0]['seconds']['panZip']):
+        raise ValueError('Disk latency and ZIP64 extraction must come from the same run')
     if not (pack['manifest_sha256'] == baseline['manifest_sha256'] == small['manifest_sha256'] == winrar['manifest_sha256']):
         raise ValueError('Small input differs between runs')
     creation = {name: baseline['zip'][name]['seconds'] for name in ('Bandizip', '7-Zip')}

@@ -40,7 +40,7 @@ def verify(root, files, dirs):
     return h.hexdigest()
 
 
-def benchmark(archive, work, tools, report, reverse=False):
+def benchmark(archive, work, tools, report, reverse=False, responsiveness=None):
     with zipfile.ZipFile(archive) as z:
         files, dirs, seen = {}, set(), set()
         for entry in z.infolist():
@@ -77,7 +77,13 @@ def benchmark(archive, work, tools, report, reverse=False):
                 target = Path(folder).resolve()
                 if target.parent != work or not target.name.startswith('pz-'):
                     raise ValueError('Unexpected temporary directory')
-                seconds = timed_run(command(name, tools[name], archive, target), work, 1200)
+                cmd = command(name, tools[name], archive, target)
+                if responsiveness:
+                    from response import measure
+                    samples = measure(cmd, work, 1200)
+                    seconds = samples['extraction']['seconds']
+                else:
+                    seconds = timed_run(cmd, work, 1200)
                 print(name, seconds, 'checking files', flush=True)
                 result = verify(target, files, dirs)
                 if result != info.setdefault('manifest_sha256', result):
@@ -88,6 +94,10 @@ def benchmark(archive, work, tools, report, reverse=False):
     info['median_seconds'] = {k: round(statistics.median(row['seconds'][k]
                               for row in info['rounds']), 6) for k in tools}
     report.write_text(json.dumps(info, indent=2) + '\n', encoding='utf8')
+    if responsiveness:
+        samples.update(archive_sha256=info['archive_sha256'], exe_sha256=info['exe_sha256']['panZip'],
+                       manifest_sha256=info['manifest_sha256'])
+        responsiveness.write_text(json.dumps(samples, indent=2) + '\n', encoding='utf8')
     print(info['median_seconds'])
 
 
@@ -102,7 +112,15 @@ if __name__ == '__main__':
     parser.add_argument('--panzip-only', action='store_true', help='Repeat just panZip after a code change')
     parser.add_argument('--work', type=Path, default=Path(tempfile.gettempdir()))
     parser.add_argument('--output', type=Path, default=Path('build/large.json'))
+    parser.add_argument('--responsiveness', type=Path,
+                        help='Write read latency and peak memory for one panZip run on a local Windows drive')
     args = parser.parse_args()
+    if args.responsiveness:
+        if not args.panzip_only or args.reverse_pass:
+            parser.error('--responsiveness requires a single --panzip-only run')
+        if args.responsiveness.exists() or args.responsiveness.resolve() == args.output.resolve():
+            parser.error('Choose a separate new file for the latency report')
+        args.responsiveness.parent.mkdir(exist_ok=True, parents=True)
     paths = {'7-Zip': args.seven, 'panZip': args.panzip,
              'Bandizip': args.bandizip, 'WinRAR': args.winrar}
     if args.panzip_only:
@@ -113,4 +131,5 @@ if __name__ == '__main__':
         parser.error('Choose a new report file')
     args.output.parent.mkdir(exist_ok=True, parents=True)
     benchmark(args.archive.resolve(strict=True), args.work.resolve(strict=True),
-              {k: v.resolve(strict=True) for k, v in paths.items()}, args.output, args.reverse_pass)
+              {k: v.resolve(strict=True) for k, v in paths.items()}, args.output, args.reverse_pass,
+              args.responsiveness)

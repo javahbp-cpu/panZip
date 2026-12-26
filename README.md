@@ -3,13 +3,13 @@
 </p>
 
 <h1 align="center">
-  <img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/sail.png" width="40" height="40" align="absmiddle" alt="">
+  <img src="./assets/sail.png" width="40" height="40" align="absmiddle" alt="">
   panZip · Windows 免费解压软件
 </h1>
 
 <p align="center">
-  右键批量解压 ZIP、RAR 和 7Z，或直接在多个压缩包里找文件。<br>
-  单个 EXE，免安装，无需管理员权限。
+  右键批量解压 ZIP、RAR 和 7Z，对比两个包的变化，跨压缩包找文件。<br>
+  开源、免安装，下载一个 EXE 就能用，无需管理员权限。
 </p>
 
 <p align="center">
@@ -19,11 +19,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v2.5.5/panZip.exe"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
-  Windows x64 · 6.6 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v2.5.5">版本说明与校验值</a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
+  Windows x64 · 4.14 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.0.0 说明与校验值</a>
 </p>
 
 <p align="center">
+  <a href="#compare">对比压缩包</a> &nbsp;·&nbsp;
   <a href="#quick-start">快速上手</a> &nbsp;·&nbsp;
   <a href="#batch">右键解压</a> &nbsp;·&nbsp;
   <a href="#resume">断点续解</a> &nbsp;·&nbsp;
@@ -33,154 +34,163 @@
   <a href="https://github.com/javahbp-cpu/panZip/issues">反馈</a>
 </p>
 
-<a id="extract"></a>
+<a id="compare"></a>
 
-## 解压前先看文件放在哪
+## 两份压缩包，哪些文件变了？
 
-点「解压到」，选目录时就能看到预计生成的名称、文件数和大小。智能解压会把 `资料/资料/清单.csv` 整理成 `资料/清单.csv`。如果外层还有别的文件，就保留原结构。
+上周的周报是 ZIP，这周换成了 7Z。打开「工具 → 对比压缩包」，把两份周报分别拖到旧版和新版，就能看到增删和修改记录。
 
-**同名文件怎么处理？** 单包解压时可以对照大小和修改时间。拿不准就选「保留两份」，新文件会自动编号。
+![对比两份仓库周报，新增一份发货清单，修改三份表格，删除一份退货记录](./assets/panzip-compare.png)
 
-<p align="center"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/panzip-conflict.png" width="625" alt="解压时比较同名文件的大小和修改时间"></p>
-
-同名文件夹不会合并。批量解压、解压任务和命令行会自动保留两份。
-
-<a id="pack"></a>
-
-## 多个文件，打一个包还是分开压？
-
-把文件拖进窗口，默认合成一个包。勾选**分别压缩**，就会按原名各打一个包。比如选中三个月的报表，能得到 `一月.zip`、`二月.zip` 和 `三月.zip`。
-
-<p align="center"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/panzip-pack.png" width="663" alt="新建压缩包，选中三个月的报表"></p>
-
-- **格式和等级**可以记住。想试试适合这批文件的设置，点「采用推荐」。
-- **密码与分卷**按需展开。选 ZIP 或 7Z，填入每卷大小即可分卷。每组单独放一个文件夹。
+点 **「提取新增和修改」**，上图中需要更新的 4 份表格会放进新文件夹。旧文件原样保留。
 
 <details>
-<summary>右键菜单太长，怎么只留常用的几项？</summary>
+<summary>如何判断文件有变化？</summary>
 
-打开「工具 → 自定义右键菜单」，取消勾选不常用的命令。选中一行，用「上移」「下移」调整顺序，最后点「保存」。
-
-<p align="center"><img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/panzip-menu.png" width="523" alt="勾选右键命令并调整顺序"></p>
+panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和空目录。非空文件大小相同但缺少校验值时，会标成「待核对」。这类文件需要手动确认，不会自动提取。
 
 </details>
 
-<a id="resume"></a>
+<a id="quick-start"></a>
 
-## ZIP 断点续解怎么用？
+## 用 panZip 打开 ZIP、RAR 和 7Z
 
-**从主窗口或右键解压整个 ZIP**，压缩包或解压后的内容达到 2 GiB 时，支持续解的 ZIP 会自动保存进度。中断后，用原来的方式解压到同一目录，程序会跳过大小和 CRC 都匹配的文件。
-
-**小包也想保存进度**，按 **Ctrl + J** 打开「解压任务」，保留默认勾选的「ZIP 断点续解」。下次重新添加原包，选原目录，点「开始」。
-
-一次可以添加多个包。某个包失败，队列会接着往下走。双击任务查看原因，处理好后点「重试失败项」。
+下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe)，双击运行，拖入压缩包。按 `Ctrl + F` 找文件，按 `F4` 预览图片或文本。只想取几个文件，选中后直接拖到资源管理器。
 
 <details>
-<summary>哪些文件可以续解？进度放在哪里？</summary>
+<summary>智能解压会把文件放在哪里？</summary>
 
-- 支持 ZIP 并行引擎能处理的普通未加密 ZIP。压缩方式为 Store 或 Deflate，每个文件压缩前后都不超过 256 MiB。中断时没写完的文件会从头解压。
-- 进度放在解压目录的 `.panZip-*.partial` 文件夹里，完成后自动清理。请勿往里面放文件。确定不再续解时，可在停止任务后删除对应的进度文件夹。
-- 内置 7Z 解码器支持暂停和继续，退出后要从头解压。兼容模式不支持暂停。仅解压选中文件、扫描后解压和兼容模式都不保存进度。
+`照片.zip` 里只有一张 `封面.jpg` 时，直接解出图片。有多张散放的照片时，自动新建 `照片` 文件夹。像 `资料/资料/清单.csv` 这样的连续同名目录会合并成一层。如果外层还有其他文件，就保留原结构。想完整保留目录层级，可右键选「解压到同名文件夹」。
+
+解压内容达到 2 GiB 时，窗口还会提示有足够空间的独立硬盘，保存位置由你选。主窗口和常用对话框会跟随 Windows 深浅色和屏幕缩放设置。
+
+![panZip 打开仓库周报，列出 7Z 中的表格和大小](./assets/panzip-7z.png)
+
+</details>
+
+| 想做什么 | 怎么操作 |
+| --- | --- |
+| 双击压缩包直接打开 | 点「工具 → 文件关联」，再到 Windows 设置里选择要关联的格式 |
+| 解压整个包 | 点「解压到」，确认文件数量、大小和保存位置 |
+| 批量解压 | 把多个包一起拖进窗口，或用资源管理器的右键菜单 |
+| 创建 ZIP、7Z 或 TAR.GZ | 按 `Ctrl + N` 添加文件，在「格式」里选择 |
+| 解压前查毒 | 点「工具 → 扫描后解压」，调用本机的 Microsoft Defender |
+
+<a id="batch"></a>
+
+### Windows 11 怎么右键解压？
+
+运行一次 panZip。选中一个或多个压缩包，按 `Shift + F10`，选「panZip → 解压到同名文件夹」。每个包各用一个文件夹，完成后进度窗口自动关闭。
+
+用鼠标操作时，Windows 11 先点「显示更多选项」。Windows 10 可以直接在右键菜单里找 panZip。菜单只对当前用户生效，默认打开方式保持不变。
+
+<details>
+<summary>调整右键菜单的顺序，隐藏不常用的命令</summary>
+
+打开「工具 → 自定义右键菜单」，取消勾选不常用的命令。选中一行，用「上移」「下移」调整顺序，最后点「保存」。
+
+<p align="center"><img src="./assets/panzip-menu.png" width="510" alt="自定义右键压缩、解压命令和顺序"></p>
+
+</details>
+
+<a id="extract"></a>
+
+### 解错位置了，怎么撤销？
+
+回到主窗口按 **`Ctrl + Z`**，核对包名和位置，再确认撤销。panZip 会删除上次解压后没改过的新文件，保留你编辑过的文件和非空目录。
+
+<details>
+<summary>遇到同名文件，怎么保留原件？</summary>
+
+选「保留两份」，新文件会自动编号。选「替换并备份」，原件会留在同一目录，扩展名为 `.panZip.bak`。撤销时会检查新文件和备份，确认都没改过才还原。
+
+<p align="center"><img src="./assets/panzip-conflict.png" width="612" alt="比较两份采购清单的大小，可选保留两份、跳过或替换并备份"></p>
+
+只保留最近一次可记录的本地固定磁盘解压，批量任务按单个包记录。预览、拖出和命令行操作不记入撤销记录。只清除记录会保留备份。[记录存放位置与清理方式](./PRIVACY.md)
 
 </details>
 
 <a id="search"></a>
 
-## 跨压缩包搜索，不用先解压
+## 跨压缩包搜索
 
-按 **Ctrl + Shift + F**，选文件夹。知道文件名就搜 `合同` 或 `.xlsx`。只记得正文里写过「到货日期」，可以切换到「文本内容」。
+按 **`Ctrl + Shift + F`**，选文件夹，输入文件名的一部分。比如搜「清单」，可以同时找到 ZIP、7Z 和 TAR.GZ 里的采购清单和发货清单。
 
-![在 ZIP 和 7Z 的 CSV、TXT 文件中搜索到货日期](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/panzip-text-search.png)
+![在三个压缩包中找到五份清单，复用了三个包的文件名索引](./assets/panzip-search.png)
 
-双击图片或文本就能预览。点「提取到」只取选中的文件，保留包内目录。点「打开原包」会定位到它在包里的位置。
+经常搜同一目录，可以勾选「保存文件名索引」。下次只需重新读取有变化或未索引的包。索引由当前 Windows 账户加密，点「清除索引」就能删除。
 
 <details>
-<summary>能搜哪些压缩包？</summary>
+<summary>忘了文件名，只记得表格里写过「到货日期」</summary>
 
-Windows 版支持 ZIP、7Z、RAR、ZIPX、TAR、JAR 和 APK，默认包含子文件夹。正文搜索支持 2 MiB 以内的 TXT、日志、CSV 和常见代码文件，跳过加密内容。Word、PDF、图片和嵌套压缩包里的正文不在搜索范围内。文件名加密或无法读取的包会跳过。停止后仍可查看已有结果。最多显示 10,000 项，路径过长时可能提前停止。
+切换到「文本内容」，输入记得的文字。双击结果预览，点「提取到」只取所选文件。
+
+![搜索 CSV 中的到货日期](./assets/panzip-text-search.png)
+
+正文搜索支持 2 MiB 以内的 TXT、日志、CSV 和常见代码文件。搜索会跳过加密内容，不读 Word、PDF、图片或嵌套压缩包中的文字。文件名索引只保留最近一次搜索的文件夹，上限 32 MiB，不保存正文、加密包和分卷包。
+
+</details>
+
+<a id="resume"></a>
+
+## ZIP 解压中断了，怎么接着解？
+
+从主窗口或右键解压整个 ZIP 时，只要支持续解且压缩前或压缩后达到 2 GiB，程序就会自动保存进度。中断后，**用原来的方式再解到同一目录**。完整文件校验通过后会跳过，大文件会重新解码核对已写部分，从不一致或未完成的数据块开始写。
+
+<details>
+<summary>小包、批量任务和进度文件</summary>
+
+按 `Ctrl + J` 打开「解压任务」，保留默认勾选的「ZIP 断点续解」。重新添加原包，选原目录，点「开始」。某个包失败时，其余任务继续。修好后点「重试失败项」。
+
+![ZIP、7Z 和 TAR.GZ 的批量解压队列](./assets/panzip-tasks.png)
+
+支持常规未加密 ZIP。进度保存在目标目录的 `.panZip-*.partial` 文件夹里，成功后自动清理。仅解压选中项、扫描后解压和兼容模式不保存进度。7Z 可在当前任务中暂停，退出后要从头解压。
+
+</details>
+
+<a id="pack"></a>
+
+## 创建压缩包
+
+把文件拖进新建窗口，默认合成一个包。勾选「分别压缩」，就会按原名各打一个包。压成 `.tar.gz` 也可以直接右键文件夹，选「panZip → 压缩为 TAR.GZ」。
+
+<details>
+<summary>选择格式、压缩等级、密码和分卷大小</summary>
+
+<p align="center"><img src="./assets/panzip-pack.png" width="650" alt="新建压缩包，选中三个月的报表"></p>
+
+- 选「采用推荐」试用建议设置。格式和压缩等级可以记住。
+- 选 ZIP 或 7Z，展开「密码与分卷」设置密码或每卷大小。ZIP 支持 AES-256，7Z 还可以隐藏文件名。
+- 编辑未加密的 ZIP、ZIPX 和 7Z 时，可按 `F2` 改名，按 `Ctrl + Enter` 编辑 UTF-8 文本。写回前会备份原包。
 
 </details>
 
 <a id="benchmark"></a>
 
-## 性能实测
+## 压缩和解压速度实测
 
-下图记录了 panZip 2.4.3 和另外三款工具在同一台电脑上的压缩、解压用时。
+[![panZip 3.0.0、Bandizip、7-Zip 和 WinRAR 压缩与解压用时，越短越快](./assets/benchmark.svg)](./benchmarks/README.md)
 
-[![panZip 2.4.3、Bandizip、7-Zip 和 WinRAR 压缩与解压用时](https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.4.3/assets/benchmark.svg)](https://github.com/javahbp-cpu/panZip/blob/v2.4.3/benchmarks/README.md)
+同一台电脑、同一批样本，每项取一次计时。panZip 用 3.0.0 复测，其他三款沿用此前的记录。[查看磁盘响应、测试方法和原始数据](./benchmarks/README.md)
 
-同机同样本，各取一次计时。其他软件沿用历史数据。[测试环境和原始记录](https://github.com/javahbp-cpu/panZip/blob/v2.4.3/benchmarks/README.md)
+## 支持的压缩格式
 
-<a id="quick-start"></a>
-
-## RAR、7Z 和 ZIP 文件怎么打开？
-
-Windows 7 SP1、10 和 11 的 64 位系统都可以用。下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.5/panZip.exe)，双击运行，把压缩包拖进窗口。也可以按 `Ctrl + O` 选文件，不用另装解压软件。主窗口和常用对话框跟随 Windows 的深浅色设置，跨屏时会按显示器的缩放比例调整布局。
-
-| 想做什么 | 怎么操作 |
-| --- | --- |
-| 双击压缩包用 panZip 打开 | 点「工具 → 文件关联」，再到 Windows 设置里为 ZIP、RAR 或 7Z 选择 panZip。 |
-| 只取几个文件 | 按 `Ctrl + F` 搜索，选中文件后拖到资源管理器。按 `F4` 可预览图片或文本。 |
-| 解开整个包 | 点「解压到」，选择保存位置。搜索只筛选列表，解压范围仍是整个包。 |
-| 给大文件选盘 | 待解压的文件合计达到 2 GiB 时，点「解压到」。如果有空间足够的独立硬盘，窗口会显示快捷入口。保存位置由你选。 |
-| 批量解压多个压缩包 | 一次拖入多个包，选好保存位置，panZip 会自动整理。 |
-| 新建 ZIP 或 7Z | 点「新建」，添加文件或文件夹。需要密码时选「加密压缩」。 |
-| 压成 `.tar.gz` | 右键文件夹 →「panZip」→「压缩为 TAR.GZ」。 |
-
-**智能解压**会根据包里的内容决定是否新建文件夹。如果 `照片.zip` 里只有一张 `封面.jpg`，它会直接解出这张图。如果包里散着几十张照片，它会新建 `照片` 文件夹。想保留包里的完整目录结构，可右键选「解压到同名文件夹」。
-
-<a id="batch"></a>
-
-### Windows 11 怎么右键批量解压？
-
-先双击运行一次 panZip。在资源管理器里选中多个压缩包，按 `Shift + F10`，选「panZip → 解压到同名文件夹」。每个包会解到各自的文件夹里。
-
-用鼠标操作时，Windows 11 先右键点「显示更多选项」。Windows 10 可以直接在右键菜单里找 panZip。菜单只对当前用户生效，不改文件关联。
-
-右键压缩或解压时，panZip 不会打开主窗口。时间稍长才会显示进度，完成后自动关闭。要看包里的文件，选「打开压缩包」。
-
-<details>
-<summary>分卷、加密、编辑和查毒</summary>
-
-| 想做什么 | 怎么操作 |
-| --- | --- |
-| 给资料加密 | 在「新建」里选加密压缩。ZIP 支持 AES-256，7Z 还可以隐藏文件名。 |
-| 把大文件分卷 | 在「密码与分卷」里设每卷大小。解压时把所有分卷放在一起，打开第一卷。 |
-| 改包里的文件 | 按 `F2` 改名，按 `Ctrl + Enter` 编辑 UTF-8 文本。支持未加密的 ZIP、ZIPX 和 7Z，写回前会备份原包。 |
-| 解压前查毒 | 「工具 → 扫描后解压」会调用本机的 Microsoft Defender。 |
-
-[查看完整使用手册](https://github.com/javahbp-cpu/panZip/blob/v2.5.5/使用说明.txt)
-
-</details>
-
-## 格式与解压方式
-
-| 操作 | 常见格式 |
+| 操作 | 常用格式 |
 | --- | --- |
 | 创建和解压 | ZIP、7Z、ZIPX、TAR、TAR.GZ、TAR.BZ2、TAR.XZ、TGZ、TBZ2、TXZ、GZ、BZ2、XZ、LZH、ISO、自解压 EXE |
 | 打开和提取 | RAR、RAR5、CAB、WIM、DMG、ZST、ASAR、BR、LZ4、UU、UUE、XXE 等 |
 
-**RAR 解压**　支持直接打开加密 RAR 和分卷包。把所有分卷放在一起，从 `.part2.rar` 或 `.r00` 打开也可以。想先预览加密内容，点「工具 → 使用密码打开」。
-
-ZIP 包里有多个文件时，可以并行解压，最多能设 64 个线程。这个设置只对 ZIP 生效。解压固实 7Z 时，即使只取最后一个文件，也可能需要解码前面的内容。
+**RAR 解压**支持加密 RAR 和分卷包。把所有分卷放在一起，从 `.part2.rar` 或 `.r00` 打开也可以。预览加密内容时，点「工具 → 使用密码打开」。
 
 <details>
-<summary>ZIP 多线程解压和 ZIP64 支持范围</summary>
+<summary>多线程解压、ZIP64 和 7Z 有什么区别？</summary>
 
-panZip 直接读取常规 ZIP 的文件列表。单卷 ZIP64 如果只是文件位置超过了 4 GiB，也可以直接读取。遇到其他 ZIP64 结构、未支持的扩展字段或特殊编码时，会调用内置 7-Zip 识别目录。Store 和 Deflate ZIP 可以同时解压多个文件，逐个核对 CRC。默认让程序根据 CPU、文件数量和内存预算决定开多少线程。如果每项压缩前后都不超过 1 MiB，自动解压最多用 12 个线程，减少写盘时的争用。在「工具 → ZIP 解压线程」里，最多可以选 64 个解码线程。
+- **ZIP / ZIP64**　常规 ZIP 的独立文件可并行解压，最多设置 64 个解码线程。单个大文件按块处理。文件数量、大小或偏移超出经典 ZIP 的范围时，创建压缩包会自动使用 ZIP64。
+- **大 ZIP**　压缩包或解压内容达到 2 GiB 时，自动模式最多用 4 个线程解码，1 个线程顺序写盘。程序根据可用内存和磁盘负载调整写入速度。
+- **7Z**　panZip 可以直接创建和提取普通 7Z。固实包中的多个文件一起压缩，取最后一项时也可能要先解码前面的数据。ZIP 线程设置不影响 7Z。
+- **TAR 和 GZIP**　直接按流读写。处理 TAR.GZ、TAR.XZ 和 TAR.BZ2 时，无需在临时目录放一份完整 TAR。
 
-压缩包或待解压内容达到 2 GiB 时，自动模式最多用 4 个线程解码，由 1 个线程顺序写盘。可用内存越少，允许排队的数据量越小。磁盘忙时，程序会放慢写入。
-
-如果包里只有一个大文件，多开线程也不会把它拆开。加密 ZIP、单项超过 256 MiB 的 ZIP 和部分特殊压缩方式会使用兼容引擎。[查看测试数据和格式限制](https://github.com/javahbp-cpu/panZip/blob/v2.5.5/功能对照与实测.txt)
-
-</details>
-
-<details>
-<summary>内置 7Z 解码器和兼容模式</summary>
-
-Windows 版 panZip 能直接读取常见的未加密 7Z。打开这类压缩包时，窗口底部会显示「panZip 7Z 解码」。这时读目录、预览、测试和解压都由 panZip 自己的 C++ 解码器完成，无需启动 `7z.exe`。解压 4 MiB 及以上的数据块时，一个线程解码，另一个线程校验文件并写入磁盘。如果几个文件一起压成了固实块，即使只取最后一个文件，也可能要先解码前面的数据。
-
-加密包、分卷包、PPMd 等特殊编码，以及超出自带解码器资源限制的包，仍由内置的 7-Zip 处理。创建和编辑 7Z 也会用到它。兼容组件只在需要时解到用户临时目录，正常退出后清理。电脑上不用另装 7-Zip 或 Java。
+加密压缩、分卷、部分编码和编辑操作会用到内置兼容组件，正常退出后清理。电脑上无需另装 7-Zip 或 Java。[完整使用说明](./使用说明.txt) · [格式与测试记录](./功能对照与实测.txt)
 
 </details>
 
@@ -221,7 +231,7 @@ Windows 版 panZip 能直接读取常见的未加密 7Z。打开这类压缩包�
 <details>
 <summary>Windows 提示“未知发布者”，怎么核对文件？</summary>
 
-目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v2.5.5)的 SHA-256 对照。两边不一致就不要运行。
+目前 EXE 没有 Windows 发布者签名。首次下载后，在文件所在目录打开 PowerShell，运行下面的命令，把结果和[发布页](https://github.com/javahbp-cpu/panZip/releases/latest)的 SHA-256 对照。两边不一致就不要运行。
 
 ```powershell
 Get-FileHash ./panZip.exe -Algorithm SHA256
@@ -238,14 +248,14 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 
 点「暂不更新」，这个版本就不再提醒。想重新选择，点「工具 → 检查更新」。
 
-「工具 → 自动检查更新」可以关闭定时检查。右键压缩、解压和命令行任务不会检查更新。2.4.1 及更早版本仍按原来的设置更新。
+「工具 → 自动检查更新」可以关闭定时检查。右键压缩、解压和命令行任务不会检查更新。
 
 </details>
 
 <details>
 <summary>更新后，要重新安装右键菜单吗？</summary>
 
-不用。首次打开或更新后，panZip 会自动注册菜单。
+不用。首次打开或更新后，panZip 会自动注册菜单。手动移除过的菜单保持关闭。
 
 **看不到菜单，或点了没反应？** 打开「工具 → 右键菜单诊断」，点「开始复现」。在资源管理器里单选本地 ZIP，按 `Shift + F10` 停留一秒。看到 panZip 就展开子菜单，再点「结束复现」。报告会告诉你资源管理器是否调用了组件、传统菜单里有没有检测到 panZip，以及点击命令后程序是否启动。
 
@@ -253,7 +263,7 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 
 按 `Shift + F10` 仍看不到菜单时，可在菜单设置中试用兼容菜单。兼容菜单仅支持单选，切回标准菜单可恢复多选和自定义命令。
 
-从 2.4.1 起，选择「移除菜单」后，重新打开或更新都不会再自动添加。
+选择「移除菜单」后，重新打开或更新都不会再自动添加。
 
 自动更新需要程序目录可写，且系统能通过 HTTPS 访问 GitHub。下载中断、签名校验失败或文件被占用时，原版会保留。待更新文件可在下次尝试时复用。
 
@@ -262,7 +272,7 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 <details>
 <summary>Windows 7 能用吗？</summary>
 
-Windows 7 SP1、10 和 11 的 x64 版本共用一个 EXE。32 位 Windows 不支持。
+Windows 10、11 和 Windows 7 SP1 x64 共用一个 EXE。Win7 通过了系统接口静态检查，未做实机验收。32 位 Windows 无法运行。
 
 旧系统要自动更新，需要 TLS 1.2 和有效的根证书。
 
@@ -278,8 +288,12 @@ Windows 7 SP1、10 和 11 的 x64 版本共用一个 EXE。32 位 Windows 不支
 ./panZip.exe --threads=64 --test "资料.zip"
 ./panZip.exe --extract "照片.7z" "输出"
 ./panZip.exe --resume "资料.zip" "输出"
+./panZip.exe --compare "旧版.zip" "新版.7z"
+./panZip.exe --delta "旧版.zip" "新版.7z" "变化"
 ./panZip.exe --repair "受损.zip" "恢复"
 ```
+
+`--compare` 用 UTF-8 列出文件变化，`--delta` 只提取新增和修改的文件。
 
 `--threads=1` 到 `--threads=64` 用于 ZIP 解压和测试，放在 `--test`、`--extract` 或 `--resume` 前。`--resume` 只接受支持续解的 ZIP，重新执行同一条命令即可续解。脚本应等待进程退出，退出码为 0 表示成功。加密包请在窗口里处理。
 
@@ -293,9 +307,9 @@ Windows 7 SP1、10 和 11 的 x64 版本共用一个 EXE。32 位 Windows 不支
 
 | CPU | DEB 安装包 | RPM 安装包 | 免安装压缩包 |
 | --- | --- | --- | --- |
-| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.5/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.5/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.5/panZip-1.5.1-linux-amd64.tar.gz) |
-| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.5/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.5/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.5/panZip-1.5.1-linux-arm64.tar.gz) |
-| 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.5/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.5/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/download/v2.5.5/panZip-1.5.1-linux-loong64.tar.gz) |
+| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-amd64.tar.gz) |
+| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-arm64.tar.gz) |
+| 龙芯 LoongArch64 新 ABI | [DEB](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-loong64.tar.gz) |
 
 DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要管理员授权。没有管理员权限，可以下载 tar.gz，解开后运行 `panzip`。系统需要有 Qt 5 Widgets、libarchive 和对应版本的 libzip。
 
@@ -322,7 +336,7 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 <details>
 <summary>单独编译 RAR 解码器</summary>
 
-从 Windows 2.5.0 起，panZip 用自己的解码器读取常见的 RAR 1.x 到 RAR5 文件。内置的 7-Zip 已禁用 RAR 模块。
+panZip 用自己的解码器读取常见的 RAR 1.x 到 RAR5 文件。内置的 7-Zip 已禁用 RAR 模块。
 
 解压加密包时，按提示输入密码。早期 DOS 版 RAR 的密码按系统 OEM 代码页读取。想先预览，点「工具 → 使用密码打开」。分卷放在同一目录，从 `.part2.rar` 或 `.r00` 打开也可以。
 
@@ -361,8 +375,15 @@ c++ -std=c++17 -O2 src/test_seven.cpp -o test-seven
 ```powershell
 python src/test_win7.py
 python src/prepare_samples.py
+python src/test.py
+python src/test_formats.py
 python src/test_portable.py
 python src/test_resume.py
+python src/test_stream.py
+python src/test_writer.py
+python src/test_compare.py
+python src/test_tar.py
+python src/test_seven_writer.py
 ./src/test_tasks.ps1
 python src/test_seven.py
 python src/test_rar.py
@@ -408,7 +429,7 @@ python src/test_rar.py
 
 panZip 自有代码采用 [GNU GPL 第 3 版](./LICENSE)（`GPL-3.0-only`）。你可以使用、修改和商用。向他人分发原版或修改版时，请保留许可和版权声明，按 GPL 第 3 版的要求提供对应源码。仅供自己使用的修改无需公开。
 
-第三方组件保留各自的许可。Windows 2.5.5 内置的 7-Zip 组件适用 LGPL 和 BSD 许可。
+第三方组件保留各自的许可。Windows 版内置的 7-Zip 组件适用 LGPL 和 BSD 许可。
 
 ## 第三方组件
 

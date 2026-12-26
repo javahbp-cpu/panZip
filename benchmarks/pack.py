@@ -53,6 +53,7 @@ if __name__ == '__main__':
     parser.add_argument('--winrar', type=Path)
     parser.add_argument('--winrar-only', action='store_true', help='Only measure WinRAR ZIP creation')
     parser.add_argument('--output', type=Path, default=Path('build/pack.json'))
+    parser.add_argument('--panzip-only', action='store_true', help='Repeat only panZip using the same sample')
     args = parser.parse_args()
     tools = {'7-Zip': args.seven, 'Bandizip': args.bandizip}
     if args.previous:
@@ -60,7 +61,11 @@ if __name__ == '__main__':
     tools['panZip'] = args.panzip
     if args.winrar:
         tools['WinRAR'] = args.winrar
-    if args.winrar_only:
+    if args.panzip_only:
+        if args.winrar_only:
+            parser.error('Choose either --panzip-only or --winrar-only')
+        tools = {'panZip': args.panzip}
+    elif args.winrar_only:
         if not args.winrar:
             parser.error('--winrar-only requires --winrar')
         tools = {'WinRAR': args.winrar}
