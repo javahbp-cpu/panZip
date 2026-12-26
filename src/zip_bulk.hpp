@@ -18,8 +18,8 @@ struct ZipDiskModel {
   if(latency>4*readBudget())stalls=min(1.,stalls+0.5);
  }
  double readBudget()const{return baseline()*(fast?6.:3.)+(fast?0.008:0.025);}
- // 一次长读只增加 0.5。仅在 SSD 持续繁忙且近期反复慢读时让系统调度写入。
- bool deferWrites()const{return fast&&pressure>0&&stalls>0.5;}
+ // 采样发生在同步写之间。只有卷上仍有请求且反复发生慢读，才切到后台。
+ bool deferWrites()const{return fast&&last.QueueDepth&&busy&&pressure>0&&stalls>0.5;}
  void feedback(double elapsed,bool saturated,bool slow){
   if(!saturated){pressure=0;return;}
   pressure=slow?min(1.,pressure+elapsed/period):max(0.,pressure-elapsed/(period*2));
@@ -160,11 +160,12 @@ struct ZipWritePacer:ZipDiskModel {
   else{busy=false;pressure=slowSeconds=stalls=0;rate=0;retry=now+chrono::milliseconds(250);}
  }
  bool direct(DWORD size)const{
-  return page&&size&&(size>=chunk/2||!fits(size));
+  // 固态盘上避免成批小文件集中回写。不满一页的文件仍尽量合并，机械盘沿用原门槛。
+  return page&&size&&(size>=(fast?pageAlignment:chunk/2)||!fits(size));
  }
  // 单路直写已限制并发。按当前盘的服务时长调节块长，避免慢读后长时间消耗小块写入。
  DWORD block=chunk;
- double debt=0,serviceSeconds=0,serviceRate=0;
+ double debt=0,serviceSeconds=0,serviceRate=0,recovery=0;
  U serviceBytes=0;
  Clock::time_point served{};
  void service(DWORD bytes,double spent){
@@ -175,8 +176,22 @@ struct ZipWritePacer:ZipDiskModel {
    serviceRate=serviceRate?serviceRate+(speed-serviceRate)*0.25:speed;
    serviceSeconds=0;serviceBytes=0;
   }
-  if(!fast||!sector||bytes<block||spent<=0)return;
-  auto target=readBudget()/2;
+  if(!fast||!sector||spent<=0)return;
+  auto budget=readBudget();
+  // 同步写返回时排队数可能已归零。单次耗时远超常态时，给后续读取留出调度机会。
+  if(serviceRate>0){
+   if(spent>budget&&spent>2*bytes/serviceRate)recovery=period;
+   else recovery=max(0.,recovery-spent);
+   if(recovery>0){
+    // 按盘的实测速率分块，块长保持扇区对齐。正常写满一个采样周期再逐步恢复。
+    auto room=serviceRate*budget/8;
+    block=chunk;
+    while(block>chunk/8&&block>room)block/=2;
+    return;
+   }
+  }
+  if(bytes<block)return;
+  auto target=budget/2;
   if(pressure>0&&spent>target)block=max(chunk/4,block/2);
   else if(!pressure||spent<target/2)block=min(chunk,block*2);
  }
@@ -338,8 +353,8 @@ inline void writeZipBlock(ZipWriteQueue& queue,ZipWritePacer& pacer,HANDLE dest,
     double elapsed=chrono::duration<double>(ZipWritePacer::Clock::now()-start).count();
     pacer.service(count,elapsed);
     if(elapsed>pacer.readBudget())pacer.refresh();
-    // 系统已经替后台线程让行时，无需再叠加定时等待。
-    if(priority.active){pacer.served={};pacer.debt=0;}
+    // SSD 队列已空或系统已接管让行时，不叠加定时等待。
+    if(priority.active||(pacer.fast&&!pacer.last.QueueDepth)){pacer.served={};pacer.debt=0;}
     else pacer.yieldDisk(count,elapsed,wait);
    }else{
     pacer.admit(n,wait);

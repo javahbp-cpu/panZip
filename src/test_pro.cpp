@@ -465,12 +465,14 @@ int wmain(int argc,wchar_t** argv){
    adaptive.observeRead(2.5,0.0004);
    check(!adaptive.stalls,L"release write budget after latency recovers");
    {
-    ZipDiskModel disk;disk.fast=true;
+    ZipDiskModel disk;disk.fast=true;disk.busy=true;disk.last.QueueDepth=2;
     disk.feedback(disk.period,true,true);
     disk.observeRead(0.1,0.1);
     check(!disk.deferWrites(),L"one long read does not trigger background mode");
     disk.observeRead(0.1,0.1);
     check(disk.deferWrites(),L"repeated slow reads on busy SSD");
+    disk.last.QueueDepth=0;check(!disk.deferWrites(),L"no background penalty after queue drains");
+    disk.last.QueueDepth=2;
     disk.fast=false;check(!disk.deferWrites(),L"preserve spindle scheduling");
     disk.fast=true;disk.feedback(0.2,false,false);
     check(!disk.deferWrites(),L"resume immediately on idle disk");
@@ -491,6 +493,27 @@ int wmain(int argc,wchar_t** argv){
    adaptive.yieldDisk(adaptive.chunk,0.006,[](DWORD){throw S(L"unexpected wait");});
    check(adaptive.debt==0,L"clear debt after congestion");
    ZipWritePacer paced;
+   {
+    ZipWritePacer ssd;ssd.fast=true;ssd.sector=4096;
+    for(int i=0;i<32;++i)ssd.service(ssd.chunk,0.004);
+    check(ssd.serviceRate>0&&ssd.block==ssd.chunk,L"steady sequential writes");
+    ssd.service(ssd.chunk,0.1);
+    check(ssd.recovery>0&&ssd.block<ssd.chunk&&ssd.block%ssd.sector==0,L"detect stalled write with empty queue");
+    auto reduced=ssd.block;
+    ssd.service(reduced,0.0005);
+    check(ssd.block<=reduced,L"one quick write does not end recovery");
+    for(int i=0;i<300;++i)ssd.service(ssd.block,0.0005);
+    check(!ssd.recovery&&ssd.block==ssd.chunk,L"restore large writes after stable service");
+    ssd.fast=false;ssd.service(ssd.chunk,0.1);
+    check(!ssd.recovery&&ssd.block==ssd.chunk,L"preserve sequential writes on hard drives");
+    // 同一次长写对不同设备的影响不同，不能把所有 SSD 限制在相同的块长。
+    for(unsigned speed:{40u,6000u}){
+     ZipWritePacer drive;drive.fast=true;drive.sector=512;
+     drive.serviceRate=double(speed)*MiB;
+     drive.service(drive.chunk,0.100);
+     check(drive.block==(speed==40?drive.chunk/8:drive.chunk),L"scale write size with service rate");
+    }
+   }
    for(int i=0;i<32;i++)paced.service(paced.chunk,0.004);
    check(abs(paced.serviceRate-125*MiB)<1,L"completed writes measure active throughput");
    paced.busy=true;
@@ -554,7 +577,11 @@ int wmain(int argc,wchar_t** argv){
    for(bool buffered:{true,false}){
     ZipWritePacer disk;disk.start(dir);if(buffered)disk.page.reset();
     ZipWriteQueue writes;
-    for(DWORD n:{0u,1u,(256u<<10)-1,256u<<10,(256u<<10)+1,512u<<10,(512u<<10)+17}){
+    disk.fast=false;
+    check(!disk.direct(4096)&&disk.direct(256u<<10)==bool(disk.page),L"retain buffered small writes on HDD");
+    disk.fast=true;
+    check(!disk.direct(4095)&&disk.direct(4096)==bool(disk.page),L"one page SSD threshold and cached fallback");
+    for(DWORD n:{0u,1u,4095u,4096u,4097u,(256u<<10)-1,256u<<10,(256u<<10)+1,512u<<10,(512u<<10)+17}){
      Entry e{};e.size=n;
      string data(n,'x');if(n)data.back()='y';
      auto block=make_unique<unsigned char[]>(n+1);memcpy(block.get(),data.data(),n);
@@ -589,6 +616,12 @@ int wmain(int argc,wchar_t** argv){
    auto original=dir/L"large.dat";write(original,bytes);
    auto archive=inspect(pack({original},dir/L"deflate.zip"));auto e=archive.files.at(0);
    check(e.method==L"Deflate",L"deflate fixture");ZipReader reader(archive.file);
+   {
+    auto invalid=e;invalid.method=L"Store";invalid.packed=ZipReader::bufferLimit;invalid.size=1;
+    bool refused=false;
+    try{reader.read(invalid);}catch(const S& why){refused=why==L"ZIP 数据长度不符";}
+    check(refused&&!reader.in,L"reject inconsistent Store lengths before input allocation");
+   }
    {
     string streamed;
     reader.stream(e,[&](const unsigned char* p,DWORD n){streamed.append(reinterpret_cast<const char*>(p),n);});

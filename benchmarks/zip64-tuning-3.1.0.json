@@ -1,0 +1,252 @@
+[
+  {
+    "variant": "recovery",
+    "archive": {
+      "windows": "10.0.26300",
+      "python": "3.13.15",
+      "logical_cpus": 24,
+      "exe_sha256": {
+        "panZip": "653c4813fed3e72820447667eaebb9bf1ec5f64faa0f35add8f7bde8f61a6bbf"
+      },
+      "archive_bytes": 21636713568,
+      "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+      "file_count": 10695,
+      "directories": 387,
+      "bytes": 22339870777,
+      "rounds": [
+        {
+          "order": [
+            "panZip"
+          ],
+          "seconds": {
+            "panZip": 159.020761
+          }
+        }
+      ],
+      "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1",
+      "median_seconds": {
+        "panZip": 159.020761
+      }
+    },
+    "response": {
+      "baseline": {
+        "seconds": 10.013824,
+        "writtenMiB": 5.89,
+        "queue": 0,
+        "idlePercent": 97.57,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.337,
+          "p95_ms": 0.682,
+          "p99_ms": 0.848,
+          "max_ms": 0.848,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.031,
+          "p95_ms": 11.827,
+          "p99_ms": 12.002,
+          "max_ms": 12.147,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 159.020761,
+        "writtenMiB": 21703.01,
+        "queue": 1,
+        "idlePercent": 8.63,
+        "peak_commit_MiB": 79.88,
+        "peak_working_set_MiB": 86.74,
+        "read4k": {
+          "n": 1410,
+          "median_ms": 2.62,
+          "p95_ms": 97.037,
+          "p99_ms": 242.476,
+          "max_ms": 707.431,
+          "over100ms": 67
+        },
+        "wake20ms_delay": {
+          "n": 5108,
+          "median_ms": 11.088,
+          "p95_ms": 11.908,
+          "p99_ms": 12.18,
+          "max_ms": 14.867,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.01813,
+        "writtenMiB": 6.67,
+        "queue": 0,
+        "idlePercent": 96.3,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.378,
+          "p95_ms": 0.823,
+          "p99_ms": 1.52,
+          "max_ms": 1.52,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.023,
+          "p95_ms": 11.863,
+          "p99_ms": 12.111,
+          "max_ms": 12.242,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.001287,
+        "writtenMiB": 4.02,
+        "queue": 1,
+        "idlePercent": 99.28,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.413,
+          "p95_ms": 0.659,
+          "p99_ms": 1.012,
+          "max_ms": 1.012,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 322,
+          "median_ms": 11.05,
+          "p95_ms": 11.847,
+          "p99_ms": 12.186,
+          "max_ms": 12.387,
+          "over100ms": 0
+        }
+      },
+      "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+      "exe_sha256": "653c4813fed3e72820447667eaebb9bf1ec5f64faa0f35add8f7bde8f61a6bbf",
+      "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1"
+    }
+  },
+  {
+    "variant": "pagewrite",
+    "archive": {
+      "windows": "10.0.26300",
+      "python": "3.13.15",
+      "logical_cpus": 24,
+      "exe_sha256": {
+        "panZip": "f99765ecbca4842e3200430d9beecba840595bab3d875a1ba37f258d5b32dce0"
+      },
+      "archive_bytes": 21636713568,
+      "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+      "file_count": 10695,
+      "directories": 387,
+      "bytes": 22339870777,
+      "rounds": [
+        {
+          "order": [
+            "panZip"
+          ],
+          "seconds": {
+            "panZip": 160.452848
+          }
+        }
+      ],
+      "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1",
+      "median_seconds": {
+        "panZip": 160.452848
+      }
+    },
+    "response": {
+      "baseline": {
+        "seconds": 10.027503,
+        "writtenMiB": 2.29,
+        "queue": 0,
+        "idlePercent": 98.24,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.389,
+          "p95_ms": 0.641,
+          "p99_ms": 0.862,
+          "max_ms": 0.862,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.085,
+          "p95_ms": 11.885,
+          "p99_ms": 12.215,
+          "max_ms": 12.271,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 160.452848,
+        "writtenMiB": 21656.06,
+        "queue": 1,
+        "idlePercent": 9.38,
+        "peak_commit_MiB": 81.16,
+        "peak_working_set_MiB": 87.96,
+        "read4k": {
+          "n": 1443,
+          "median_ms": 3.567,
+          "p95_ms": 86.867,
+          "p99_ms": 187.977,
+          "max_ms": 314.923,
+          "over100ms": 55
+        },
+        "wake20ms_delay": {
+          "n": 5149,
+          "median_ms": 11.123,
+          "p95_ms": 11.923,
+          "p99_ms": 12.19,
+          "max_ms": 14.046,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.002981,
+        "writtenMiB": 2.35,
+        "queue": 0,
+        "idlePercent": 99.22,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.422,
+          "p95_ms": 0.908,
+          "p99_ms": 2.348,
+          "max_ms": 2.348,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 322,
+          "median_ms": 11.045,
+          "p95_ms": 11.958,
+          "p99_ms": 12.235,
+          "max_ms": 12.405,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.023958,
+        "writtenMiB": 1.96,
+        "queue": 0,
+        "idlePercent": 99.43,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.444,
+          "p95_ms": 0.806,
+          "p99_ms": 1.357,
+          "max_ms": 1.357,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.06,
+          "p95_ms": 11.926,
+          "p99_ms": 12.358,
+          "max_ms": 12.586,
+          "over100ms": 0
+        }
+      },
+      "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+      "exe_sha256": "f99765ecbca4842e3200430d9beecba840595bab3d875a1ba37f258d5b32dce0",
+      "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1"
+    }
+  }
+]

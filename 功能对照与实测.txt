@@ -1,4 +1,5 @@
-panZip 3.1.0 开发版（Windows x64）  |  2026-12-26
+panZip 3.1.0 开发初版（Windows x64）  |  2026-12-26
+大包调速的后续复测见 benchmarks/README.md。以下记录对应开发初版。
 程序 SHA-256  6D1C00998DF45148498E03F8053EDCC26AF5F9F91E76C16CC252D6A7BDEFC574
 
 对比、提取和撤销

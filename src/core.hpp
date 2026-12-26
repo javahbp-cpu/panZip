@@ -419,6 +419,8 @@ struct ZipReader{
  // 返回空指针表示已直接写入并校验映射文件。
  const unsigned char* read(const Entry& e,HANDLE mapped=nullptr,bool shareInput=false,size_t alignment=1){
   check(!streaming(e),L"此文件需要流式读取。");
+  // Store 的队列预算按原始长度计算。分配缓冲前拒绝长度不符的条目。
+  if(e.method==L"Store")check(e.size==e.packed,L"ZIP 数据长度不符");
   U start=position(e);
   // 大包单项独占队列时只读映射压缩输入，避免同时提交两份大缓冲。输出始终在用户态校验后交给写线程。
   if(shareInput&&e.method==L"Deflate"&&e.packed&&!mapped){
@@ -450,7 +452,7 @@ struct ZipReader{
    data=buffer(out,oc,e.size,alignment);
    size_t used=0;
    check(libdeflate_deflate_decompress_ex(dec.get(),in.get(),e.packed,data,e.size,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==e.packed,L"解码失败\n"+e.name);
-  }else check(e.size==e.packed,L"ZIP 数据长度不符");
+  }
   if(libdeflate_crc32(0,data,e.size)!=e.crc)throw S(L"CRC 校验失败\n")+e.name;
   if(mapped&&e.method==L"Store"&&mappedZipWrite(mapped,data,e,nullptr))return nullptr;
   return data;
