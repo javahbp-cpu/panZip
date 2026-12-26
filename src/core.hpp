@@ -385,12 +385,12 @@ struct ZipReader{
   return special(e)||max(e.size,e.packed)>bufferLimit||
          (bulk&&e.method==L"Deflate"&&e.packed>bufferLimit-e.size);
  }
- void stream(const Entry& e,const deflateStream::Sink& write){
+ void stream(const Entry& e,const deflateStream::Sink& write,const function<void()>& poll=checkpoint){
   if(special(e)){
    U bytes=0;DWORD crc=0;
    success(engine({L"x",L"-so",L"-spd",L"-bse0",L"-bsp0",L"--",archive.wstring(),e.name},false,{},0,{},false,
     [&](const unsigned char* p,DWORD n){
-     checkpoint();check(n<=e.size-bytes,L"ZIP 特殊条目大小异常。");
+     poll();check(n<=e.size-bytes,L"ZIP 特殊条目大小异常。");
      crc=libdeflate_crc32(crc,p,n);write(p,n);bytes+=n;
     }));
    check(bytes==e.size&&crc==e.crc,L"CRC 校验失败，特殊条目与目录不符。");return;
@@ -400,6 +400,7 @@ struct ZipReader{
   check(GetFileSizeEx(f,&size)&&start<=U(size.QuadPart)&&e.packed<=U(size.QuadPart)-start,L"ZIP 数据越界。");
   deflateStream::Input input(f,e.packed);
   deflateStream::Output output(e.size,write);
+  input.poll=output.poll=poll;
   if(e.method==L"Store"){
    check(e.size==e.packed,L"ZIP 数据长度不符");
    while(input.remaining){
@@ -409,6 +410,17 @@ struct ZipReader{
   }else deflateStream::inflate(input,output);
   check(!input.remaining&&output.emitted==e.size,L"解码失败，ZIP 数据长度不符。");
   if(output.crc!=e.crc)throw S(L"CRC 校验失败\n")+e.name;
+ }
+ // 队列只剩输出空间时，分块读取 Deflate 输入。整项通过长度和 CRC 校验后才交给写线程。
+ const unsigned char* readCompact(const Entry& e,size_t alignment,const function<void()>& poll){
+  check(e.method==L"Deflate"&&!streaming(e,true),L"ZIP 条目超出缓冲限制。");
+  in.reset();ic=0;
+  auto data=buffer(out,oc,e.size,alignment);
+  size_t pos=0;
+  stream(e,[&](const unsigned char* p,DWORD n){
+   memcpy(data+pos,p,n);pos+=n;
+  },poll);
+  return data;
  }
  string value(const Entry& e){
   check(e.size<=(32u<<20),L"文件过大，无法预览。");

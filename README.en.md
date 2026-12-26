@@ -173,7 +173,7 @@ With 256 files split across 16 independent 7Z groups, median extraction time dro
 
 [![Time to compress and extract files with panZip 3.1.0, Bandizip, 7-Zip and WinRAR](./assets/benchmark-en.svg)](./benchmarks/README.md)
 
-The chart uses the first timed run for each tool on the same PC and samples. It compares the first 3.1.0 development build with earlier results for the other three tools. The report includes two further ZIP64 runs. [Disk latency, methods and raw results](./benchmarks/README.md)
+The chart compares the first 3.1.0 development build with the other three tools. It uses each tool’s first timed run on the same PC and samples. [Latest 20.15 GiB ZIP64 tests, disk latency and raw results](./benchmarks/README.md)
 
 ## Archive support
 

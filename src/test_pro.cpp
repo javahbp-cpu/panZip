@@ -3,6 +3,7 @@
 #include "archive_ops.hpp"
 #include "extras.hpp"
 #include <iostream>
+#include <random>
 void write(P p,string data){ofstream o(p,ios::binary);o.write(data.data(),data.size());o.close();check(o.good(),L"write");}
 string read(P p){ifstream f(p,ios::binary);return {istreambuf_iterator<char>(f),istreambuf_iterator<char>()};}
 string_view resource(int){throw S(L"unexpected resource");}
@@ -415,7 +416,9 @@ int wmain(int argc,wchar_t** argv){
   {
    // 检查非整页长度、映射对象释放以及仅写句柄的回退条件。
    P path=dir/L"mapped.bin";
-   string bytes((1u<<20)+97,'a');bytes.front()='b';bytes.back()='c';
+   // 前段让压缩输入跨多个读取块，后段保留可压缩数据，保证实际使用 Deflate。
+   string bytes((3u<<20)+97,'a');bytes.back()='c';
+   mt19937 rng(310);generate_n(bytes.begin(),2u<<20,[&]{return char(rng()&255);});
    auto data=reinterpret_cast<const unsigned char*>(bytes.data());
    Handle file(CreateFileW(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
    constexpr U MiB=ZipDiskModel::MiB;
@@ -558,14 +561,44 @@ int wmain(int argc,wchar_t** argv){
     deflated.size=9*MiB;deflated.packed=6*MiB;deflated.method=L"Deflate";
     stored.size=stored.packed=4*MiB;stored.method=L"Store";
     vector<const Entry*> batch{&deflated,&stored};
-    check(accounting.claim(batch)==&deflated&&!accounting.fits(accounting.cost(stored)),L"charge both decode buffers");
-    accounting.submit({&deflated,{}});
-    check(accounting.fits(accounting.cost(stored))&&accounting.claim(batch)==&stored,L"reclaim released input before writing");
-    accounting.submit({&stored,{}});
+    auto first=accounting.claim(batch);
+    check(first.entry==&deflated&&!first.compact&&!accounting.fits(accounting.cost(stored)),L"charge both decode buffers");
+    accounting.submit(std::move(first));
+    check(accounting.fits(accounting.cost(stored)),L"reclaim released input before writing");
+    auto second=accounting.claim(batch);
+    check(second.entry==&stored&&!second.compact,L"store never needs compact input");
+    accounting.submit(std::move(second));
     for(auto entry:batch){
      check(accounting.take().entry==entry,L"queued item order");accounting.release(*entry);
     }
     check(!accounting.reserved&&!accounting.active,L"return each reservation exactly once");
+    // 交换两个条目的顺序，让第二项只能靠分块输入与第一项重叠。
+    reverse(batch.begin(),batch.end());accounting.next=0;
+    accounting.submit(accounting.claim(batch));
+    auto compact=accounting.claim(batch);
+    auto both=accounting.cost(stored)+accounting.cost(deflated)-deflated.packed;
+    check(compact.entry==&deflated&&compact.compact&&accounting.reserved==both+accounting.scratch&&
+          accounting.reserved<=accounting.limit,L"bounded input overlaps previous output");
+    accounting.submit(std::move(compact));
+    check(accounting.reserved==both,L"release compact workspace on submit");
+    for(auto entry:batch){
+     check(accounting.take().entry==entry,L"compact job order");accounting.release(*entry);
+    }
+    check(!accounting.reserved&&!accounting.active&&!accounting.claim(batch).entry,L"all compact reservations released");
+   }
+   {
+    ZipWritePacer disk;disk.sector=512;
+    STORAGE_ACCESS_ALIGNMENT_DESCRIPTOR device{};
+    device.BytesPerLogicalSector=512;device.BytesPerPhysicalSector=4096;
+    device.BytesOffsetForSectorAlignment=512;disk.alignSector(device);
+    check(disk.sector==512,L"skip shifted volume");
+    device.BytesOffsetForSectorAlignment=0;
+    for(DWORD n:{0u,256u,1536u,8192u}){
+     device.BytesPerPhysicalSector=n;disk.alignSector(device);
+     check(disk.sector==512,L"skip unsupported physical sector");
+    }
+    device.BytesPerPhysicalSector=4096;disk.alignSector(device);
+    check(disk.sector==4096,L"align SSD tail with native sector");
    }
    queue.active=1;queue.reserved=queue.limit;
    check(!queue.fits(1),L"bounded queue");
@@ -632,6 +665,43 @@ int wmain(int argc,wchar_t** argv){
      bool failed=false;try{reader.stream(broken,[](const unsigned char*,DWORD){});}catch(const S&){failed=true;}
      check(failed,L"invalid streaming input");
     }
+   }
+   {
+    ZipReader compact(archive.file);
+    compact.read(e);
+    ZipWriteQueue overlap;overlap.direct=true;
+    check(e.packed>overlap.scratch,L"multi-block input fixture");
+    overlap.limit=overlap.cost(stored)+overlap.cost(e)-e.packed+overlap.scratch;
+    vector<const Entry*> pair{&stored,&e};
+    overlap.submit(overlap.claim(pair));
+    auto job=overlap.claim(pair);
+    check(job.entry==&e&&job.compact&&overlap.reserved==overlap.limit,L"actual Deflate fits only with compact input");
+    auto result=compact.readCompact(e,overlap.alignment(e),[&]{overlap.checkRun();});
+    check(!compact.in&&!compact.ic&&uintptr_t(result)%4096==0,L"compact aligned decode");
+    job.shift=result-compact.out.get();job.bytes=std::move(compact.out);compact.oc=0;
+    overlap.submit(std::move(job));
+    overlap.release(*overlap.take().entry);
+    auto ready=overlap.take();
+    check(ready.entry==&e&&!memcmp(ready.data(),bytes.data(),bytes.size()),L"compact output contents");
+    ready.bytes.reset();overlap.release(e);
+    check(!overlap.reserved&&!overlap.active,L"compact decode returns budget");
+    bool cancelled=false;int polls=0;
+    try{
+     compact.readCompact(e,1,[&]{if(++polls==3)cancelTask=true;overlap.checkRun();});
+    }catch(const S& msg){cancelled=msg==L"操作已取消";}
+    cancelTask=false;check(cancelled,L"cancel before publishing compact job");
+    for(int i=0;i<4;++i){
+     auto bad=e;
+     if(!i)bad.crc^=1;else if(i==1)bad.packed--;else if(i==2)bad.packed++;else bad.size--;
+     bool rejected=false;
+     try{compact.readCompact(bad,1,checkpoint);}catch(const S&){rejected=true;}
+     check(rejected,L"compact CRC and length checks");
+    }
+    ZipWriteQueue failedQueue;bool interrupted=false;
+    failedQueue.fail(make_exception_ptr(S(L"write error")));pausedTask=true;
+    try{compact.readCompact(e,1,[&]{failedQueue.checkRun();});}catch(const S& err){interrupted=err==L"write error";}
+    pausedTask=false;
+    check(interrupted,L"writer failure breaks paused compact decoder");
    }
    {
     ZipReader shared(archive.file);

@@ -130,6 +130,13 @@ struct ZipWritePacer:ZipDiskModel {
  struct FreePage{void operator()(unsigned char* p)const{VirtualFree(p,0,MEM_RELEASE);}};
  unique_ptr<unsigned char,FreePage> page;
  DWORD sector=0;
+ // 512e 盘尾块只对齐逻辑扇区时可能引起读改写。只采用与卷相符、缓冲区能满足的物理对齐。
+ void alignSector(const STORAGE_ACCESS_ALIGNMENT_DESCRIPTOR& info){
+  auto physical=info.BytesPerPhysicalSector;
+  if(sector&&info.BytesPerLogicalSector==sector&&!info.BytesOffsetForSectorAlignment&&
+     physical>sector&&physical<=pageAlignment&&!(physical%sector)&&!(pageAlignment%physical))
+   sector=physical;
+ }
  bool sample(DISK_PERFORMANCE& info){
   DWORD got=0;
   return volume.h&&volume.h!=INVALID_HANDLE_VALUE&&
@@ -148,6 +155,12 @@ struct ZipWritePacer:ZipDiskModel {
   }
   if(!sample(last))volume.close();
   fast=volume.h&&zipFastSeek(root);
+  if(fast&&page&&sector<pageAlignment){
+   STORAGE_PROPERTY_QUERY query{};query.PropertyId=StorageAccessAlignmentProperty;
+   STORAGE_ACCESS_ALIGNMENT_DESCRIPTOR info{};DWORD got=0;
+   if(DeviceIoControl(volume,IOCTL_STORAGE_QUERY_PROPERTY,&query,sizeof(query),&info,sizeof(info),&got,nullptr)&&got>=sizeof(info))
+    alignSector(info);
+  }
   memory(availablePhysicalMemory());
   sampled=memSample=stamp=Clock::now();
  }
@@ -251,9 +264,10 @@ struct ZipWriteQueue {
  U limit=clamp<U>(availablePhysicalMemory()/16,ZipWritePacer::chunk,ZipReader::bufferLimit);
  static constexpr size_t slots=256;
  struct Job {
-  const Entry* entry;
+  const Entry* entry=nullptr;
   unique_ptr<unsigned char[]> bytes;
   size_t shift=0;
+  bool compact=false;
   const unsigned char* data()const{return bytes.get()+shift;}
  };
  SRWLOCK guard=SRWLOCK_INIT;
@@ -291,17 +305,26 @@ struct ZipWriteQueue {
  U cost(const Entry& e)const{return e.size+(e.method==L"Deflate"?e.packed:0)+alignment(e)-1;}
  // 大输入在解码后立即释放，队列只为仍持有的输出保留空间。小输入由解码线程复用。
  U returnedInput(const Entry& e)const{return e.method==L"Deflate"&&e.packed>=(1u<<20)?e.packed:0;}
- const Entry* claim(const vector<const Entry*>& todo){
+ // 128 KiB 输入、512 KiB 输出和 32 KiB 回溯窗口共用这笔预留，不另存整份压缩输入。
+ static constexpr U scratch=1u<<20;
+ Job claim(const vector<const Entry*>& todo){
   lock_guard hold(*this);
-  while(!error&&next<todo.size()&&!fits(cost(*todo[next])))wait(room);
-  if(error||next==todo.size())return nullptr;
-  auto e=todo[next++];reserved+=cost(*e);++active;
-  return e;
+  while(!error&&next<todo.size()){
+   auto e=todo[next];auto bytes=cost(*e);
+   bool compact=!fits(bytes);
+   if(compact){
+    if(returnedInput(*e)<=scratch||!fits(bytes-e->packed+scratch)){wait(room);continue;}
+    bytes=bytes-e->packed+scratch;
+   }
+   ++next;++active;reserved+=bytes;
+   return {e,{},0,compact};
+  }
+  return {};
  }
  void submit(Job job){
   lock_guard hold(*this);
   if(error)return;
-  auto freed=returnedInput(*job.entry);
+  auto freed=job.compact?scratch:returnedInput(*job.entry);
   jobs.push_back(std::move(job));WakeConditionVariable(&ready);
   if(freed){reserved-=freed;WakeAllConditionVariable(&room);}
  }
@@ -408,22 +431,25 @@ void bulkExtract(const P& file,const vector<const Entry*>& todo,const P& root,un
    ZipReader reader(file);
    FILE_IO_PRIORITY_HINT_INFO hint{IoPriorityHintLow};
    SetFileInformationByHandle(reader.f,FileIoPriorityHintInfo,&hint,sizeof(hint));
-   while(auto e=queue.claim(todo)){
+   for(;;){
+    auto job=queue.claim(todo);
+    auto e=job.entry;if(!e)break;
     queue.checkRun();
     // 避免把上个 Deflate 文件的大输入缓冲当作小 Store 文件长期留在队列。
     if(reader.ic>e->packed+1&&e->method==L"Store"){reader.in.reset();reader.ic=0;}
     bool shareInput=queue.cost(*e)>queue.limit&&e->packed>=min<U>(1u<<20,queue.limit/2);
-    auto data=reader.read(*e,nullptr,shareInput,queue.alignment(*e));
+    auto data=job.compact?reader.readCompact(*e,queue.alignment(*e),[&]{queue.checkRun();}):
+                           reader.read(*e,nullptr,shareInput,queue.alignment(*e));
     // Store 直接移交输入，Deflate 只移交完成 CRC 校验的输出。
     bool stored=e->method==L"Store";
     auto& bytes=stored?reader.in:reader.out;
-    size_t shift=data-bytes.get();
+    job.shift=data-bytes.get();
     if(stored)reader.ic=0;
     else{
      reader.oc=0;
      if(reader.ic>(1u<<20)){reader.in.reset();reader.ic=0;}
     }
-    queue.submit({e,std::move(bytes),shift});
+    job.bytes=std::move(bytes);queue.submit(std::move(job));
    }
   }catch(...){queue.fail(current_exception());}
  };

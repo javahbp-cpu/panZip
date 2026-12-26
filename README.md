@@ -173,7 +173,7 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 [![panZip 3.1.0、Bandizip、7-Zip 和 WinRAR 压缩与解压用时，越短越快](./assets/benchmark.svg)](./benchmarks/README.md)
 
-图中各项取同机、同样本的首次计时。图表使用 3.1.0 开发初版和其他三款软件此前的记录。后续两轮大包测试见实测报告。[查看磁盘响应、测试方法和原始数据](./benchmarks/README.md)
+图中对比的是 3.1.0 开发初版和其他三款软件在同一台电脑、同一样本上的首次计时。[查看新版 20.15 GiB 大包复测、读盘延迟和原始数据](./benchmarks/README.md)
 
 ## 支持的压缩格式
 

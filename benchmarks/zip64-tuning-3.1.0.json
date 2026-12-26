@@ -248,5 +248,505 @@
       "exe_sha256": "f99765ecbca4842e3200430d9beecba840595bab3d875a1ba37f258d5b32dce0",
       "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1"
     }
+  },
+  {
+    "variant": "compact",
+    "archive": {
+      "windows": "10.0.26300",
+      "python": "3.13.15",
+      "logical_cpus": 24,
+      "exe_sha256": {
+        "panZip": "d0b25d0293045f2974993b29cb24d010a64b32459f481fad523d5d368c8e98ac"
+      },
+      "archive_bytes": 21636713568,
+      "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+      "file_count": 10695,
+      "directories": 387,
+      "bytes": 22339870777,
+      "rounds": [
+        {
+          "order": [
+            "panZip"
+          ],
+          "seconds": {
+            "panZip": 153.595985
+          }
+        }
+      ],
+      "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1",
+      "median_seconds": {
+        "panZip": 153.595985
+      }
+    },
+    "response": {
+      "baseline": {
+        "seconds": 10.000461,
+        "writtenMiB": 4.59,
+        "queue": 0,
+        "idlePercent": 96.97,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.353,
+          "p95_ms": 0.648,
+          "p99_ms": 2.447,
+          "max_ms": 2.447,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 322,
+          "median_ms": 11.044,
+          "p95_ms": 11.975,
+          "p99_ms": 12.299,
+          "max_ms": 12.958,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 153.595985,
+        "writtenMiB": 21700.66,
+        "queue": 0,
+        "idlePercent": 4.04,
+        "peak_commit_MiB": 78.87,
+        "peak_working_set_MiB": 85.2,
+        "read4k": {
+          "n": 1399,
+          "median_ms": 3.73,
+          "p95_ms": 78.229,
+          "p99_ms": 132.772,
+          "max_ms": 210.987,
+          "over100ms": 42
+        },
+        "wake20ms_delay": {
+          "n": 4931,
+          "median_ms": 11.1,
+          "p95_ms": 11.931,
+          "p99_ms": 12.217,
+          "max_ms": 14.872,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.021117,
+        "writtenMiB": 5.68,
+        "queue": 0,
+        "idlePercent": 98.1,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.335,
+          "p95_ms": 0.623,
+          "p99_ms": 0.848,
+          "max_ms": 0.848,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.067,
+          "p95_ms": 11.833,
+          "p99_ms": 12.163,
+          "max_ms": 12.485,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.01137,
+        "writtenMiB": 3.24,
+        "queue": 1,
+        "idlePercent": 99.35,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.437,
+          "p95_ms": 0.788,
+          "p99_ms": 0.869,
+          "max_ms": 0.869,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 322,
+          "median_ms": 11.109,
+          "p95_ms": 11.879,
+          "p99_ms": 12.322,
+          "max_ms": 12.467,
+          "over100ms": 0
+        }
+      },
+      "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+      "exe_sha256": "d0b25d0293045f2974993b29cb24d010a64b32459f481fad523d5d368c8e98ac",
+      "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1"
+    }
+  },
+  {
+    "variant": "compact",
+    "archive": {
+      "windows": "10.0.26300",
+      "python": "3.13.15",
+      "logical_cpus": 24,
+      "exe_sha256": {
+        "panZip": "d0b25d0293045f2974993b29cb24d010a64b32459f481fad523d5d368c8e98ac"
+      },
+      "archive_bytes": 21636713568,
+      "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+      "file_count": 10695,
+      "directories": 387,
+      "bytes": 22339870777,
+      "rounds": [
+        {
+          "order": [
+            "panZip"
+          ],
+          "seconds": {
+            "panZip": 149.819265
+          }
+        }
+      ],
+      "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1",
+      "median_seconds": {
+        "panZip": 149.819265
+      }
+    },
+    "response": {
+      "baseline": {
+        "seconds": 10.020096,
+        "writtenMiB": 2.45,
+        "queue": 0,
+        "idlePercent": 95.14,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.361,
+          "p95_ms": 0.675,
+          "p99_ms": 0.881,
+          "max_ms": 0.881,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.053,
+          "p95_ms": 11.85,
+          "p99_ms": 12.249,
+          "max_ms": 12.439,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 149.819265,
+        "writtenMiB": 21618.85,
+        "queue": 1,
+        "idlePercent": 5.64,
+        "peak_commit_MiB": 83.84,
+        "peak_working_set_MiB": 90.46,
+        "read4k": {
+          "n": 1334,
+          "median_ms": 3.032,
+          "p95_ms": 110.478,
+          "p99_ms": 190.154,
+          "max_ms": 431.722,
+          "over100ms": 83
+        },
+        "wake20ms_delay": {
+          "n": 4811,
+          "median_ms": 11.134,
+          "p95_ms": 11.955,
+          "p99_ms": 12.21,
+          "max_ms": 14.176,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.013764,
+        "writtenMiB": 8.85,
+        "queue": 0,
+        "idlePercent": 98.39,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.36,
+          "p95_ms": 0.705,
+          "p99_ms": 5.129,
+          "max_ms": 5.129,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 321,
+          "median_ms": 11.159,
+          "p95_ms": 12.136,
+          "p99_ms": 12.346,
+          "max_ms": 12.722,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.01188,
+        "writtenMiB": 4.42,
+        "queue": 0,
+        "idlePercent": 97.14,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.389,
+          "p95_ms": 0.763,
+          "p99_ms": 0.939,
+          "max_ms": 0.939,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 320,
+          "median_ms": 11.285,
+          "p95_ms": 12.117,
+          "p99_ms": 12.231,
+          "max_ms": 12.608,
+          "over100ms": 0
+        }
+      },
+      "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+      "exe_sha256": "d0b25d0293045f2974993b29cb24d010a64b32459f481fad523d5d368c8e98ac",
+      "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1"
+    }
+  },
+  {
+    "variant": "post-stall",
+    "archive": {
+      "windows": "10.0.26300",
+      "python": "3.13.15",
+      "logical_cpus": 24,
+      "exe_sha256": {
+        "panZip": "9622472c3df08bc7d017747da069e2bc5f58a2c2e4867e26ff144c5ba8b785e7"
+      },
+      "archive_bytes": 21636713568,
+      "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+      "file_count": 10695,
+      "directories": 387,
+      "bytes": 22339870777,
+      "rounds": [
+        {
+          "order": [
+            "panZip"
+          ],
+          "seconds": {
+            "panZip": 153.906462
+          }
+        }
+      ],
+      "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1",
+      "median_seconds": {
+        "panZip": 153.906462
+      }
+    },
+    "response": {
+      "baseline": {
+        "seconds": 10.027063,
+        "writtenMiB": 3.34,
+        "queue": 0,
+        "idlePercent": 99.04,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.385,
+          "p95_ms": 0.726,
+          "p99_ms": 1.337,
+          "max_ms": 1.337,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.067,
+          "p95_ms": 11.866,
+          "p99_ms": 12.321,
+          "max_ms": 12.646,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 153.906462,
+        "writtenMiB": 21603.4,
+        "queue": 1,
+        "idlePercent": 6.53,
+        "peak_commit_MiB": 78.92,
+        "peak_working_set_MiB": 85.43,
+        "read4k": {
+          "n": 1371,
+          "median_ms": 3.503,
+          "p95_ms": 117.481,
+          "p99_ms": 182.128,
+          "max_ms": 390.799,
+          "over100ms": 81
+        },
+        "wake20ms_delay": {
+          "n": 4937,
+          "median_ms": 11.13,
+          "p95_ms": 11.991,
+          "p99_ms": 12.233,
+          "max_ms": 12.721,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.028245,
+        "writtenMiB": 1.89,
+        "queue": 0,
+        "idlePercent": 99.07,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.416,
+          "p95_ms": 0.674,
+          "p99_ms": 0.873,
+          "max_ms": 0.873,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.03,
+          "p95_ms": 11.977,
+          "p99_ms": 12.156,
+          "max_ms": 12.431,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.019345,
+        "writtenMiB": 1.25,
+        "queue": 0,
+        "idlePercent": 99.61,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.436,
+          "p95_ms": 0.666,
+          "p99_ms": 1.073,
+          "max_ms": 1.073,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.061,
+          "p95_ms": 11.869,
+          "p99_ms": 12.299,
+          "max_ms": 12.647,
+          "over100ms": 0
+        }
+      },
+      "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+      "exe_sha256": "9622472c3df08bc7d017747da069e2bc5f58a2c2e4867e26ff144c5ba8b785e7",
+      "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1"
+    }
+  },
+  {
+    "variant": "compact",
+    "archive": {
+      "windows": "10.0.26300",
+      "python": "3.13.15",
+      "logical_cpus": 24,
+      "exe_sha256": {
+        "panZip": "d0b25d0293045f2974993b29cb24d010a64b32459f481fad523d5d368c8e98ac"
+      },
+      "archive_bytes": 21636713568,
+      "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+      "file_count": 10695,
+      "directories": 387,
+      "bytes": 22339870777,
+      "rounds": [
+        {
+          "order": [
+            "panZip"
+          ],
+          "seconds": {
+            "panZip": 158.504007
+          }
+        }
+      ],
+      "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1",
+      "median_seconds": {
+        "panZip": 158.504007
+      }
+    },
+    "response": {
+      "baseline": {
+        "seconds": 10.020938,
+        "writtenMiB": 1.88,
+        "queue": 0,
+        "idlePercent": 98.17,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.453,
+          "p95_ms": 0.737,
+          "p99_ms": 1.095,
+          "max_ms": 1.095,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.025,
+          "p95_ms": 11.915,
+          "p99_ms": 12.295,
+          "max_ms": 12.418,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 158.504007,
+        "writtenMiB": 21630.04,
+        "queue": 0,
+        "idlePercent": 5.96,
+        "peak_commit_MiB": 79.45,
+        "peak_working_set_MiB": 86.29,
+        "read4k": {
+          "n": 1427,
+          "median_ms": 4.763,
+          "p95_ms": 102.974,
+          "p99_ms": 177.271,
+          "max_ms": 299.449,
+          "over100ms": 80
+        },
+        "wake20ms_delay": {
+          "n": 5094,
+          "median_ms": 11.099,
+          "p95_ms": 11.934,
+          "p99_ms": 12.203,
+          "max_ms": 12.678,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.012025,
+        "writtenMiB": 1.07,
+        "queue": 1,
+        "idlePercent": 98.28,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.474,
+          "p95_ms": 1.117,
+          "p99_ms": 1.357,
+          "max_ms": 1.357,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 322,
+          "median_ms": 11.052,
+          "p95_ms": 11.937,
+          "p99_ms": 12.383,
+          "max_ms": 13.164,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.011976,
+        "writtenMiB": 2.51,
+        "queue": 0,
+        "idlePercent": 98.65,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.473,
+          "p95_ms": 0.901,
+          "p99_ms": 3.813,
+          "max_ms": 3.813,
+          "over100ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 322,
+          "median_ms": 11.082,
+          "p95_ms": 11.897,
+          "p99_ms": 12.304,
+          "max_ms": 12.59,
+          "over100ms": 0
+        }
+      },
+      "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+      "exe_sha256": "d0b25d0293045f2974993b29cb24d010a64b32459f481fad523d5d368c8e98ac",
+      "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1"
+    }
   }
 ]

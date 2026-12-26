@@ -10,12 +10,13 @@ struct Input{
  HANDLE file;
  U remaining;
  vector<Byte> buf=vector<Byte>(128u<<10);
+ function<void()> poll=checkpoint;
  size_t pos=0,end=0;
  Input(HANDLE h,U bytes):file(h),remaining(bytes){}
  Input(vector<Byte>&& memory,size_t n):file(nullptr),remaining(n),buf(std::move(memory)),end(n){}
  bool refill(){
   if(!remaining)return false;
-  checkpoint();
+  poll();
   pos=0;end=min<U>(remaining,buf.size());
   readExact(file,buf.data(),DWORD(end));return true;
  }
@@ -133,10 +134,11 @@ struct Output{
  unsigned used=0;
  DWORD crc=0;
  const Sink& write;
+ function<void()> poll=checkpoint;
  Output(U size,const Sink& sink):limit(size),write(sink){}
  void flush(){
   if(!used)return;
-  checkpoint();require(used<=limit-emitted);
+  poll();require(used<=limit-emitted);
   crc=libdeflate_crc32(crc,data,used);write(data,used);
   if(used==block)memcpy(buffer.data(),data+used-window,window);
   emitted+=used;used=0;
@@ -163,7 +165,7 @@ inline void inflate(Input& input,Output& out){
  Trees dyn;
  bool last=false;
  do{
-  checkpoint();last=b.get(1);auto type=b.get(2);require(type!=3);
+  input.poll();last=b.get(1);auto type=b.get(2);require(type!=3);
   if(!type){
    b.align();auto n=b.get(16);require((n^b.get(16))==65535);
    while(n){
