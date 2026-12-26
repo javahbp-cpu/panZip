@@ -362,6 +362,17 @@ int wmain(int argc,wchar_t** argv){
    auto archive=inspect(pack({original},dir/L"deflate.zip"));auto e=archive.files.at(0);
    check(e.method==L"Deflate",L"deflate fixture");ZipReader reader(archive.file);
    {
+    string streamed;
+    reader.stream(e,[&](const unsigned char* p,DWORD n){streamed.append(reinterpret_cast<const char*>(p),n);});
+    check(streamed==bytes,L"streaming output differs");
+    for(int k=0;k<4;++k){
+     auto broken=e;
+     if(k==0)broken.packed--;else if(k==1)broken.packed++;else if(k==2)broken.size--;else broken.crc^=1;
+     bool failed=false;try{reader.stream(broken,[](const unsigned char*,DWORD){});}catch(const S&){failed=true;}
+     check(failed,L"invalid streaming input");
+    }
+   }
+   {
     ZipReader shared(archive.file);
     auto raw=shared.read(e,nullptr,true);
     check(!shared.in&&raw==shared.out.get()&&!memcmp(raw,bytes.data(),bytes.size()),L"shared input without private copy");

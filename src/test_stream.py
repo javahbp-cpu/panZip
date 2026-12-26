@@ -1,0 +1,139 @@
+"""Large entries, mixed methods and interrupted writes against the real portable EXE."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import hashlib
+import os
+import random
+import re
+import struct
+import sys
+import subprocess
+import time
+import zipfile
+
+base = Path(__file__).resolve().parents[1]
+app = base / os.environ.get('FENGZIP_TEST_BIN', 'panZip.exe')
+MiB = 1024 * 1024
+
+
+def run(*args, ok=True, native=True):
+    r = subprocess.run([app, *args], env=clean if native else None, capture_output=True, timeout=120)
+    assert r.returncode == (0 if ok else 1), (args, r.returncode, r.stderr.decode('utf-16le', 'replace'))
+    return r.stdout.decode()
+
+
+def digest(f):
+    with f.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').digest()
+
+
+with TemporaryDirectory(dir=base/'build', prefix='zip-stream-') as tmp:
+    root = Path(tmp)
+    blocked = root/'no-temp'
+    blocked.touch()
+    clean = dict(os.environ, TEMP=str(blocked), TMP=str(blocked))
+    rng = random.Random(123)
+    # Include dynamic and stored blocks, matches crossing 32 KiB and unaligned tail writes.
+    sample = root/'大文件.zip'
+    expect = hashlib.sha256()
+    with zipfile.ZipFile(sample, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('小文件.txt', b'panZip')
+        with z.open('video.bin', 'w', force_zip64=True) as out:
+            for i in range(257):
+                blob = rng.randbytes(MiB) if i % 41 == 0 else (bytes(range(256)) * 4096)
+                out.write(blob)
+                expect.update(blob)
+            out.write(b'tail123')
+            expect.update(b'tail123')
+    run('--test', sample)
+    target = root/'output'
+    args = ['--resume', sample, target]
+    with subprocess.Popen([app, *args], env=clean, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+        try:
+            deadline = time.monotonic() + 40
+            while time.monotonic() < deadline:
+                path = next(target.glob('.panZip-*.partial/data/video.bin'), None)
+                if path and path.stat().st_size >= 4*MiB:
+                    break
+                assert child.poll() is None, child.stderr.read()
+                time.sleep(.001)
+            assert child.poll() is None and path and path.exists()
+        finally:
+            child.kill()
+            child.wait()
+    assert not (target/sample.stem).exists()
+    # Unflushed NTFS directory metadata may have reported the allocated size. Seed a valid
+    # prefix if the process was killed before the first WriteFile.
+    with zipfile.ZipFile(sample) as z, z.open('video.bin') as original:
+        prefix = original.read(3*MiB + 83)
+    with path.open('wb') as part:
+        part.write(prefix)
+        part.seek(2*MiB + 73)
+        part.write(b'corrupted')
+    before = path.stat().st_ino
+    other = root/'linked'
+    os.link(path, other)
+    run(*args, ok=False)
+    assert path.read_bytes() == other.read_bytes()
+    other.unlink()
+    reused = run(*args)
+    assert 'reused_files=1' in reused and int(re.search(r'reused_bytes=(\d+)', reused)[1]) == 2*MiB+6, reused
+    saved = target/sample.stem/'video.bin'
+    assert saved.stat().st_ino == before and digest(saved) == expect.digest()
+    assert not list(target.glob('*.partial'))
+    print('257 MiB Deflate + small ZIP, interruption, bad prefix, partial reuse, hard links PASS')
+    limit, count = zipfile.ZIP64_LIMIT, zipfile.ZIP_FILECOUNT_LIMIT
+    try:
+        zipfile.ZIP64_LIMIT = 16384
+        zipfile.ZIP_FILECOUNT_LIMIT = 2
+        sample64 = root/'zip64.zip'
+        with zipfile.ZipFile(sample64, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('a', rng.randbytes(65536))
+            z.writestr('b', b'B' * 32768)
+            z.writestr('c', b'C' * 262144)
+        run('--test', sample64)
+        run('--resume', sample64, target)
+        with zipfile.ZipFile(sample64) as z:
+            assert all(z.read(x) == (target/'zip64'/x).read_bytes() for x in z.namelist())
+    finally:
+        zipfile.ZIP64_LIMIT, zipfile.ZIP_FILECOUNT_LIMIT = limit, count
+    if '--large' in sys.argv:
+        with zipfile.ZipFile(sample64, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+            with z.open('image.raw', 'w', force_zip64=True) as handle:
+                zeros = bytes(MiB)
+                for _ in range(4097):
+                    handle.write(zeros)
+        assert zipfile.ZipFile(sample64).infolist()[0].file_size > 2**32
+        run('--test', sample64)
+        print('4 GiB + 1 MiB single Deflate entry without compatibility engine PASS')
+    print('ZIP64 count, sizes, offsets without compatibility engine PASS')
+    stored = root/'plain.zip'
+    with zipfile.ZipFile(stored, 'w') as z:
+        z.write(saved, 'plain.bin')
+    run('--test', stored)
+    run('--extract', stored, target)
+    assert digest(target/'plain.bin') == expect.digest()
+    print('257 MiB Store and sector tail PASS')
+    raw = sample.read_bytes()
+    header = raw.index(b'PK\x01\x02')
+    header = raw.index(b'PK\x01\x02', header+4)
+    for label, field, delta in [('crc',16,1),('truncated',20,-1),('length',24,-1)]:
+        bad = root/(label+'.zip')
+        data = bytearray(raw)
+        struct.pack_into('<I', data, header+field, struct.unpack_from('<I', data, header+field)[0]+delta)
+        bad.write_bytes(data)
+        run('--test', bad, ok=False)
+        run('--extract', bad, root/label, ok=False)
+        assert not list((root/label).glob('*'))
+    print('bad CRC, truncated stream and size mismatch rejected before publishing PASS')
+    mixed = root/'mixed.zip'
+    with zipfile.ZipFile(mixed, 'w') as z:
+        z.writestr('a.txt', b'plain')
+        z.writestr('sub/资料.txt', b'mixed'*32000, zipfile.ZIP_BZIP2)
+        z.writestr('b.bin', b'other'*65536, zipfile.ZIP_LZMA)
+    run('--test', mixed, native=False)
+    run('--resume', mixed, target, native=False)
+    with zipfile.ZipFile(mixed) as z:
+        for member in z.namelist():
+            assert (target/'mixed'/member).read_bytes() == z.read(member)
+    print('mixed Store, BZip2 and LZMA ZIP with resume PASS')

@@ -24,14 +24,18 @@ inline void directory(const P& path){
  check(attr!=INVALID_FILE_ATTRIBUTES&&(attr&FILE_ATTRIBUTE_DIRECTORY)&&!(attr&FILE_ATTRIBUTE_REPARSE_POINT),
        L"续解目录无效或为链接，请更换保存位置。");
 }
-inline bool intact(const P& path,const Entry& e,vector<unsigned char>& buf){
+inline bool intact(const P& path,const Entry& e,vector<unsigned char>& buf,ZipPartial& partial){
  Handle h(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
                       FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
  BY_HANDLE_FILE_INFORMATION info{};
  check(h.h!=INVALID_HANDLE_VALUE&&GetFileInformationByHandle(h,&info)&&info.nNumberOfLinks==1&&
        !(info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)),
        L"续解文件被占用或包含链接，请检查续解目录。");
- if((U(info.nFileSizeHigh)<<32|info.nFileSizeLow)!=e.size)return false;
+ U saved=U(info.nFileSizeHigh)<<32|info.nFileSizeLow;
+ if(saved!=e.size){
+  if(saved&&saved<e.size&&ZipReader::streaming(e)){partial.sizes.emplace(&e,saved);partial.total+=saved;}
+  return false;
+ }
  DWORD crc=0;
  for(U left=e.size;left;){
   checkpoint();DWORD len=DWORD(min<U>(left,buf.size()));
@@ -54,7 +58,7 @@ inline map<S,const Entry*> manifest(const Archive& a){
  }
  return expected;
 }
-inline vector<const Entry*> remaining(const Archive& a,const P& data,Progress& progress){
+inline vector<const Entry*> remaining(const Archive& a,const P& data,Progress& progress,ZipPartial& partial){
  // 先检查整个目录树。拒绝额外文件、目录链接和硬链接，不把外来内容带到最终目录。
  auto expected=manifest(a);
  vector<unsigned char> buffer(1u<<20);
@@ -72,7 +76,7 @@ inline vector<const Entry*> remaining(const Archive& a,const P& data,Progress& p
   auto e=it->second;
   if(!e)continue;
   check(e->name==name,L"续解文件名发生变化，请检查目录。");
-  if(!intact(path,*e,buffer)){damaged.push_back(path);continue;}
+  if(!intact(path,*e,buffer,partial)){if(!partial.sizes.contains(e))damaged.push_back(path);continue;}
   complete.insert(e);progress.reused++;progress.reusedBytes+=e->size;doneBytes+=e->size;
  }
  vector<const Entry*> pending;
@@ -147,14 +151,15 @@ inline P run(const Archive& a,const P& parent,Progress& progress,menu::Action ou
   string saved(stamp.size(),0);readExact(lock,saved.data(),DWORD(saved.size()));check(saved==stamp,changed);
  }
  fs::create_directory(data);directory(data);
+ ZipPartial partial;partial.reused=&progress.reusedBytes;
  if(!fresh){
   progress.checking=true;
-  try{pending=remaining(a,data,progress);}
+  try{pending=remaining(a,data,progress,partial);}
   catch(...){progress.checking=false;throw;}
   progress.checking=false;
-  outputFiles::space(a.bytes-doneBytes.load(),fs::space(parent).available);
+  outputFiles::space(a.bytes-doneBytes.load()-partial.total,fs::space(parent).available);
  }
- fastExtract(a,pending,data,false);
+ fastExtract(a,pending,data,false,&partial);
  checkpoint();
  bool skipped=false;
  outputFiles::Ask decide;

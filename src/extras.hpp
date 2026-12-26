@@ -243,7 +243,7 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  check(e.size<=(pic?32ull:2ull)*1024*1024,L"文件过大，请解压后查看。");
  Reply r{};
  if(ar.fast){
-  ZipReader reader(ar.file);r.data.assign(reinterpret_cast<const char*>(reader.read(e)),size_t(e.size));
+  ZipReader reader(ar.file);r.data=reader.value(e);
  }else if(ar.native){
   ifstream in(ar.src(),ios::binary);r.data.resize(e.size);
   check(bool(in.seekg(streamoff(e.offset)).read(r.data.data(),e.size)),L"预览读取失败。");

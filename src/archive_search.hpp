@@ -32,7 +32,7 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
   try{
    if(a.fast){
     if(!zip)zip=make_unique<ZipReader>(a.file);
-    string bytes(reinterpret_cast<const char*>(zip->read(e)),size_t(e.size));
+    auto bytes=zip->value(e);
     hits[i]=lower(decodeText(bytes)).find(term)!=S::npos;
    }else{
     Preview p;preview(a,e,p);hits[i]=lower(std::move(p.text)).find(term)!=S::npos;

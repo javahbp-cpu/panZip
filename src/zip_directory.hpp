@@ -1,5 +1,5 @@
 #pragma once
-// 普通 ZIP 直接读中央目录。支持单卷 ZIP64 偏移量。未知额外字段、特殊编码等仍交给原有兼容路径。
+// 普通 ZIP 直接读中央目录。支持单卷 ZIP64 的计数、长度与偏移。未知额外字段、特殊编码等仍交给原有兼容路径。
 namespace zipDirectory {
 inline unsigned word(const unsigned char* p){return unsigned(p[0])|(unsigned(p[1])<<8);}
 inline DWORD dword(const unsigned char* p){return word(p)|(DWORD(word(p+2))<<16);}
@@ -35,22 +35,24 @@ inline optional<Archive> read(const P& file){
  unsigned char end[22];
  if(!in.seekg(streamoff(a.diskSize-22)).read(reinterpret_cast<char*>(end),22)||
     dword(end)!=0x06054b50||dword(end+4)||word(end+20))return {};
- unsigned count=word(end+10);
- U offset=dword(end+16),bytes=dword(end+12);
+ U count=word(end+10),offset=dword(end+16),bytes=dword(end+12);
  U limit=a.diskSize-22;
- if(!count||count>=65535||word(end+8)!=count||bytes>32u<<20||bytes<46u*count)return {};
- if(offset==UINT32_MAX){
-  // 只处理单卷、仅目录位置超过 32 位的情况，其余保留兼容引擎。
+ if(word(end+8)!=count)return {};
+ if(count==UINT16_MAX||offset==UINT32_MAX||bytes==UINT32_MAX||offset+bytes!=limit){
+  // 分卷仍交给兼容引擎。普通字段未使用哨兵时必须与 ZIP64 记录一致。
   unsigned char record[76];
   if(limit<sizeof(record))return {};
   limit-=sizeof(record);
   if(!in.seekg(streamoff(limit)).read(reinterpret_cast<char*>(record),sizeof(record))||
      dword(record)!=0x06064b50||qword(record+4)!=44||qword(record+16)||
-     qword(record+24)!=count||qword(record+32)!=count||qword(record+40)!=bytes||
-     dword(record+56)!=0x07064b50||dword(record+60)||qword(record+64)!=limit||dword(record+72)!=1)return {};
-  offset=qword(record+48);
+     qword(record+24)!=qword(record+32)||dword(record+56)!=0x07064b50||
+     dword(record+60)||qword(record+64)!=limit||dword(record+72)!=1)return {};
+  if((count!=UINT16_MAX&&count!=qword(record+32))||
+     (bytes!=UINT32_MAX&&bytes!=qword(record+40))||
+     (offset!=UINT32_MAX&&offset!=qword(record+48)))return {};
+  count=qword(record+32);bytes=qword(record+40);offset=qword(record+48);
  }
- if(bytes>limit||offset!=limit-bytes)return {};
+ if(!count||count>524288||bytes>(64u<<20)||bytes<46*count||bytes>limit||offset!=limit-bytes)return {};
  vector<unsigned char> buf(size_t(bytes),0);
  if(!in.seekg(streamoff(offset)).read(reinterpret_cast<char*>(buf.data()),streamsize(bytes)))return {};
  a.files.reserve(count);vector<S> names;names.reserve(count);size_t pos=0;
@@ -63,14 +65,21 @@ inline optional<Archive> read(const P& file){
      n+extra>buf.size()-pos-46||word(p+32)||word(p+34))return {};
   Entry e;e.offset=dword(p+42);e.packed=dword(p+20);e.size=dword(p+24);
   string_view raw(reinterpret_cast<const char*>(p+46),n),unicode;
-  bool needsOffset=e.offset==UINT32_MAX;
+  bool needs64=e.size==UINT32_MAX||e.packed==UINT32_MAX||e.offset==UINT32_MAX;
   for(unsigned j=0;j<extra;){
    if(extra-j<4)return {};
    auto field=p+46+n+j;
    unsigned id=word(field),len=word(field+2);
    if(len>extra-j-4)return {};
-   if(id==1&&needsOffset&&len==8){
-    e.offset=qword(field+4);needsOffset=false;
+   if(id==1&&needs64){
+    // 扩展字段只包含超出 32 位的项目，顺序固定。
+    unsigned used=0;
+    for(auto value:{&e.size,&e.packed,&e.offset})if(*value==UINT32_MAX){
+     if(len-used<8)return {};
+     *value=qword(field+4+used);used+=8;
+    }
+    if(used!=len)return {};
+    needs64=false;
    }else if(id==0x7075){
     // Info-ZIP Unicode Path 仅在版本和原始文件名 CRC 均匹配时有效。
     if(len>5&&field[4]==1&&dword(field+5)==libdeflate_crc32(0,raw.data(),raw.size())){
@@ -86,7 +95,8 @@ inline optional<Archive> read(const P& file){
    }else return {};
    j+=4+len;
   }
-  if(needsOffset||e.size>(256u<<20)||e.packed>(256u<<20)||e.offset>offset||30+n+e.packed>offset-e.offset)return {};
+  if(needs64||e.offset>offset||e.packed>offset-e.offset||30ull+n>offset-e.offset-e.packed)return {};
+  check(e.size<=INT64_MAX-a.bytes,L"ZIP 文件大小异常。");
   DWORD attr=dword(p+38);
   auto kind=(attr>>16)&0170000;
   check(!(attr&FILE_ATTRIBUTE_REPARSE_POINT)&&(!kind||kind==0100000||kind==0040000),L"ZIP 中包含链接或特殊文件。");

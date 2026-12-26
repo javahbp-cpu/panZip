@@ -202,7 +202,7 @@ struct ZipWritePacer:ZipDiskModel {
   served=now;
   if(spacing(bytes,spent,gap)>=0.0005)waiter.sleep100ns(static_cast<long long>(debt*ticks),wait);
  }
- // 不支持直写的卷沿用缓存写入。采样停顿不能永久锁死解压，也不能将积压清零。
+ // 不支持直写的卷沿用缓存写入。缓存回写延迟时保留监测与背压。
  template<class Wait> void admit(DWORD n,Wait wait){
   check(n<=chunk,L"ZIP 写入块过大。");
   auto start=Clock::now();
@@ -211,6 +211,11 @@ struct ZipWritePacer:ZipDiskModel {
    auto now=Clock::now();
    if(!volume.h||now<retry)return;
    if(!fits(n)){
+    // 低负载下缓存可能长时间不回写。按时间窗分批探测，不能每块都等满整个窗口。
+    if(!busy&&!pressure&&!stalls&&last.QueueDepth<=1&&now-start>=chrono::duration<double>(period)){
+     pending=min(pending,limit)-min({pending,limit,max<U>(n,limit/20)});
+     pending+=n;return;
+    }
     if(now-start<chrono::milliseconds(2500)){wait(8);continue;}
     // 窗口耗尽且长时间没有可用计数时，仅放行一个探测块。
     pending+=n;return;
@@ -231,7 +236,7 @@ struct ZipWritePacer:ZipDiskModel {
  }
 };
 // 解码前预留空间，计入正在解码、排队和写入的输出缓冲。超出预算的单项独占通道，
-// 解码校验后直接交给写线程，不再复制一份。普通 ZIP 单项另有 256 MiB 上限。
+// 解码校验后直接交给写线程，不再复制一份。超过缓冲上限的文件另走流式路径。
 struct ZipWriteQueue {
  U limit=clamp<U>(zipAvailableMemory()/16,ZipWritePacer::chunk,128ull<<20);
  static constexpr size_t slots=256;
@@ -297,6 +302,43 @@ struct ZipWriteQueue {
   reserved-=size;--active;WakeAllConditionVariable(&room);
  }
 };
+// 可用于完整的小条目或流式大文件。只有最后一块允许补零并截回精确长度。
+inline void writeZipBlock(ZipWriteQueue& queue,ZipWritePacer& pacer,HANDLE dest,const unsigned char* data,
+                          DWORD bytes,bool direct,U totalSize){
+  auto roundUp=[&](DWORD n){return ((n+pacer.sector-1)/pacer.sector)*pacer.sector;};
+  for(DWORD offset=0;offset<bytes;){
+   queue.checkRun();
+   DWORD n=min(direct?pacer.block:ZipWritePacer::chunk,bytes-offset),written=0;
+   auto wait=[&](DWORD ms){queue.checkRun(ms);};
+   if(direct){
+    pacer.refresh();
+    // 尾块填零到扇区边界，写完后恢复 ZIP 的精确长度。
+    DWORD count=roundUp(n);
+    // 同步写入期间队列仍持有原缓冲，只有尾块补零或地址未对齐时才中转。
+    auto source=data+offset;
+    if(count!=n||reinterpret_cast<uintptr_t>(source)%ZipWritePacer::pageAlignment){
+     memcpy(pacer.page.get(),source,n);
+     memset(pacer.page.get()+n,0,count-n);
+     source=pacer.page.get();
+    }
+    auto start=ZipWritePacer::Clock::now();
+    check(WriteFile(dest,source,count,&written,nullptr)&&written==count,L"文件写入失败，请检查磁盘空间。");
+    pacer.directBytes+=count;
+    double elapsed=chrono::duration<double>(ZipWritePacer::Clock::now()-start).count();
+    pacer.service(count,elapsed);
+    if(elapsed>pacer.readBudget())pacer.refresh();
+    pacer.yieldDisk(count,elapsed,wait);
+   }else{
+    pacer.admit(n,wait);
+    check(WriteFile(dest,data+offset,n,&written,nullptr)&&written==n,L"文件写入失败，请检查磁盘空间。");
+   }
+   offset+=n;doneBytes+=n;
+  }
+  if(direct&&totalSize&&totalSize%pacer.sector){
+   FILE_END_OF_FILE_INFO end{};end.EndOfFile.QuadPart=totalSize;
+   check(SetFileInformationByHandle(dest,FileEndOfFileInfo,&end,sizeof(end)),L"无法设置解压文件长度。");
+  }
+}
 void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const ZipWriteQueue::Job& job){
  const auto& e=*job.entry;
  pacer.refresh();
@@ -320,38 +362,7 @@ void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const 
    FILE_ALLOCATION_INFO allocation{};allocation.AllocationSize.QuadPart=direct?roundUp(DWORD(e.size)):e.size;
    SetFileInformationByHandle(dest,FileAllocationInfo,&allocation,sizeof(allocation));
   }
-  for(DWORD offset=0;offset<e.size;){
-   queue.checkRun();
-   DWORD n=min(direct?pacer.block:ZipWritePacer::chunk,DWORD(e.size)-offset),written=0;
-   auto wait=[&](DWORD ms){queue.checkRun(ms);};
-   if(direct){
-    pacer.refresh();
-    // 尾块填零到扇区边界，写完后恢复 ZIP 的精确长度。
-    DWORD count=roundUp(n);
-    // 同步写入期间队列仍持有原缓冲，只有尾块补零或地址未对齐时才中转。
-    auto source=job.data()+offset;
-    if(count!=n||reinterpret_cast<uintptr_t>(source)%ZipWritePacer::pageAlignment){
-     memcpy(pacer.page.get(),source,n);
-     memset(pacer.page.get()+n,0,count-n);
-     source=pacer.page.get();
-    }
-    auto start=ZipWritePacer::Clock::now();
-    check(WriteFile(dest,source,count,&written,nullptr)&&written==count,L"文件写入失败，请检查磁盘空间。");
-    pacer.directBytes+=count;
-    double elapsed=chrono::duration<double>(ZipWritePacer::Clock::now()-start).count();
-    pacer.service(count,elapsed);
-    if(elapsed>pacer.readBudget())pacer.refresh();
-    pacer.yieldDisk(count,elapsed,wait);
-   }else{
-    pacer.admit(n,wait);
-    check(WriteFile(dest,job.data()+offset,n,&written,nullptr)&&written==n,L"文件写入失败，请检查磁盘空间。");
-   }
-   offset+=n;doneBytes+=n;
-  }
-  if(direct&&e.size%pacer.sector){
-   FILE_END_OF_FILE_INFO end{};end.EndOfFile.QuadPart=e.size;
-   check(SetFileInformationByHandle(dest,FileEndOfFileInfo,&end,sizeof(end)),L"无法设置解压文件长度。");
-  }
+  writeZipBlock(queue,pacer,dest,job.data(),DWORD(e.size),direct,e.size);
   setZipStamp(dest,e);
  }catch(...){
   if(discard){

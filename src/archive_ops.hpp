@@ -9,7 +9,7 @@ Recovery repairZip(P file,P parent){
  for(auto& e:a.files){
   checkpoint();if(e.dir)continue;
   if(e.enc||e.offset==UINT64_MAX||!e.hasCrc||(e.method!=L"Store"&&e.method!=L"Deflate")||
-   max(e.size,e.packed)>(256ull<<20)||fs::exists(root/e.name)){r.failed++;continue;}
+   fs::exists(root/e.name)){r.failed++;continue;}
   try{fastExtract(a,{&e},root,false);r.good++;}
   catch(const S& err){
    if(!err.starts_with(L"CRC")&&!err.starts_with(L"解码失败")&&!err.starts_with(L"ZIP ")&&!err.starts_with(L"读取压缩包"))throw;

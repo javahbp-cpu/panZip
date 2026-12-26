@@ -43,7 +43,7 @@ jobs:
         env:
           PYTHONUTF8: '1'
         run: |
-          foreach ($script in 'test_win7','prepare_samples','test','test_seven','test_rar') {
+          foreach ($script in 'test_win7','prepare_samples','test','test_resume','test_stream','test_seven','test_rar') {
             python -B "src/$script.py"
             if ($LASTEXITCODE) { throw "$script failed" }
           }

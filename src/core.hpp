@@ -76,7 +76,8 @@ string utf8(const S& s){
 }
 struct Reply{DWORD code;string data;};
 // 参数直接传给引擎，不经过 shell。密码由引擎的图形对话框接收。
-Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key key={},bool tar=false){
+Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key key={},bool tar=false,
+             const function<void(const unsigned char*,DWORD)>& sink={}){
  if(!tar)ensureEngine();
  P app=engineDir/(gui?L"7zG.exe":L"7z.exe");
  if(tar){wchar_t sys[MAX_PATH];GetSystemDirectoryW(sys,MAX_PATH);app=P(sys)/L"tar.exe";
@@ -110,7 +111,13 @@ Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key k
   DWORD avail=0,n=0;char buf[65536];
   if(cancelTask||overflow){TerminateProcess(proc,255);WaitForSingleObject(proc,INFINITE);checkpoint();throw S(L"目录或预览超过容量限制，请直接解压到文件夹。");}
   if(!gui&&PeekNamedPipe(rd,nullptr,0,nullptr,&avail,nullptr)&&avail){
-   if(ReadFile(rd,buf,min<DWORD>(avail,sizeof(buf)),&n,nullptr)){out.append(buf,n);overflow=out.size()>limit;continue;}
+   if(ReadFile(rd,buf,min<DWORD>(avail,sizeof(buf)),&n,nullptr)){
+    if(sink){
+     try{sink(reinterpret_cast<const unsigned char*>(buf),n);}
+     catch(...){TerminateProcess(proc,255);WaitForSingleObject(proc,INFINITE);throw;}
+    }else{out.append(buf,n);overflow=out.size()>limit;}
+    continue;
+   }
   }
   if(WaitForSingleObject(proc,gui?75:5)==WAIT_OBJECT_0){
    if(!gui&&PeekNamedPipe(rd,nullptr,0,nullptr,&avail,nullptr)&&avail)continue;
@@ -178,7 +185,8 @@ Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false){
   check(safePath(e.name)&&!e.link,L"发现不安全的路径或链接，已停止处理。\n"+e.name.substr(0,180));
   check(e.size<=UINT64_MAX-a.bytes,L"文件大小异常");
   if(e.enc||!names.insert(lower(e.name)).second||(!e.dir&&(!e.hasCrc||e.offset==UINT64_MAX||
-   e.packed>256ull*1024*1024||e.size>256ull*1024*1024||(e.method!=L"Deflate"&&e.method!=L"Store"))))a.fast=false;
+   e.packed>a.diskSize||e.size>INT64_MAX||
+   (e.method!=L"Deflate"&&e.method!=L"Store"&&e.method!=L"Deflate64"&&e.method!=L"BZip2"&&e.method!=L"LZMA"&&e.method!=L"LZMA:eos"))))a.fast=false;
   a.bytes+=e.size;a.files.push_back(std::move(e));e=Entry{};active=false;
  };
  for(size_t i=0;i<s.size();){
@@ -201,7 +209,9 @@ Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false){
   else if(k=="Encrypted")e.enc=val=="+";
   else if((k=="Symbolic Link"||k=="Hard Link")&&!val.empty())e.link=true;
  }
- finish();return a;
+ finish();
+ if(cp&&any_of(a.files.begin(),a.files.end(),[](const Entry& e){return !e.dir&&e.method!=L"Deflate"&&e.method!=L"Store";}))a.fast=false;
+ return a;
 }
 // TAR 的双后缀必须一起处理，否则重名编号会把 .tar.gz 拆成 .tar (2).gz。
 S archiveSuffix(const P& path){
@@ -311,12 +321,14 @@ bool mappedZipWrite(HANDLE file,const unsigned char* data,const Entry& entry,lib
  check(result==1&&unmapped,L"文件映射写入失败，请检查磁盘。");
  return true;
 }
+#include "deflate_stream.hpp"
 // 每个工作线程或一次全文搜索共用同一读取句柄及缓冲区。下一次读取前数据有效。
 struct ZipReader{
+ P archive;
  Handle f;
  unique_ptr<libdeflate_decompressor,decltype(&libdeflate_free_decompressor)> dec{nullptr,libdeflate_free_decompressor};
  unique_ptr<unsigned char[]> in,out;size_t ic=0,oc=0;
- explicit ZipReader(const P& file):f(CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr)){
+ explicit ZipReader(const P& file):archive(file),f(CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr)){
   check(f.h!=INVALID_HANDLE_VALUE,L"无法读取源文件");
  }
  // 直写时让解码结果落在对齐地址上。仍由原始指针持有内存，普通读取无需额外空间。
@@ -328,19 +340,57 @@ struct ZipReader{
   void* p=bytes.get();size_t space=capacity;
   return static_cast<unsigned char*>(std::align(alignment,size+1,p,space));
  }
- // 返回空指针表示已直接写入并校验映射文件。
- const unsigned char* read(const Entry& e,HANDLE mapped=nullptr,bool shareInput=false,size_t alignment=1){
+ U position(const Entry& e){
   LARGE_INTEGER where;where.QuadPart=e.offset;
   check(SetFilePointerEx(f,where,nullptr,FILE_BEGIN),L"ZIP 偏移无效");
   unsigned char head[30];readExact(f,head,30);auto word=[&](int i){return head[i]+256*head[i+1];};
   check(!memcmp(head,"PK\003\004",4)&&!(word(6)&1)&&word(8)==(e.method==L"Store"?0:8),L"ZIP 文件头不一致，请尝试兼容解压。");
   where.QuadPart=word(26)+word(28);check(SetFilePointerEx(f,where,nullptr,FILE_CURRENT),L"ZIP 文件头损坏");
+  return e.offset+30+where.QuadPart;
+ }
+ static bool special(const Entry& e){return e.method!=L"Deflate"&&e.method!=L"Store";}
+ static bool streaming(const Entry& e){return special(e)||max(e.size,e.packed)>(64ull<<20);}
+ void stream(const Entry& e,const deflateStream::Sink& write){
+  if(special(e)){
+   U bytes=0;DWORD crc=0;
+   success(engine({L"x",L"-so",L"-spd",L"-bse0",L"-bsp0",L"--",archive.wstring(),e.name},false,{},0,{},false,
+    [&](const unsigned char* p,DWORD n){
+     checkpoint();check(n<=e.size-bytes,L"ZIP 特殊条目大小异常。");
+     crc=libdeflate_crc32(crc,p,n);write(p,n);bytes+=n;
+    }));
+   check(bytes==e.size&&crc==e.crc,L"CRC 校验失败，特殊条目与目录不符。");return;
+  }
+  auto start=position(e);
+  LARGE_INTEGER size{};
+  check(GetFileSizeEx(f,&size)&&start<=U(size.QuadPart)&&e.packed<=U(size.QuadPart)-start,L"ZIP 数据越界。");
+  deflateStream::Input input(f,e.packed);
+  deflateStream::Output output(e.size,write);
+  if(e.method==L"Store"){
+   check(e.size==e.packed,L"ZIP 数据长度不符");
+   while(input.remaining){
+    auto n=DWORD(min<U>(input.remaining,deflateStream::block));
+    input.copy(output.data,n);output.used=n;output.flush();
+   }
+  }else deflateStream::inflate(input,output);
+  check(!input.remaining&&output.emitted==e.size,L"解码失败，ZIP 数据长度不符。");
+  if(output.crc!=e.crc)throw S(L"CRC 校验失败\n")+e.name;
+ }
+ string value(const Entry& e){
+  check(e.size<=(32u<<20),L"文件过大，无法预览。");
+  if(!streaming(e))return string(reinterpret_cast<const char*>(read(e)),size_t(e.size));
+  string data;stream(e,[&](const unsigned char* p,DWORD n){data.append(reinterpret_cast<const char*>(p),n);});
+  return data;
+ }
+ // 返回空指针表示已直接写入并校验映射文件。
+ const unsigned char* read(const Entry& e,HANDLE mapped=nullptr,bool shareInput=false,size_t alignment=1){
+  check(!streaming(e),L"此文件需要流式读取。");
+  U start=position(e);
   // 大包单项独占队列时只读映射压缩输入，避免同时提交两份大缓冲。输出始终在用户态校验后交给写线程。
-  if(shareInput&&word(8)==8&&e.packed&&!mapped){
+  if(shareInput&&e.method==L"Deflate"&&e.packed&&!mapped){
    Handle source(CreateFileMappingW(f,nullptr,PAGE_READONLY,0,0,nullptr));
    if(source.h){
     SYSTEM_INFO sys{};GetSystemInfo(&sys);
-    U start=e.offset+30+where.QuadPart,skip=start%sys.dwAllocationGranularity,base=start-skip;
+    U skip=start%sys.dwAllocationGranularity,base=start-skip;
     LARGE_INTEGER length{};
     if(GetFileSizeEx(f,&length)&&start<=U(length.QuadPart)&&e.packed<=U(length.QuadPart)-start){
      if(!dec){dec.reset(libdeflate_alloc_decompressor());check(dec!=nullptr,L"可用内存不足");}
@@ -357,9 +407,9 @@ struct ZipReader{
     }
    }
   }
-  auto data=buffer(in,ic,e.packed,word(8)==0?alignment:1);
+  auto data=buffer(in,ic,e.packed,e.method==L"Store"?alignment:1);
   readExact(f,data,DWORD(e.packed));
-  if(word(8)==8){
+  if(e.method==L"Deflate"){
    if(!dec){dec.reset(libdeflate_alloc_decompressor());check(dec!=nullptr,L"可用内存不足");}
    if(mapped&&mappedZipWrite(mapped,data,e,dec.get()))return nullptr;
    data=buffer(out,oc,e.size,alignment);
@@ -367,7 +417,7 @@ struct ZipReader{
    check(libdeflate_deflate_decompress_ex(dec.get(),in.get(),e.packed,data,e.size,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==e.packed,L"解码失败\n"+e.name);
   }else check(e.size==e.packed,L"ZIP 数据长度不符");
   if(libdeflate_crc32(0,data,e.size)!=e.crc)throw S(L"CRC 校验失败\n")+e.name;
-  if(mapped&&word(8)==0&&mappedZipWrite(mapped,data,e,nullptr))return nullptr;
+  if(mapped&&e.method==L"Store"&&mappedZipWrite(mapped,data,e,nullptr))return nullptr;
   return data;
  }
 };
@@ -386,7 +436,7 @@ void setZipStamp(HANDLE dest,const Entry& e){
  if(!e.stamp.empty()&&swscanf(e.stamp.c_str(),L"%hu-%hu-%hu %hu:%hu:%hu",&st.wYear,&st.wMonth,&st.wDay,&st.wHour,&st.wMinute,&st.wSecond)==6&&SystemTimeToFileTime(&st,&ft)&&LocalFileTimeToFileTime(&ft,&utc))SetFileTime(dest,nullptr,nullptr,&utc);
 }
 #include "zip_bulk.hpp"
-void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing){
+void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,bool forceBulk=false){
  vector<const Entry*> todo;set<P> dirs;U maxIn=0,maxOut=0,outputBytes=0;
  P lastDir;
  for(auto e:entries){
@@ -404,7 +454,7 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
  unsigned count=fengzip::workerCount(todo.size(),maxIn+maxOut+(1ull<<20),requestedThreads);
  // 小文件写盘时，太多线程会争用同一目录。只限制自动模式，手动上限仍为 64。
  if(!testing&&!requestedThreads&&max(maxIn,maxOut)<=(1u<<20))count=min(count,12u);
- const bool bulk=!testing&&(outputBytes>=bulkZipBytes||a.diskSize>=bulkZipBytes);
+ const bool bulk=!testing&&(forceBulk||outputBytes>=bulkZipBytes||a.diskSize>=bulkZipBytes);
  if(bulk){
   if(!requestedThreads)count=min(count,4u);
   workers=count;
@@ -464,6 +514,7 @@ void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& r
  if(count)work();
  pool.clear();if(error)rethrow_exception(error);
 }
+#include "zip_stream.hpp"
 #include "publish.hpp"
 function<Key()> requestRarKey;
 P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},bool compat=false,bool gui=true,function<void(P)> scanBeforePublish={},menu::Action output=menu::Smart,const outputFiles::Ask& ask={}){

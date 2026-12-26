@@ -69,7 +69,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
    else if(args[0]==L"--resume"&&args.size()==3){
     auto a=inspect(file);resumeZip::Progress progress;
     resumeZip::run(a,fs::absolute(args[2]),progress);
-    auto info="reused_files="+to_string(progress.reused.load())+"\n";DWORD n;
+    auto info="reused_files="+to_string(progress.reused.load())+"\nreused_bytes="+to_string(progress.reusedBytes.load())+"\n";DWORD n;
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),info.data(),DWORD(info.size()),&n,nullptr);
    }
 #endif
