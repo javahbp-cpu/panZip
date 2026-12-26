@@ -124,6 +124,15 @@ void layout(){
  InvalidateRect(win,nullptr,TRUE);
 }
 void setStatus(S s){status=s;SetWindowTextW(statusLine,s.c_str());}
+// 列表排序常重复比较同一路径。直接比较文件名视图，避免每次分配路径和小写副本。
+inline wstring_view entryLeaf(wstring_view path){
+ auto pos=path.find_last_of(L"\\/");
+ return pos==wstring_view::npos?path:path.substr(pos+1);
+}
+inline bool leafLess(const S& a,const S& b){
+ auto left=entryLeaf(a),right=entryLeaf(b);
+ return CompareStringOrdinal(left.data(),int(left.size()),right.data(),int(right.size()),TRUE)==CSTR_LESS_THAN;
+}
 void refresh(){
  if(!current)vector<int>().swap(visible);else visible.clear();
  if(!listBox){if(!current){setStatus(L"就绪");return;}archiveControls();}
@@ -133,7 +142,7 @@ void refresh(){
   for(size_t i=0;i<current->files.size();i++)if(key.empty()||lower(current->files[i].name).find(key)!=S::npos)visible.push_back((int)i);
   if(sortKey>=0)stable_sort(visible.begin(),visible.end(),[](int i,int j){
    if(!ascending)swap(i,j);auto& l=current->files[i];auto& r=current->files[j];
-   switch(sortKey){case 0:return lower(P(l.name).filename().wstring())<lower(P(r.name).filename().wstring());case 1:return l.size<r.size;
+   switch(sortKey){case 0:return leafLess(l.name,r.name);case 1:return l.size<r.size;
    case 2:return l.packed<r.packed;case 3:return l.stamp<r.stamp;case 4:return l.method<r.method;default:return l.name<r.name;}
   });
  }
@@ -449,7 +458,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   2.6.0   x64\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   2.6.1   x64\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
  if(id==ASSOCIATIONS){associations::show(win);return;}
  if(id==CUSTOM_MENU){
   if(integration::compatible()){setStatus(L"兼容菜单使用固定命令。切回标准菜单后可自定义。");return;}
@@ -670,7 +679,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    if(item.iItem<0||item.iItem>=(int)visible.size())return 0;
    auto& e=current->files[visible[item.iItem]];S s;
    switch(item.iSubItem){
-    case 0:s=(e.enc?L"◆  ":L"")+P(e.name).filename().wstring();break;
+    case 0:if(e.enc)s=L"◆  ";s+=entryLeaf(e.name);break;
     case 1:if(!e.dir)s=sizeText(e.size);break;
     case 2:if(!e.dir)s=sizeText(e.packed);break;
     case 3:s=e.stamp;break;case 4:s=e.dir?L"文件夹":e.method;break;

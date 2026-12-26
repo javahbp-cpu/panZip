@@ -4,7 +4,7 @@
 #include "test_registry.hpp"
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\2.6.0"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\2.6.1"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -52,7 +52,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.5.5",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.6.0",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -582,11 +582,26 @@ int wmain(int argc,wchar_t** argv){
   InitCommonControlsEx(&classes);
   dpi=screenDpi();home=fs::current_path();engineDir=home/L"7zip-26.06-norar";
   Stage stage(home);
+  check(leafLess(L"目录\\a.txt",L"b.txt")&&!leafLess(L"目录\\A.txt",L"a.txt")&&
+        !leafLess(L"z.txt",L"子目录\\c.txt"),L"file leaf sort");
   testAssociations(stage.path);
   testPopup();
   testEvidence();
   testShellSync(stage.path);
   testEngineCleanup(stage.path);
+  {
+   auto initial=engineDir;
+   EngineFiles files;files.prepare(201);files.prepare(201);
+   check(fs::exists(engineDir/L"7z.exe")&&fs::exists(engineDir/L"7z.dll")&&
+         !fs::exists(engineDir/L"7zG.exe")&&!fs::exists(engineDir/L"7z.sfx"),L"lazy components");
+   files.prepare(203);files.prepare(204);
+   for(auto name:{L"7z.dll",L"7z.exe",L"7zG.exe",L"7z.sfx",L"Lang/zh-cn.txt",L"Lang/zh-tw.txt",L"License.txt"}){
+    ifstream a(initial/name,ios::binary),b(engineDir/name,ios::binary);
+    check(a&&b&&equal(istreambuf_iterator<char>(a),istreambuf_iterator<char>(),istreambuf_iterator<char>(b),istreambuf_iterator<char>()),L"embedded component mismatch");
+   }
+   engineDir=initial;
+   cout<<"Lazy CLI, GUI, SFX and component roundtrip PASS"<<endl;
+  }
   testExplorerJobs(stage.path);
   testPacking(stage.path);
   testExtraction(stage.path);

@@ -24,7 +24,10 @@ def run(*args, ok=True, native=True):
 
 def digest(f):
     with f.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').digest()
+        state = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(MiB), b''):
+            state.update(chunk)
+        return state.digest()
 
 
 with TemporaryDirectory(dir=base/'build', prefix='zip-stream-') as tmp:

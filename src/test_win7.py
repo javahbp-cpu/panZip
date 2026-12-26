@@ -1,5 +1,8 @@
 """Compare the shipped binaries' imports against the Windows 7 export list."""
+import ctypes as c
 import hashlib
+import struct
+import zlib
 import os
 from pathlib import Path
 import re
@@ -65,8 +68,27 @@ def check(path):
 app = base / os.environ.get('FENGZIP_TEST_BIN', 'panZip.exe')
 payloads = [build/'panZipShell.dll'] + [build/'7zip-26.06-norar'/f for f in ('7z.exe','7zG.exe','7z.dll','7z.sfx')]
 binary = app.read_bytes()
-for file in payloads + [base/'src/manifest.xml']:
-    assert file.read_bytes() in binary, f'Embedded bytes differ: {file.name}'
+# 以数据文件方式读取资源，并用与运行时不同的解码器独立校验每个组件。
+k = c.WinDLL('kernel32', use_last_error=True)
+ptr = c.c_void_p
+for api in (k.LoadLibraryExW, k.FindResourceW, k.LoadResource, k.LockResource):
+    api.restype = ptr
+module = ptr(k.LoadLibraryExW(str(app.resolve()), None, 2))
+assert module.value, c.get_last_error()
+try:
+    for ident, file in zip([210, 201, 203, 202, 204], payloads):
+        resource = ptr(k.FindResourceW(module, ptr(ident), ptr(10)))
+        assert resource.value, (file, c.get_last_error())
+        length = k.SizeofResource(module, resource)
+        raw = c.string_at(k.LockResource(ptr(k.LoadResource(module, resource))), length)
+        size, crc = struct.unpack_from('<II', raw)
+        decoder = zlib.decompressobj(-15)
+        data = decoder.decompress(raw[8:], size+1)
+        assert decoder.eof and not decoder.unused_data and not decoder.unconsumed_tail
+        assert len(data) == size and zlib.crc32(data) == crc and data == file.read_bytes(), file
+finally:
+    k.FreeLibrary(module)
+assert (base/'src/manifest.xml').read_bytes() in binary
 engine = build/'7zip-26.06-norar'
 formats = subprocess.check_output([engine/'7z.exe', 'i'], timeout=30)
 assert not re.search(rb'\bRar5?\b', formats, re.I)

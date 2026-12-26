@@ -7,6 +7,7 @@ if((Get-FileHash -LiteralPath '7zip-26.06-norar/7z.dll' -Algorithm SHA256).Hash 
  throw 'Unexpected 7z.dll. Rebuild the RAR-free engine with src/prepare.ps1.'
 }
 $bin=(Get-Item -Path 'llvm-mingw-20261215-msvcrt-x86_64/bin').FullName
+$sections=@('-ffunction-sections','-fdata-sections','-Wl,--gc-sections,--icf=safe')
 $includes=@('-Ilibdeflate-1.25','-Ibrotli-1.2.0/c/include','-Ilz4-1.10.0/lib','-Iyyjson-0.12.0/src')
 $sources=@('../src/zip_view.c','libdeflate-1.25/lib/crc32.c','libdeflate-1.25/lib/deflate_compress.c','libdeflate-1.25/lib/deflate_decompress.c',
  'libdeflate-1.25/lib/utils.c','libdeflate-1.25/lib/x86/cpu_features.c','yyjson-0.12.0/src/yyjson.c')
@@ -32,12 +33,19 @@ Set-Content -LiteralPath 'licenses.txt' -Value $licenses -Encoding utf8NoBOM
 $helpText=Get-Content -LiteralPath '../使用说明.txt' -Raw -Encoding utf8
 $gpl=Get-Content -LiteralPath '../LICENSE' -Raw -Encoding utf8
 Set-Content -LiteralPath 'help.txt' -Value ($helpText+"`n"+$gpl) -NoNewline -Encoding utf8NoBOM
-& "$bin/clang++.exe" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -shared -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE ../src/shell.cpp ../src/shell.def -o panZipShell.dll -ladvapi32 -lole32 -luuid -lshlwapi '-Wl,--strip-all'
+& "$bin/clang++.exe" -std=c++20 @sections -O2 -Wall -Wextra -Wno-missing-field-initializers -shared -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE ../src/shell.cpp ../src/shell.def -o panZipShell.dll -ladvapi32 -lole32 -luuid -lshlwapi '-Wl,--strip-all'
 if($LASTEXITCODE){throw "Explorer extension build failed"}
+& "$bin/clang.exe" -O2 -static @includes ../src/pack_resources.c codecs-msvcrt.a -o resource-pack.exe
+if($LASTEXITCODE){throw 'Resource compressor build failed'}
+foreach($file in '7z.exe','7z.dll','7zG.exe','7z.sfx','panZipShell.dll'){
+ $source=if($file -eq 'panZipShell.dll'){$file}else{"7zip-26.06-norar/$file"}
+ & ./resource-pack.exe $source "$file.deflate"
+ if($LASTEXITCODE){throw "Cannot compress component $file"}
+}
 if(Test-Path '../src/app.rc'){
  & "$bin/windres.exe" -c 65001 -I ../src ../src/app.rc -O coff -o app.res
  if($LASTEXITCODE){throw "resource build failed"}
  $res='app.res'
 }
-& "$bin/clang++.exe" -std=c++20 -O3 -Wall -Wextra -Wno-missing-field-initializers -municode -mwindows -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE @includes ../src/main.cpp codecs-msvcrt.a $res -o "../$OutputName" -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lwinhttp -lwevtapi -lbcrypt -lversion '-Wl,--strip-all'
+& "$bin/clang++.exe" -std=c++20 @sections -O2 -Wall -Wextra -Wno-missing-field-initializers -municode -mwindows -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE @includes ../src/main.cpp codecs-msvcrt.a $res -o "../$OutputName" -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lwinhttp -lwevtapi -lbcrypt -lversion '-Wl,--strip-all'
 if($LASTEXITCODE){throw "panZip build failed"}

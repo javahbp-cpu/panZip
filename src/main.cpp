@@ -5,23 +5,58 @@ S failure(){
  catch(const fs::filesystem_error& e){return L"文件操作失败，请检查路径、空间和权限。\n"+e.path1().wstring()+L"\n"+decode(e.code().message(),CP_ACP);}
  catch(const exception& e){return decode(e.what());}catch(...){return L"操作未完成";}
 }
-string_view resource(int id){
+string_view rawResource(int id){
  auto res=FindResourceW(nullptr,MAKEINTRESOURCEW(id),RT_RCDATA);
  auto data=res?LockResource(LoadResource(nullptr,res)):nullptr;
  check(data!=nullptr,L"内置资源损坏，请重新下载 panZip。");
  return {(const char*)data,SizeofResource(nullptr,res)};
 }
-// 不写入 EXE 所在目录，各进程使用独立的临时目录。
-void prepareEngine(const P& dir){
- fs::create_directory(dir/L"Lang");
- int id=201;
- for(auto name:{L"7z.exe",L"7z.dll",L"7zG.exe",L"7z.sfx",L"Lang/zh-cn.txt",L"Lang/zh-tw.txt",L"License.txt"}){
-  auto bytes=resource(id++);
-  ofstream out(dir/name,ios::binary);out.write(bytes.data(),bytes.size());out.close();
-  check(out.good(),L"临时目录写入失败，请检查磁盘空间和权限。");
- }
- engineDir=dir;
+string decodeResource(int id){
+ auto raw=rawResource(id);
+ constexpr auto bad=L"内置组件校验失败，请重新下载 panZip。";
+ check(raw.size()>8,bad);
+ auto p=reinterpret_cast<const unsigned char*>(raw.data());
+ auto size=zipDirectory::dword(p);
+ check(size&&size<=(16u<<20),bad);
+ string bytes(size,0);
+ unique_ptr<libdeflate_decompressor,decltype(&libdeflate_free_decompressor)> dec(
+  libdeflate_alloc_decompressor(),libdeflate_free_decompressor);
+ size_t used=0;
+ check(dec&&libdeflate_deflate_decompress_ex(dec.get(),p+8,raw.size()-8,bytes.data(),size,&used,nullptr)==LIBDEFLATE_SUCCESS&&
+       used==raw.size()-8&&libdeflate_crc32(0,bytes.data(),size)==zipDirectory::dword(p+4),bad);
+ return bytes;
 }
+string_view resource(int id){
+ if(id!=210)return rawResource(id);
+ static const auto shell=decodeResource(210);
+ return shell;
+}
+// 一个进程只建一个组件目录。普通解压不释放高级压缩窗口、自解压模板或语言文件。
+struct EngineFiles{
+ once_flag initialized,parts[7];
+ unique_ptr<Stage> temp;
+ void prepare(int component){
+  call_once(initialized,[&]{
+   temp=make_unique<Stage>(fs::temp_directory_path());
+   fs::create_directory(temp->path/L"Lang");engineDir=temp->path;
+  });
+  auto write=[&](int id){
+   call_once(parts[id-201],[&]{
+    static constexpr const wchar_t* names[]={L"7z.exe",L"7z.dll",L"7zG.exe",L"7z.sfx",L"Lang/zh-cn.txt",L"Lang/zh-tw.txt",L"License.txt"};
+    string decoded;
+    string_view bytes;
+    if(id<=204){decoded=decodeResource(id);bytes=decoded;}
+    else bytes=rawResource(id);
+    ofstream out(engineDir/names[id-201],ios::binary);out.write(bytes.data(),bytes.size());out.close();
+    check(out.good(),L"临时目录写入失败，请检查磁盘空间和权限。");
+   });
+  };
+  write(207);
+  if(component!=204)write(202);
+  if(component==203){write(205);write(206);}
+  write(component);
+ }
+};
 #ifndef CORE_TEST
 #include "shell_install.hpp"
 #include "update.hpp"
@@ -50,10 +85,8 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
   }
 #endif
   // 只有操作确实需要兼容引擎时才释放组件，纯 7Z 读取不依赖临时目录。
-  once_flag initialized;unique_ptr<Stage> runtime;
-  ensureEngine=[&]{call_once(initialized,[&]{
-   runtime=make_unique<Stage>(fs::temp_directory_path());prepareEngine(runtime->path);
-  });};
+  EngineFiles runtime;
+  ensureEngine=[&](int component){runtime.prepare(component);};
   if(!args.empty()&&args[0].starts_with(L"--threads=")){
    auto value=args[0].substr(10);
    if(value.empty()||value.size()>2||value.find_first_not_of(L"0123456789")!=S::npos)return 2;

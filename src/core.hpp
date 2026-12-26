@@ -30,7 +30,7 @@ using P=fs::path;
 using S=wstring;
 using U=uint64_t;
 P home,engineDir,executable;
-function<void()> ensureEngine=[]{};
+function<void(int)> ensureEngine=[](int){};
 atomic_bool cancelTask=false,pausedTask=false;
 atomic<U> doneBytes=0, totalBytes=0;
 atomic<int> workers=0;
@@ -78,7 +78,7 @@ struct Reply{DWORD code;string data;};
 // 参数直接传给引擎，不经过 shell。密码由引擎的图形对话框接收。
 Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key key={},bool tar=false,
              const function<void(const unsigned char*,DWORD)>& sink={}){
- if(!tar)ensureEngine();
+ if(!tar)ensureEngine(gui?203:201);
  P app=engineDir/(gui?L"7zG.exe":L"7z.exe");
  if(tar){wchar_t sys[MAX_PATH];GetSystemDirectoryW(sys,MAX_PATH);app=P(sys)/L"tar.exe";
   check(fs::is_regular_file(app),L"此系统没有内置 tar.exe，无法创建 ISO 镜像。可改用 ZIP 或 7Z。");
@@ -600,7 +600,7 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions 
   if(!key&&!options.volumeMiB&&ext==L".zip"&&zipWriter::create(files,tmp,options.level))args.clear();
   else if(key){args.insert(args.begin()+2,{L"-p",seven?L"-mhe=on":L"-mem=AES256"});}
   else if(ext==L".zipx")args.insert(args.begin()+2,L"-mm=LZMA");
-  else if(ext==L".exe"){ensureEngine();args.insert(args.begin()+2,L"-sfx"+(engineDir/L"7z.sfx").wstring());}
+  else if(ext==L".exe"){ensureEngine(204);args.insert(args.begin()+2,L"-sfx"+(engineDir/L"7z.sfx").wstring());}
   else if(ext==L".lzh"||ext==L".lha"){
    lha::create(files,tmp);args.clear();
    success(engine({L"t",L"-bso0",L"--",tmp.wstring()}));
