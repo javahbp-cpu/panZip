@@ -8,6 +8,29 @@ void write(P p,string data){ofstream o(p,ios::binary);o.write(data.data(),data.s
 string read(P p){ifstream f(p,ios::binary);return {istreambuf_iterator<char>(f),istreambuf_iterator<char>()};}
 string_view resource(int){throw S(L"unexpected resource");}
 #include "test_shell.hpp"
+void testRarGroups(){
+ fengzip::rar::Archive a;
+ a.five=true;a.volumes=1;a.total=8u<<20;a.files.resize(5);
+ for(auto& f:a.files){f.method=3;f.size=2u<<20;f.dictionary=8u<<20;}
+ a.files[1].size=0;
+ vector<bool> selected{true,true,false,true,true};
+ auto groups=rarWin::groups(a,selected,16ull<<30);
+ auto count=min(3u,max(1u,thread::hardware_concurrency()));
+ check(groups.size()==(count>1?count:0),L"RAR independent workers");
+ if(count>1)for(size_t i=0;i<selected.size();++i){
+  unsigned hits=0;
+  for(auto& group:groups)hits+=group[i];
+  check(hits==unsigned(selected[i]),L"RAR selection partition");
+ }
+ check(rarWin::groups(a,selected,32u<<20).empty(),L"RAR memory limit");
+ auto serial=[&]{return rarWin::groups(a,selected,16ull<<30).empty();};
+ auto& f=a.files.back();
+ f.solid=true;check(serial(),L"solid RAR");f.solid=false;
+ f.crypt.enabled=true;check(serial(),L"encrypted RAR");f.crypt.enabled=false;
+ a.volumes=2;check(serial(),L"split RAR");a.volumes=1;
+ a.total=2ull<<30;check(serial(),L"large RAR");
+ cout<<"RAR independent workers, selection and serial fallbacks PASS"<<endl;
+}
 void testRarLimits(){
  namespace rr=fengzip::rar;
  // 单条跳回自身的虚拟指令，验证步数耗尽和用户取消都能退出。
@@ -844,6 +867,7 @@ int wmain(int argc,wchar_t** argv){
   cancelTask=true;bool cancelled=false;
   try{unpack(solid,dir/L"cancelled");}catch(const S& msg){cancelled=msg==L"操作已取消";}
   cancelTask=false;check(cancelled&&fs::is_empty(dir/L"cancelled"),L"7z cancel");
+  testRarGroups();
   testRarLimits();
   testRarPassword(dir);
   auto early=inspect(home/L"build/v11/rar14-solid.rar");

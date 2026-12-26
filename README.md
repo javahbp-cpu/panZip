@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
-  Windows x64 · 3.86 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.1.0 说明与校验值</a>
+  Windows x64 · 3.88 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.1.1 说明与校验值</a> · <a href="./benchmarks/README.md#rar">RAR 解压实测</a>
 </p>
 
 <p align="center">
@@ -167,7 +167,11 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 <a id="benchmark"></a>
 
-## panZip 3.1.0 压缩和解压实测
+## 压缩和解压实测
+
+3.1.1 加快了 RAR 解压。普通 RAR5 包里的多个文件可以同时解压，固实包里的文件仍按顺序解码。[查看普通、固实和仅存储 RAR5 的实测用时](./benchmarks/README.md#rar)
+
+### panZip 3.1.0 的 ZIP 和 7Z 实测
 
 把 256 个文件打成含 16 个独立压缩组的 7Z，解压用时从 3.0.1 的 431 毫秒降到 **163 毫秒**。两版各测 6 轮，取中位数。同一固实组内的文件仍按顺序解压。
 
@@ -185,11 +189,12 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 **RAR 解压**支持加密 RAR 和分卷包。把所有分卷放在一起，从 `.part2.rar` 或 `.r00` 打开也可以。预览加密内容时，点「工具 → 使用密码打开」。
 
 <details>
-<summary>多线程解压、ZIP64 和 7Z 有什么区别？</summary>
+<summary>ZIP、RAR5 和 7Z 分别能用几个线程解压？</summary>
 
 - **ZIP / ZIP64**　常规 ZIP 的独立文件可并行解压，最多设置 64 个解码线程。单个大文件按块处理。文件数量、大小或偏移超出经典 ZIP 的范围时，创建压缩包会自动使用 ZIP64。
 - **大 ZIP**　压缩包或解压内容达到 2 GiB 时，自动模式最多用 4 个线程解码，1 个线程顺序写盘。程序根据可用内存和磁盘负载调整写入速度。
-- **7Z**　panZip 可以直接创建和提取普通 7Z。3.1.0 支持并行解压多个独立的 LZMA 或 LZMA2 压缩组，最多同时处理 4 组。同一固实组里的文件仍需按顺序解码。ZIP 线程设置不影响 7Z。
+- **RAR5**　未加密的单卷包解压后总大小达到 4 MiB 且不足 2 GiB 时，最多可同时解压 4 个独立压缩的文件。实际数量取决于文件大小和可用内存。固实包仍按顺序解码。
+- **7Z**　panZip 可以直接创建和提取普通 7Z。独立的 LZMA 或 LZMA2 压缩组最多可同时解压 4 组。同一固实组里的文件仍需按顺序解码。
 - **TAR 和 GZIP**　直接按流读写。处理 TAR.GZ、TAR.XZ 和 TAR.BZ2 时，无需在临时目录放一份完整 TAR。
 
 加密压缩、分卷、部分编码和编辑操作会用到内置兼容组件，正常退出后清理。电脑上无需另装 7-Zip 或 Java。[完整使用说明](./使用说明.txt) · [格式与测试记录](./功能对照与实测.txt)
@@ -217,7 +222,7 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 <details>
 <summary>解压速度慢，开 64 个线程有用吗？</summary>
 
-先看包里有几个文件。常规 ZIP 里的多个文件可以同时解压，只有一个大文件时，多开线程帮不上忙。7Z 解码不受 ZIP 线程设置影响。[查看大包和小包的实测用时](#benchmark)
+先看包里有几个文件。常规 ZIP 里的多个文件可以同时解压，只有一个大文件时，多开线程帮不上忙。ZIP 线程设置不影响 RAR 和 7Z 解码。[查看大包和小包的实测用时](#benchmark)
 
 </details>
 
@@ -248,7 +253,9 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 
 panZip 默认在打开主窗口时检查更新，之后每 30 分钟检查一次。从 3.0.1 起，发现新版时可以先看改动和下载大小。**点「下载更新」才会下载新版**。
 
-底部会显示下载进度和预计剩余时间。看到「已验证」后，关闭所有 panZip 窗口。如果提示文件被占用，关掉占用它的程序后点「重试」。下次打开同一份程序，状态栏会提示版本号和一条主要变化。想回看本版更新，点「工具 → 关于 panZip」。
+从 3.1.1 起，状态栏除了下载进度和预计剩余时间，还会显示下载速度。收到第一批数据后才开始估算，连接服务器的等待时间不计入。
+
+看到「已验证」后，关闭所有 panZip 窗口。如果提示文件被占用，关掉占用它的程序后点「重试」。下次打开同一份程序，状态栏会提示版本号和一条主要变化。想回看本版更新，点「工具 → 关于 panZip」。
 
 点「暂不更新」，这个版本就不再提醒。想重新选择，点「工具 → 检查更新」。
 
@@ -360,6 +367,7 @@ panZip 用自己的解码器读取常见的 RAR 1.x 到 RAR5 文件。内置的 
 
 ```sh
 c++ -std=c++17 -O2 src/test_rar.cpp -o test-rar
+./test-rar --self-test
 ./test-rar sample.rar
 ```
 

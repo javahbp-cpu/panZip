@@ -41,12 +41,17 @@ int wmain(int argc,wchar_t** argv){
   auto installed=fileVersion(executable);
   // 只读网络测试在隔离 HKCU 之前运行，保留系统中实际的用户代理设置。
   if(S(argv[1]).find(L"live.update")!=S::npos){
+   Checker online;
    atomic<unsigned> bytesRead=0;
-   auto get=[&](S url,size_t cap){return download(url,cap,{},url==manifestUrl||url==legacyManifestUrl?nullptr:&bytesRead);};
+   auto get=[&](S url,size_t cap){return online.get(url,cap,{},url==manifestUrl||url==legacyManifestUrl?nullptr:&bytesRead);};
    auto offer=latest(installed,get);
    check(!offer.notes.empty()&&offer.notes==verify(loadFile(argv[3])).notes,L"live release notes");
-   check(get(legacyManifestUrl,512)==loadFile(argv[1]),L"legacy manifest mismatch");
+   auto session=online.network->session.get();
+   auto server=online.network->servers.at(L"github.com").get();
    auto live=fetch(offer,get);
+   check(session&&online.network->session.get()==session&&server&&online.network->servers.at(L"github.com").get()==server,L"reuse GitHub connection");
+   check(get(legacyManifestUrl,512)==loadFile(argv[1]),L"legacy manifest mismatch");
+   online.close();check(!online.network,L"release live session");
    check(bytesRead==live.data.size()&&live.data==loadFile(argv[2]),L"live download mismatch");cout<<"GitHub update, signed notes and legacy manifest PASS"<<endl;
   }
   TestRegistry isolated;
@@ -55,13 +60,26 @@ int wmain(int argc,wchar_t** argv){
   check(!takeInstallNotice(home/L"other.exe")&&takeInstallNotice(executable)&&!takeInstallNotice(executable),L"one notice for updated path");
   DownloadProgress meter;int percent=-1;
   meter.reset(100);
-  check(meter.describe(4000,150,percent).find(L"连接")!=S::npos&&percent==0,L"waiting");
-  meter.received=1000;
-  check(meter.describe(4000,1100,percent).find(L"约剩")!=S::npos&&percent==25,L"ETA");
-  check(meter.describe(4000,4200,percent).find(L"等待网络")!=S::npos,L"stall");
-  meter.received=4000;
-  check(meter.describe(4000,5200,percent).find(L"校验")!=S::npos&&percent==100,L"verify before success");
-  meter.reset(5300);check(!meter.received&&!meter.speed,L"meter reset");
+  check(meter.describe(4096,5000,percent).find(L"连接")!=S::npos&&percent==0,L"waiting");
+  meter.received=1024;
+  check(meter.describe(4096,6100,percent).find(L"估算")!=S::npos&&percent==25&&!meter.speed,L"exclude connection delay");
+  meter.received=1280;
+  check(meter.describe(4096,6350,percent).find(L"约剩")==S::npos,L"wait for sampling interval");
+  meter.received=1536;
+  auto reading=meter.describe(4096,6600,percent);
+  check(meter.speed==1024&&reading.find(sizeText(1024)+L"/s")!=S::npos&&reading.find(L"约剩 3 秒")!=S::npos,L"speed and ETA");
+  check(meter.describe(4096,9600,percent).find(L"等待网络")!=S::npos&&!meter.speed,L"stall");
+  meter.received=2048;
+  check(meter.describe(4096,10600,percent).find(L"估算")!=S::npos&&!meter.speed,L"reset after stall");
+  meter.received=3072;
+  check(meter.describe(4096,11100,percent).find(L"约剩 1 秒")!=S::npos&&meter.speed==2048,L"resumed transfer rate");
+  meter.received=3584;
+  check(meter.describe(4096,15100,percent).find(L"估算")!=S::npos&&!meter.speed,L"resume after missed UI ticks");
+  meter.received=4096;
+  check(meter.describe(4096,15200,percent).find(L"校验")!=S::npos&&percent==100,L"verify before success");
+  meter.reset(15300);check(!meter.received&&!meter.speed&&!meter.seen,L"meter reset");
+  meter.received=4096;
+  check(meter.describe(4096,15301,percent).find(L"校验")!=S::npos&&percent==100&&!meter.speed,L"single chunk");
   cout<<"Update notice, path isolation, progress, ETA and stall PASS"<<endl;
   check(enabled(),L"default disabled");enable(false);check(!enabled(),L"disable");enable(true);
   check(parse("1.10.0")>parse("1.9.9"),L"version order");
@@ -69,6 +87,10 @@ int wmain(int argc,wchar_t** argv){
   reject([]{split(L"http://github.com/x");});
   reject([]{split(L"https://github.com.invalid/x");});
   reject([]{split(L"https://github.com:8443/x");});
+  Checker offline;stop_source stopped;stopped.request_stop();
+  reject([&]{offline.get(manifestUrl,manifestLimit,stopped.get_token(),nullptr);});
+  check(offline.network&&!offline.network->session&&offline.network->servers.empty(),L"cancel before opening WinHTTP");
+  offline.close();check(!offline.network,L"close clears session");
   if(S(argv[1])==L"--check-asset"){
    auto rel=verify(loadFile(argv[2]));
    Package sample{rel,download(S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe",rel.size,{})};
@@ -128,20 +150,30 @@ int wmain(int argc,wchar_t** argv){
    return IDNO;
   });first.close();
   check(calls==1&&skipped(rel.tag)&&!skipped("99.0.1")&&!fs::exists(pending(home,rel.sha)),L"skip without binary");
-  checker.get=transport;
+  // 注入离线传输，检查清单和 EXE 两个线程只在用户同意后交接本轮会话。
+  DownloadSession* opened=nullptr;
+  checker.get=[&](S url,size_t cap,stop_token token,atomic<unsigned>* received){
+   if(url==manifestUrl){
+    check(!checker.network,L"do not carry sessions across checks");
+    checker.network=make_unique<DownloadSession>();opened=checker.network.get();
+   }else check(opened&&checker.network.get()==opened,L"same session after approval");
+   return transport(url,cap,token,received);
+  };
   checker.start(nullptr,false,installed);checker.finish(nullptr,never);
   checker.start(nullptr,true,installed);checker.finish(nullptr,[](HWND,const Release&){return IDCANCEL;});
-  check(calls==3&&!checker.ready,L"skip survives restart, close does not approve");
+  check(calls==3&&!checker.ready&&!checker.network,L"skip survives restart, close does not approve");
   check(skip("99.0.1"),L"simulate different skipped version");
   Checker another;another.get=transport;
   another.start(nullptr,false,installed);another.finish(nullptr,[](HWND,const Release&){return IDCANCEL;});
   another.start(nullptr,false,installed);another.finish(nullptr,never);
   check(calls==5&&!another.ready,L"different version prompts, dismiss for session");
   checker.start(nullptr,true,installed);checker.finish(nullptr,yes);checker.cancel();checker.finish(nullptr,never);
+  check(!checker.network,L"canceled transfer clears session");
   checker.close();check(!fs::exists(pending(home,rel.sha)),L"cancel approved download");
   enable(false);checker.start(nullptr,false);check(!checker.worker.joinable(),L"auto check off");
   checker.start(nullptr,true,installed);checker.finish(nullptr,yes);checker.finish(nullptr,never);
   check(checker.ready&&!checker.downloading()&&checker.progress.received==app.size()&&checker.pkg.data==app&&calls==9,L"manual approval downloads exact version");
+  check(!checker.network,L"download complete clears session");
   cout<<"Skip, restart, manual override, cancel, consent before EXE download PASS"<<endl;
   checker.close();
   cout<<"handoff started"<<endl;

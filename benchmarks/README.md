@@ -1,4 +1,39 @@
-# panZip 3.1.0 压缩与解压实测
+# panZip 压缩与解压实测
+
+<a id="rar"></a>
+
+## 3.1.1 解压 RAR5
+
+同一台电脑、同一份 128 MiB 数据，改变文件数量和打包方式。每版先预热一次，再交替先后顺序测 4 轮。表里是从程序启动到解压退出的中位数，每轮都在计时结束后核对文件路径、大小和 SHA-256。
+
+| 128 MiB 样本 | 3.1.0 | 3.1.1 |
+| --- | ---: | ---: |
+| 256 个独立文件 | 873 ms | **100 ms** |
+| 单个大文件 | 812 ms | **197 ms** |
+| 256 个文件，固实压缩 | 862 ms | **256 ms** |
+| 256 个文件，仅存储 | 245 ms | **121 ms** |
+
+独立文件可以分给最多 4 个线程。单文件和固实包仍按顺序解码，主要改进来自查表读取常见编码、成块复制重复数据。不同的文件内容、磁盘和可用内存都会影响耗时。
+
+<details>
+<summary>复测方法和同机对照</summary>
+
+在 Windows 11 x64 上调用 [extract.py](./extract.py) 的 `generate` 生成 `sample` 目录，把文件和目录修改时间设为 Unix 时间 1700000000。单文件样本按文件名顺序拼成 `one.bin`。用 RAR 7.30 创建四份包。
+
+```text
+Rar.exe a -cfg- -ma5 -idq -md8m -mt4 -m3 -s- normal.rar sample
+Rar.exe a -cfg- -ma5 -idq -md8m -mt4 -m3 -s- single.rar one.bin
+Rar.exe a -cfg- -ma5 -idq -md8m -mt4 -m3 -s solid.rar sample
+Rar.exe a -cfg- -ma5 -idq -md8m -mt4 -m0 -s- store.rar sample
+```
+
+用 `panZip.exe --extract 压缩包 空目录` 测完整解压，另用 `--test 压缩包` 测解码和校验。两项单独计时。对照软件使用同一脚本的 `command` 和 `measure`，预热后各测一次。256 个独立文件这份包，7-Zip 26.06 用时 246 ms，WinRAR 7.30 用时 282 ms，Bandizip 8.03 Beta 用时 301 ms。
+
+[原始耗时和校验值](./rar-3.1.1.json)
+
+</details>
+
+## 3.1.0 压缩与解压对照
 
 ![创建 ZIP、解压 ZIP、ZIP64 和固实 7Z 的耗时](../assets/benchmark.svg)
 

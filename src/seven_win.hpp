@@ -89,8 +89,8 @@ unsigned groupWorkers(const sz::Archive& archive,const vector<bool>& selected,
  auto count=min(4u,fengzip::workerCount(groups.size(),largest));
  return unsigned(clamp<U>(available/16/largest,1,count));
 }
-void parallelGroups(const Archive& a,const P& root,bool testing,const vector<bool>& selected,
-                    const vector<const sz::Folder*>& groups,unsigned count,ifstream& first){
+template<class Extract>
+void parallelStreams(const Archive& a,const P& root,bool testing,size_t tasks,unsigned count,ifstream& first,Extract extract){
  atomic_size_t next=0;atomic_bool failed=false;exception_ptr error;
  auto run=[&](ifstream* input){
   try{
@@ -102,9 +102,9 @@ void parallelGroups(const Archive& a,const P& root,bool testing,const vector<boo
     check(!cancelTask,L"操作已取消");check(!failed,L"解码已停止。");
    };
    while(!failed){
-    auto i=next++;if(i>=groups.size())break;
+    auto i=next++;if(i>=tasks)break;
     poll();
-    sz::extractFolder(*input,*a.seven,*groups[i],selected,ref(out),poll);
+    extract(*input,i,out,poll);
     out.close();
    }
   }catch(...){if(!failed.exchange(true))error=current_exception();}
@@ -116,6 +116,12 @@ void parallelGroups(const Archive& a,const P& root,bool testing,const vector<boo
  }catch(...){failed=true;throw;}
  pool.clear();
  if(error)rethrow_exception(error);
+}
+void parallelGroups(const Archive& a,const P& root,bool testing,const vector<bool>& selected,
+                    const vector<const sz::Folder*>& groups,unsigned count,ifstream& first){
+ parallelStreams(a,root,testing,groups.size(),count,first,[&](ifstream& input,size_t i,StreamOutput& out,const auto& poll){
+  sz::extractFolder(input,*a.seven,*groups[i],selected,ref(out),poll);
+ });
 }
 } // namespace sevenWin
 
@@ -135,8 +141,19 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
  StreamOutput out{a,root,testing,preview};
  workers=1;
  if(!testing)for(auto e:entries)if(!e->dir&&!e->size){checkpoint();out.open(size_t(e-a.files.data()));out.close();}
- if(a.rar)rarWin::extract(in,a,selected,ref(out));
- else{
+ if(a.rar){
+  if(!preview&&entries.size()>1){
+   auto groups=rarWin::groups(*a.rar,selected,availablePhysicalMemory());
+   if(groups.size()>1){
+    workers=unsigned(groups.size());
+    return sevenWin::parallelStreams(a,root,testing,groups.size(),unsigned(groups.size()),in,
+     [&](ifstream& input,size_t i,StreamOutput& sink,const auto& poll){
+      rarWin::extract(input,a,groups[i],ref(sink),poll);
+     });
+   }
+  }
+  rarWin::extract(in,a,selected,ref(out));
+ }else{
   vector<const sevenWin::sz::Folder*> groups;
   unsigned count=preview||a.seven->folders.size()<2?1:sevenWin::groupWorkers(*a.seven,selected,groups,availablePhysicalMemory());
   if(count>1){

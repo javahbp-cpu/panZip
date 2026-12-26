@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
-  Windows x64 · 3.86 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.1.0 release notes and SHA-256</a>
+  Windows x64 · 3.88 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.1.1 release notes and SHA-256</a> · <a href="./benchmarks/README.md#rar">RAR benchmarks</a>
 </p>
 
 <p align="center">
@@ -167,7 +167,11 @@ Drop files into the new archive dialog to combine them. Check **分别压缩** f
 
 <a id="benchmark"></a>
 
-## panZip 3.1.0 benchmarks
+## Benchmarks
+
+Version 3.1.1 speeds up RAR extraction. panZip can extract several independent files at once in a RAR5 archive. Files in solid archives still decode in order. [Compare extraction times for regular, solid and uncompressed RAR5 archives](./benchmarks/README.md#rar)
+
+### ZIP and 7Z results for panZip 3.1.0
 
 The same 256 files took **163 ms** to extract in 3.1.0, down from 431 ms in 3.0.1, when the 7Z archive used 16 independent groups. These are medians over six runs. Files in a single solid group still decode in order.
 
@@ -185,11 +189,12 @@ The chart uses each tool’s first timed run on the same PC and samples. [All fo
 **RAR extraction** supports passwords and split volumes. Keep the parts together. You can also start from `.part2.rar` or `.r00`. Choose **工具 → 使用密码打开** to preview encrypted files.
 
 <details>
-<summary>Parallel ZIP extraction, ZIP64 and 7Z</summary>
+<summary>How many threads can panZip use for ZIP, RAR5 and 7Z?</summary>
 
 - **ZIP and ZIP64** can extract independent entries in parallel with up to 64 decoding threads. A single large entry streams in blocks. The writer uses ZIP64 when the entry count, sizes or offsets exceed classic ZIP limits.
 - **Large ZIPs** use up to four decoders and one writer in automatic mode once the archive or its contents reach 2 GiB. Write speed adjusts to available memory and drive activity.
-- **7Z** has a native reader and writer for ordinary archives. Version 3.1.0 can extract up to four independent LZMA or LZMA2 groups at once. Files in the same solid group still decode in order. The ZIP thread limit has no effect on 7Z.
+- **RAR5** supports parallel extraction for unencrypted, single-volume archives with a total unpacked size of at least 4 MiB and under 2 GiB. Depending on file sizes and available memory, panZip can extract up to four independently compressed files at once. Solid archives decode in order.
+- **7Z** has a native reader and writer for ordinary archives. panZip can extract up to four independent LZMA or LZMA2 groups at once. Files in the same solid group still decode in order.
 - **TAR and GZIP** stream directly. TAR.GZ, TAR.XZ and TAR.BZ2 operations avoid a full temporary TAR file.
 
 Encryption, split archives, some codecs and editing operations use bundled compatibility components. The app cleans them up on normal exit. No separate 7-Zip or Java installation is required. [User guide in Chinese](./使用说明.txt) · [Test report](./功能对照与实测.txt)
@@ -215,7 +220,7 @@ panZip checks each filename separately, so a ZIP can contain both GBK and UTF-8 
 <details>
 <summary>Will 64 threads speed up extraction?</summary>
 
-The ZIP extractor can process multiple files in parallel. It cannot split a single large file across workers. The ZIP thread limit does not affect 7Z decoding. [Compare extraction times](#benchmark)
+The ZIP extractor can process multiple files in parallel. It cannot split a single large file across workers. The ZIP thread limit does not affect RAR or 7Z decoding. [Compare extraction times](#benchmark)
 
 </details>
 
@@ -242,7 +247,9 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 <details>
 <summary>How do I manage automatic updates?</summary>
 
-By default, panZip checks GitHub when you open the main window and every 30 minutes after that. Starting with 3.0.1, the prompt shows what changed and how big the download is. Choose **下载更新** to start the download. The status bar shows progress and the estimated time left.
+By default, panZip checks GitHub when you open the main window and every 30 minutes after that. Starting with 3.0.1, the prompt shows what changed and how big the download is. Choose **下载更新** to start the download.
+
+Starting with 3.1.1, the status bar shows download speed alongside progress and the estimated time left. panZip starts timing when data arrives, so the estimate excludes connection time.
 
 Once you see **已验证**, close all panZip windows. If the file is in use, close the program using it and click **Retry**. The next time you open the same EXE, the status bar shows the new version and one highlight. To read the full summary offline, open **工具 → 关于 panZip**.
 
@@ -351,6 +358,7 @@ The standalone C++17 example checks unencrypted, single-volume archives using on
 
 ```sh
 c++ -std=c++17 -O2 src/test_rar.cpp -o test-rar
+./test-rar --self-test
 ./test-rar sample.rar
 ```
 

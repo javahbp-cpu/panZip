@@ -18,7 +18,7 @@ try {
  $rc=Join-Path $dir 'old.rc'
  $res=Join-Path $dir 'old.res'
  # 默认模拟上一正式版，Legacy 仍保留仅含中文版本资源的旧程序。
- $oldVersion=if($Legacy){'1.6.0'}else{'3.0.1'}
+ $oldVersion=if($Legacy){'1.6.0'}else{'3.1.0'}
  $meta=(Get-Content ../src/app.rc -Raw) -replace '(?s)^.*?1 VERSIONINFO','1 VERSIONINFO'
  $meta=$meta -replace '(?m)VERSION [0-9,]+',('VERSION '+$oldVersion.Replace('.',',')+',0')
  $meta=$meta -replace '((?:File|Product)Version", ")[0-9.]+',('${1}'+$oldVersion)

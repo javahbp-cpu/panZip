@@ -117,7 +117,7 @@ def hashed(data, crc=False, bad_hash=False, bad_crc=False):
                  vint(len(data)) + b'\x20' + check + b'\0\0\x01a' + extra) + data
 
 
-def long_distance(power, distance_bits=27):
+def long_distance(power, distance_bits=27, name=b'a', bad_crc=False):
     # 先写 A 和 2**distance_bits 个 B，再从开头复制 5 字节。截断字典会丢掉 A。
     count = 1 << distance_bits
     table = ['0'] * 446
@@ -139,7 +139,8 @@ def long_distance(power, distance_bits=27):
         check = zlib.crc32(chunk, check)
     check = zlib.crc32(b'ABBBB', check)
     return block(b'\x02\x02' + vint(len(stream)) + b'\x04' + vint(count + 6) + b'\x20' +
-                 struct.pack('<I', check) + vint(129 + (power << 10)) + b'\0\x01a') + stream
+                 struct.pack('<I', check ^ bad_crc) + vint(129 + (power << 10)) +
+                 b'\0' + vint(len(name)) + name) + stream
 
 
 with tempfile.TemporaryDirectory(dir=base/'build') as work:
@@ -196,6 +197,21 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
         arc.write_bytes(begin + long_distance(power, distance_bits) + end)
         run('--test', arc, ok=ok)
     print('128 MiB + 1 back-reference, 64 GiB declaration and invalid windows PASS')
+    # 独立文件并行时，混合的 Store 和空文件也要写入并校验。任一组失败都应撤销整次解压。
+    entries = [long_distance(5, 21, name) for name in (b'a', b'b', b'c')]
+    prefix = begin + entries[0] + stored('note', b'hello') + entries[1] + stored('empty', b'')
+    arc.write_bytes(prefix + entries[2] + end)
+    run('--extract', arc, root/'groups')
+    digest = hashlib.sha256(b'A' + (1 << 21)*b'B' + b'ABBBB').hexdigest()
+    assert tree(root/'groups'/arc.stem) == {
+        'a': digest, 'b': digest, 'c': digest, 'note': hashlib.sha256(b'hello').hexdigest(),
+        'empty': hashlib.sha256(b'').hexdigest()}
+    for corrupt in (prefix + long_distance(5, 21, b'c', True),
+                    begin + entries[1] + entries[2] + hashed(b'', bad_hash=True)):
+        arc.write_bytes(corrupt + end)
+        run('--extract', arc, root/'bad-groups', ok=False)
+        assert not tree(root/'bad-groups')
+    print('Independent RAR5 entries, mixed stored files and CRC rollback PASS')
     first = stored('资料/说明.txt', '内容'.encode())
     last = stored('资料/空文件', b'')
     arc.write_bytes(begin + first + last + end)

@@ -31,36 +31,51 @@ class Input{
 public:
  Input(Read reader,Size n,const Poll& cb):read(std::move(reader)),buf(size_t(std::min<Size>(65536,n))),remaining(n),poll(cb){}
  Size left()const{return remaining+end-pos;}
- Byte next(){
+ const Byte* data(){
   if(pos==end){
    if(poll)poll();
    require(remaining!=0);
    end=size_t(std::min<Size>(remaining,buf.size()));pos=0;
    read(buf.data(),end);remaining-=end;
   }
-  return buf[pos++];
+  return buf.data()+pos;
  }
+ size_t available()const{return end-pos;}
+ void consume(size_t n){require(n<=available());pos+=n;}
+ Byte next(){Byte x=*data();++pos;return x;}
 };
 // 位流按高位在前读取。最后一个字节的填充位不参与解码。
 class Bits{
  Input& in;
  Size value=0;
  unsigned count=0;
+ void refill(unsigned n){
+  // 只预读本块内的完整字节，末尾的填充位与下一块头留给原有边界处理。
+  if(left-count>=32&&in.available()>=4){
+   auto p=in.data();
+   value=(value<<32)|(Word(p[0])<<24)|(Word(p[1])<<16)|(Word(p[2])<<8)|p[3];
+   count+=32;in.consume(4);return;
+  }
+  while(count<n){value=(value<<8)|in.next();count+=8;}
+ }
 public:
  Size left;
  Bits(Input& s,Size n):in(s),left(n){}
- unsigned get(unsigned n){
+ unsigned peek(unsigned n){
   require(n<=32&&n<=left);
-  while(count<n){value=(value<<8)|in.next();count+=8;}
-  count-=n;left-=n;
-  return unsigned((value>>count)&((Size(1)<<n)-1));
+  if(count<n)refill(n);
+  return unsigned((value>>(count-n))&((Size(1)<<n)-1));
  }
- void align(){get(count);}
+ void drop(unsigned n){require(n<=count&&n<=left);count-=n;left-=n;}
+ unsigned get(unsigned n){auto v=peek(n);drop(n);return v;}
+ void align(){get(count%8);}
 };
 } // namespace fengzip::rar
 #include "rar_ppm.hpp"
 namespace fengzip::rar {
 struct Tree{
+ static constexpr unsigned width=10;
+ std::array<std::uint16_t,1u<<width> prefix{};
  std::array<unsigned,16> first{},base{},count{};
  std::vector<unsigned> symbols;
  void build(const Byte* lengths,unsigned n){
@@ -73,8 +88,21 @@ struct Tree{
   }
   auto at=base;
   for(unsigned i=0;i<n;++i)if(lengths[i])symbols[at[lengths[i]]++]=i;
+  // 短码一次查表，零项交给原来的逐位解析，长码和末尾不足 10 位仍严格检查。
+  prefix.fill(0);
+  for(unsigned len=1;len<=width;++len){
+   unsigned span=1u<<(width-len);
+   for(unsigned j=0;j<count[len];++j){
+    auto packed=std::uint16_t((symbols[base[len]+j]<<4)|len);
+    std::fill_n(prefix.data()+(first[len]+j)*span,span,packed);
+   }
+  }
  }
  unsigned read(Bits& bits)const{
+  if(bits.left>=width){
+   auto packed=prefix[bits.peek(width)];
+   if(packed){bits.drop(packed&15);return packed>>4;}
+  }
   unsigned code=0;
   for(unsigned n=1;n<=15;++n){
    code=code*2+bits.get(1);
@@ -146,15 +174,18 @@ public:
   if(n!=capacity){pages.clear();pages.resize(n/page+(n%page!=0));capacity=n;}
  }
  size_t size()const{return capacity;}
- void put(size_t pos,Byte x){
+ size_t span(size_t pos)const{return std::min(page-pos%page,capacity-pos);}
+ Byte* writable(size_t pos){
   auto& p=pages[pos/page];
   if(!p){
    if(beforeGrow&&capacity>(128u<<20))beforeGrow();
    p.reset(new Byte[std::min(page,capacity-pos/page*page)]);
   }
-  p[pos%page]=x;
+  return p.get()+pos%page;
  }
- Byte get(size_t pos)const{return pages[pos/page][pos%page];}
+ const Byte* data(size_t pos)const{return pages[pos/page].get()+pos%page;}
+ void put(size_t pos,Byte x){*writable(pos)=x;}
+ Byte get(size_t pos)const{return *data(pos);}
 };
 struct History{
  std::vector<LegacyProgram> programs;
@@ -254,7 +285,10 @@ class Decoder{
  Sink write;
  const Poll& poll;
  std::deque<Filter> filters;
- Buffer raw,filtered;
+ Buffer filtered;
+ // 直接借用字典的连续区域。到页尾或回卷前先输出，过滤器仍只改独立副本。
+ Byte* raw=nullptr;
+ size_t cursor=0,used=0,capacity=0;
  seven::Crc crc;
  std::optional<unsigned> oldSum;
  std::optional<Blake2sp> blake;
@@ -273,8 +307,8 @@ class Decoder{
  }
  void flush(){
   if(poll)poll();
-  Size at=produced-raw.size();
-  const Byte* p=raw.data();
+  Size at=produced-used;
+  const Byte* p=raw;
   while(at<produced){
    if(filters.empty()||at<filters.front().start){
     size_t n=size_t((filters.empty()?produced:std::min(produced,filters.front().start))-at);
@@ -300,18 +334,50 @@ class Decoder{
     }
    }
   }
-  raw.clear();
+  used=capacity=0;
+ }
+ void reserve(){
+  require(cursor<h.window.size());
+  raw=h.window.writable(cursor);
+  capacity=std::min<size_t>(65536,h.window.span(cursor));
+ }
+ void advance(size_t n){
+  used+=n;h.head+=n;produced+=n;cursor+=n;
+  if(used==capacity){
+   flush();
+   if(cursor==h.window.size())cursor=0;
+  }
  }
  void emit(Byte x){
   require(produced<rawLimit&&h.head!=UINT64_MAX);
-  h.window.put(size_t(h.head%h.window.size()),x);++h.head;++produced;
-  raw.push_back(x);
-  if(raw.size()==65536)flush();
+  if(!capacity)reserve();
+  raw[used]=x;advance(1);
  }
  void copy(Size d,unsigned n){
-  require(d&&d<=h.head&&d<=h.window.size()&&n&&n<=rawLimit-produced);
+  require(d&&d<=h.head&&d<=h.window.size()&&n&&n<=UINT64_MAX-h.head);
   h.last=n;
-  while(n--)emit(h.window.get(size_t((h.head-d)%h.window.size())));
+  while(n){
+   // 旧版过滤器可能缩短输出上限，跨 flush 后重新校验。
+   require(n<=rawLimit-produced);
+   if(!capacity)reserve();
+   size_t from=cursor>=d?cursor-size_t(d):h.window.size()-(size_t(d)-cursor);
+   auto src=h.window.data(from);
+   auto dst=raw+used;
+   size_t take=std::min<size_t>(n,capacity-used);
+   if(d==1)std::memset(dst,*src,take);
+   else{
+    auto span=h.window.span(from);
+    if(span<d)take=std::min(take,span);
+    // 回卷时源和目标可能物理重叠。先取一个周期，之后从刚生成的数据倍增。
+    size_t done=std::min(take,size_t(d));
+    std::memmove(dst,src,done);
+    while(done<take){
+     size_t part=std::min(done,take-done);
+     std::memcpy(dst+done,dst,part);done+=part;
+    }
+   }
+   advance(take);n-=unsigned(take);
+  }
  }
  void filter(Bits& b){
   auto offset=Filter::number(b),n=Filter::number(b);
@@ -399,7 +465,6 @@ class Decoder{
   filters.push_back(std::move(f));
  }
  void symbol(Bits& b,unsigned s,bool five){
-  if(s<256){emit(Byte(s));return;}
   if(five&&s==256){filter(b);return;}
   if(!five&&s==257){legacyFilter([&](){return b.get(8);});return;}
   unsigned again=five?257:258;
@@ -434,7 +499,10 @@ class Decoder{
    Bits b(in,Size(bytes-1)*8+(flags&7)+1);
    if(flags&128)h.code.read(b,true,wide);
    require(h.code.valid);
-   while(b.left)symbol(b,h.code.main.read(b),true);
+   while(b.left){
+    auto s=h.code.main.read(b);
+    if(s<256)emit(Byte(s));else symbol(b,s,true);
+   }
   }while(!last);
   require(!in.left()||(padded&&in.left()<16));
  }
@@ -524,6 +592,7 @@ class Decoder{
     h.code.read(b,false);
    }
    unsigned s=h.code.main.read(b);
+   if(s<256){emit(Byte(s));continue;}
    if(s!=256){symbol(b,s,false);continue;}
    h.code.valid=false;
    if(!b.get(1)){
@@ -534,7 +603,7 @@ class Decoder{
  }
 public:
  Decoder(History& state,Size expected,Sink sink,const Poll& cb):h(state),size(expected),rawLimit(expected),write(std::move(sink)),poll(cb){
-  raw.reserve(size_t(std::min<Size>(65536,size)));
+  if(h.window.size())cursor=size_t(h.head%h.window.size());
  }
  void run(Input& in,bool stored,bool five,bool wide,unsigned version,Word expected,const Cipher& cipher,bool hasCrc,const std::optional<Digest>& hash){
   if(version==13&&!hasCrc)oldSum=0;
@@ -543,10 +612,9 @@ public:
   if(stored){
    require(in.left()>=size&&in.left()-size<=(padded?15u:0u));
    while(produced<size){
-    size_t n=size_t(std::min<Size>(65536,size-produced));
-    raw.resize(n);
-    for(auto& v:raw)v=in.next();
-    send(raw.data(),n);produced+=n;
+    auto p=in.data();
+    size_t n=size_t(std::min<Size>(in.available(),size-produced));
+    send(p,n);in.consume(n);produced+=n;
    }
   }else if(size||in.left()){
    if(five)modern(in,wide,padded);

@@ -34,6 +34,7 @@ inline Archive inspect(const P& path,int cp,Key key,unsigned parts){
   throw;
  }
  a.bytes=index->total;
+ a.files.reserve(index->files.size());
  set<S> names;
  for(auto& f:index->files){
   checkpoint();Entry e;e.enc=f.crypt.enabled;
@@ -64,7 +65,39 @@ inline Archive inspect(const P& path,int cp,Key key,unsigned parts){
  }
  a.rar=std::move(index);return a;
 }
-inline void extract(ifstream& first,const Archive& a,const vector<bool>& selected,const fengzip::rar::Writer& write){
+// 单卷、非固实 RAR5 的各文件互不依赖。按原始顺序分段，避免逐文件抢任务和来回寻道。
+inline vector<vector<bool>> groups(const fengzip::rar::Archive& a,const vector<bool>& selected,U available){
+ fengzip::rar::require(selected.size()==a.files.size());
+ if(!a.five||a.volumes!=1||a.headerEncrypted||a.total<(4u<<20)||a.total>=(2ull<<30))return {};
+ U total=0,largest=0,longest=0;
+ size_t files=0;
+ for(size_t i=0;i<a.files.size();++i){
+  checkpoint();
+  const auto& f=a.files[i];
+  if(!selected[i]||f.directory)continue;
+  if(f.solid||f.crypt.enabled||!f.parts.empty())return {};
+  if(!f.method||!f.size)continue;
+  total+=f.size;++files;longest=max(longest,f.size);
+  // 字典按页分配，另留空间给过滤器、输入缓冲与页表。
+  largest=max<U>(largest,min<U>(f.size,f.dictionary)+(12u<<20));
+ }
+ if(files<2||total<(4u<<20)||total-longest<longest/8)return {};
+ auto count=min<U>({4,fengzip::workerCount(files,largest),available/16/largest});
+ if(count<2)return {};
+ vector<vector<bool>> result;
+ U bytes=0;
+ for(size_t i=0;i<a.files.size();++i){
+  const auto& f=a.files[i];
+  if(!selected[i]||f.directory)continue;
+  if(result.empty()||(result.size()<count&&bytes*count>=total*result.size()))
+   result.emplace_back(a.files.size(),false);
+  result.back()[i]=true;
+  if(f.method)bytes+=f.size;
+ }
+ return result;
+}
+inline void extract(ifstream& first,const Archive& a,const vector<bool>& selected,const fengzip::rar::Writer& write,
+                    const fengzip::rar::Poll& poll=checkpoint){
  ifstream next;size_t active=SIZE_MAX;
  auto volume=[&](size_t i)->istream&{
   if(active!=i){
@@ -85,7 +118,7 @@ inline void extract(ifstream& first,const Archive& a,const vector<bool>& selecte
     check(mem.ullAvailPhys>reserve&&mem.ullAvailPageFile>(16ull<<20),L"可用内存不足，无法继续扩大 RAR 字典。");
    }
   };
-  fengzip::rar::extract(first,*a.rar,selected,write,checkpoint,rarCrypto::session(a.key),volume,beforeGrow);
+  fengzip::rar::extract(first,*a.rar,selected,write,poll,rarCrypto::session(a.key),volume,beforeGrow);
  }catch(const fengzip::rar::Unsupported&){throw;}
  catch(const std::runtime_error&){
   if(a.key&&!a.rar->five)throw S(L"RAR 密码不正确或数据损坏。");

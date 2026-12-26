@@ -2,11 +2,12 @@
 #include <bcrypt.h>
 #include <winhttp.h>
 #include <array>
+#include <cmath>
 #include "update_key.hpp"
 #include "choice.hpp"
 
 namespace updates {
-constexpr char version[]="3.1.0";
+constexpr char version[]="3.1.1";
 constexpr size_t limit=64u<<20;
 constexpr wchar_t settings[]=L"Software\\FengZip";
 constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/panZip/releases/download/";
@@ -124,23 +125,35 @@ Url split(const S& url){
  if(c.dwExtraInfoLength)path.append(c.lpszExtraInfo,c.dwExtraInfoLength);
  return {host,path};
 }
-string download(S url,size_t cap,stop_token stop,atomic<unsigned>* received=nullptr){
- const S error=L"无法连接 GitHub，请检查网络和系统 TLS 支持。";
- // WinHTTP 的默认代理可能是直连。优先采用当前用户已启用的手动代理及例外列表。
- WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg{};
- bool manual=WinHttpGetIEProxyConfigForCurrentUser(&cfg)&&cfg.lpszProxy&&*cfg.lpszProxy;
- Http session(WinHttpOpen(L"panZip/3.1.0",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                          manual?cfg.lpszProxy:nullptr,manual?cfg.lpszProxyBypass:nullptr,0),WinHttpCloseHandle);
- GlobalFree(cfg.lpszProxy);GlobalFree(cfg.lpszProxyBypass);GlobalFree(cfg.lpszAutoConfigUrl);
- check(session&&WinHttpSetTimeouts(session.get(),3500,4000,5000,5000),error);
- DWORD tls=WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
- check(WinHttpSetOption(session.get(),WINHTTP_OPTION_SECURE_PROTOCOLS,&tls,sizeof(tls)),error);
+// 一轮检查和确认后的下载共用连接。每次跳转仍独立校验 URL 并创建请求。
+struct DownloadSession{
+ Http session{nullptr,WinHttpCloseHandle};
+ map<S,Http> servers;
+ static constexpr auto error=L"无法连接 GitHub，请检查网络和系统 TLS 支持。";
+ string download(S url,size_t cap,stop_token stop,atomic<unsigned>* received=nullptr);
+};
+string DownloadSession::download(S url,size_t cap,stop_token stop,atomic<unsigned>* received){
+ check(!stop.stop_requested(),L"更新已取消或超时。");
+ if(!session){
+  // WinHTTP 的默认代理可能是直连。优先采用当前用户已启用的手动代理及例外列表。
+  WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg{};
+  bool manual=WinHttpGetIEProxyConfigForCurrentUser(&cfg)&&cfg.lpszProxy&&*cfg.lpszProxy;
+  Http opened(WinHttpOpen(L"panZip/3.1.1",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                           manual?cfg.lpszProxy:nullptr,manual?cfg.lpszProxyBypass:nullptr,0),WinHttpCloseHandle);
+  GlobalFree(cfg.lpszProxy);GlobalFree(cfg.lpszProxyBypass);GlobalFree(cfg.lpszAutoConfigUrl);
+  check(opened&&WinHttpSetTimeouts(opened.get(),3500,4000,5000,5000),error);
+  DWORD tls=WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+  check(WinHttpSetOption(opened.get(),WINHTTP_OPTION_SECURE_PROTOCOLS,&tls,sizeof(tls)),error);
+  session=std::move(opened);
+ }
  const bool requestNotes=url==manifestUrl;
  auto started=GetTickCount64();
  auto active=[&]{check(!stop.stop_requested()&&GetTickCount64()-started<120000,L"更新已取消或超时。");};
  for(int redirect=0;redirect<5;redirect++){
   active();auto u=split(url);
-  Http server(WinHttpConnect(session.get(),u.host.c_str(),443,0),WinHttpCloseHandle);check(bool(server),error);
+  auto& server=servers.try_emplace(u.host,nullptr,WinHttpCloseHandle).first->second;
+  if(!server)server.reset(WinHttpConnect(session.get(),u.host.c_str(),443,0));
+  check(bool(server),error);
   Http req(WinHttpOpenRequest(server.get(),L"GET",u.path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE|WINHTTP_FLAG_REFRESH),WinHttpCloseHandle);
   DWORD disable=WINHTTP_DISABLE_REDIRECTS|WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;
   check(req&&WinHttpSetOption(req.get(),WINHTTP_OPTION_DISABLE_FEATURE,&disable,sizeof(disable)),error);
@@ -164,6 +177,9 @@ string download(S url,size_t cap,stop_token stop,atomic<unsigned>* received=null
   }
  }
  throw S(L"更新链接跳转过多。");
+}
+inline string download(S url,size_t cap,stop_token stop,atomic<unsigned>* received=nullptr){
+ return DownloadSession{}.download(std::move(url),cap,stop,received);
 }
 Version fileVersion(const P& file){
  DWORD dummy=0,n=GetFileVersionInfoSizeW(file.c_str(),&dummy);
@@ -345,27 +361,32 @@ bool takeInstallNotice(const P& path)noexcept{
 }
 struct DownloadProgress{
  atomic<unsigned> received=0;
- unsigned last=0;
+ unsigned last=0,seen=0;
  ULONGLONG tick=0,advanced=0;
  double speed=0;
  void reset(ULONGLONG now){
-  received=last=0;speed=0;tick=advanced=now;
+  received=last=seen=0;speed=0;tick=advanced=now;
  }
  S describe(unsigned total,ULONGLONG now,int& percent){
   auto bytes=min(total,received.load());
   percent=total?int(U(bytes)*100/total):0;
   if(total&&bytes==total)return L"下载完成，正在校验更新…";
   if(!bytes)return L"正在连接更新服务器…";
-  if(now-tick>=500){
-   if(bytes>last){
+  if(bytes>seen){
+   // 用首批数据作为起点，排除连接和跳转耗时。停顿恢复后同样重新采样。
+   if(!seen||now-advanced>=3000){
+    speed=0;tick=now;last=bytes;
+   }else if(now-tick>=500){
     double rate=(bytes-last)*1000./(now-tick);
-    speed=speed?speed*.65+rate*.35:rate;advanced=now;
+    speed=speed?speed*.65+rate*.35:rate;
     tick=now;last=bytes;
-   }else if(now-advanced>=3000)speed=0;
-  }
+   }
+   seen=bytes;advanced=now;
+  }else if(now-advanced>=3000)speed=0;
   S text=L"下载更新  "+to_wstring(percent)+L"%    "+sizeText(bytes)+L" / "+sizeText(total);
   if(!speed)return text+(now-advanced>=3000?L"    等待网络…":L"    正在估算…");
-  auto seconds=U((total-bytes)/speed)+1;
+  text+=L"    "+sizeText(max<U>(1,U(speed)))+L"/s";
+  auto seconds=U(ceil((total-bytes)/speed));
   if(seconds>120)return text+L"    约剩 "+to_wstring((seconds+59)/60)+L" 分钟";
   return text+L"    约剩 "+to_wstring(seconds)+L" 秒";
  }
@@ -377,7 +398,11 @@ struct Checker{
  S error;
  bool manual=false,discard=false,ready=false,asking=false,approved=false;
  DownloadProgress progress;
- function<string(S,size_t,stop_token,atomic<unsigned>*)> get=download;
+ unique_ptr<DownloadSession> network;
+ function<string(S,size_t,stop_token,atomic<unsigned>*)> get=[this](S url,size_t cap,stop_token stop,atomic<unsigned>* received){
+  if(!network)network=make_unique<DownloadSession>();
+  return network->download(std::move(url),cap,stop,received);
+ };
  bool downloading()const{return approved&&!discard&&worker.joinable();}
  jthread worker;
  // 只在用户确认后才将已验签的版本交给下载线程，不再次读取可能已变化的 latest。
@@ -396,7 +421,7 @@ struct Checker{
   if(ready||asking)return;
   if(worker.joinable()){manual|=user;return;}
   if(!user&&!enabled())return;
-  manual=user;discard=approved=false;pkg={};offer={};
+  manual=user;discard=approved=false;pkg={};offer={};network.reset();
   run(window,installed);
  }
  void cancel(){
@@ -406,6 +431,8 @@ struct Checker{
  S finish(HWND window,int (*ask)(HWND,const Release&)=askUpdate){
   if(!worker.joinable())return {};
   worker.join();
+  // 线程退出后才交接句柄。仅同意本次更新才会交还下载线程，其他出口立即释放。
+  auto session=std::move(network);
   if(discard||(!manual&&!enabled())){pkg={};return {};}
   if(!error.empty())return manual||approved?error:S{};
   if(approved){
@@ -423,11 +450,12 @@ struct Checker{
   if(answer!=IDYES)dismissed=offer.tag;
   if(answer==IDNO)return skip(offer.tag)?L"已跳过此版本，可随时手动检查更新":L"未更新，无法保存跳过设置";
   if(answer!=IDYES||discard||(!manual&&!enabled()))return L"已取消更新";
-  approved=true;dismissed.clear();progress.reset(GetTickCount64());run(window,{});
+  approved=true;dismissed.clear();progress.reset(GetTickCount64());network=std::move(session);run(window,{});
   return L"正在下载 panZip "+decode(offer.tag)+L"…";
  }
  void close(){
   if(worker.joinable()){worker.request_stop();worker.join();}
+  network.reset();
   if(approved&&ready&&!discard&&(manual||enabled()))install(pkg);
  }
 };
