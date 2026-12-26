@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
-  Windows x64 · 4.14 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.0.0 release notes and SHA-256</a>
+  Windows x64 · 4.15 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.0.1 release notes and SHA-256</a>
 </p>
 
 <p align="center">
@@ -240,11 +240,24 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 <details>
 <summary>How do I manage automatic updates?</summary>
 
-The app checks GitHub on startup and every 30 minutes. Choose **下载更新** to download the new version. The status bar shows download progress and an estimated time remaining. Once it shows **已验证**, close all panZip windows. The next time you launch the updated EXE, panZip confirms the new version. If the file is in use, close the program using it and click **Retry**.
+By default, panZip checks GitHub when you open the main window and every 30 minutes after that. Starting with 3.0.1, the prompt shows what changed and how big the download is. Choose **下载更新** to start the download. The status bar shows progress and the estimated time left.
+
+Once you see **已验证**, close all panZip windows. If the file is in use, close the program using it and click **Retry**. The next time you open the same EXE, the status bar shows the new version and one highlight. To read the full summary offline, open **工具 → 关于 panZip**.
 
 **暂不更新** skips reminders for that version. To reconsider, use **工具 → 检查更新**. Turn scheduled checks off under **工具 → 自动检查更新**. Explorer compression and extraction jobs and command-line tasks skip these checks.
 
 The updater checks a signed manifest, version, size and SHA-256 before installing. The app uses the current Windows account's proxy settings.
+
+</details>
+
+<details>
+<summary>Can I upgrade directly from an older version?</summary>
+
+Yes. You can skip intermediate releases. Your installed version controls the first update.
+
+- **2.4.2 through 3.0.0** ask before downloading. These versions cannot show release notes in the prompt.
+- **1.6.0 through 2.4.1** download in the background if automatic updates are on and install when you exit.
+- **1.5 and earlier** require a [manual download](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe). Close the old app and open the new file.
 
 </details>
 

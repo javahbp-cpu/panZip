@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
-  Windows x64 · 4.14 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.0.0 说明与校验值</a>
+  Windows x64 · 4.15 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.0.1 说明与校验值</a>
 </p>
 
 <p align="center">
@@ -244,11 +244,24 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 <details>
 <summary>如何检查更新或关闭自动更新？</summary>
 
-主窗口打开时和之后每 30 分钟，panZip 会检查一次 GitHub 正式版。**点「下载更新」才会下载新版**。下载时，底部会显示进度和预计剩余时间。看到「已验证」后，关掉所有 panZip 窗口。更新成功后，下次打开同一份程序会提示新版本号。如果提示文件被占用，关闭占用它的程序后点「重试」。
+panZip 默认在打开主窗口时检查更新，之后每 30 分钟检查一次。从 3.0.1 起，发现新版时可以先看改动和下载大小。**点「下载更新」才会下载新版**。
+
+底部会显示下载进度和预计剩余时间。看到「已验证」后，关闭所有 panZip 窗口。如果提示文件被占用，关掉占用它的程序后点「重试」。下次打开同一份程序，状态栏会提示版本号和一条主要变化。想回看本版更新，点「工具 → 关于 panZip」。
 
 点「暂不更新」，这个版本就不再提醒。想重新选择，点「工具 → 检查更新」。
 
 「工具 → 自动检查更新」可以关闭定时检查。右键压缩、解压和命令行任务不会检查更新。
+
+</details>
+
+<details>
+<summary>旧版可以直接升到最新版吗？</summary>
+
+可以，不用逐版安装。第一次升级时，提示方式取决于你现在用的版本。
+
+- **2.4.2 至 3.0.0**　先询问是否下载，旧提示框里没有更新摘要。
+- **1.6.0 至 2.4.1**　开启自动更新后会在后台下载，正常退出时安装。
+- **1.5 及更早版本**　请[下载最新版](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe)，关闭旧程序后使用新文件。
 
 </details>
 
@@ -410,14 +423,20 @@ python src/test_rar.py
 <details>
 <summary>发布和验证 Windows 自动更新</summary>
 
-正式版发布 `panZip.exe` 和 `panZip.update`。为让 1.6 和 1.7.0 用户也能自动升级，还要把这两份文件按原文件名 `FengZip.exe` 和 `FengZip.update` 各上传一份。标签为 `v主版本.次版本.补丁号`。版本号须与资源和 `src/update.hpp` 一致。发布者在持有项目专用 Windows CNG 密钥的账户下运行以下命令。
+编译前更新 `src/update_notes.txt`。首行版本号要和程序资源、`src/update.hpp` 一致。下面写 1 至 3 条改动，每条一行，最多 36 个 UTF-16 代码单元。用 UTF-8 无 BOM 和 LF 换行，末行也要换行。
+
+编译后，发布者在持有项目专用 Windows CNG 密钥的账户下运行以下命令。
 
 ```powershell
 ./src/sign_update.ps1
 ./src/test_update.ps1
 ```
 
-脚本核对公钥后，用 ECDSA P-256 和 SHA-256 签署包含平台、版本、长度和摘要的清单。仓库只保存公钥。发布后用 `./src/test_update.ps1 -Live` 通过 GitHub 正式下载地址复测。测试仅替换隔离目录中的模拟旧版。若签名密钥丢失，已有客户端无法信任新密钥，须手动安装含新公钥的版本。
+脚本核对公钥和程序内置说明，用 ECDSA P-256 和 SHA-256 签署两份清单。两份都包含平台、版本、字节数和程序摘要，`panZip.v2.update` 还包含本版改动。仓库只保存公钥。
+
+使用标签 `v主版本.次版本.补丁号` 发布 `panZip.exe`、`panZip.update` 和 `panZip.v2.update`。为兼容 1.6.0 和 1.7.0，将 `panZip.exe` 和 `panZip.update` 分别复制为 `FengZip.exe` 和 `FengZip.update`，一同上传。
+
+发布后用 `./src/test_update.ps1 -Live` 通过 GitHub 正式下载地址复测。测试仅替换隔离目录中的模拟旧版。若签名密钥丢失，已有客户端无法信任新密钥，须手动安装含新公钥的版本。
 
 </details>
 
