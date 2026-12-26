@@ -20,7 +20,7 @@ struct Stats{
 };
 inline bool candidate(const P& path){
  auto ext=lower(path.extension().wstring());
- return ext==L".zip"||ext==L".7z"||ext==L".rar"||ext==L".zipx"||ext==L".tar"||ext==L".jar"||ext==L".apk";
+ return layered(path)||ext==L".zip"||ext==L".7z"||ext==L".rar"||ext==L".zipx"||ext==L".tar"||ext==L".jar"||ext==L".apk";
 }
 // 固实 7Z 和 RAR 内的文本一次解码，整组校验成功后再返回命中项。
 inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
@@ -30,7 +30,7 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
   checkpoint();auto& e=a.files[i];
   if(e.dir||e.link||!e.size||!textFile(lower(P(e.name).extension().wstring())))continue;
   if(e.enc||e.size>(2u<<20)){++stats.skipped;continue;}
-  if(a.seven||a.rar){selected[i]=true;continue;}
+  if(a.seven||a.rar||a.tar){selected[i]=true;continue;}
   try{
    if(a.fast){
     if(!zip)zip=make_unique<ZipReader>(a.file);
@@ -42,8 +42,7 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
   }catch(const bad_alloc&){throw;}
   catch(...){checkpoint();++stats.skipped;}
  }
- if(a.seven||a.rar){
-  ifstream source(a.file,ios::binary);check(bool(source),L"无法读取压缩包。");
+ if(a.seven||a.rar||a.tar){
   string bytes;
   auto match=[&](size_t i,const unsigned char* data,size_t n){
    bytes.append(reinterpret_cast<const char*>(data),n);
@@ -52,12 +51,19 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
     bytes.clear();
    }
   };
+  if(a.tar){
+   vector<const Entry*> items;
+   for(size_t i=0;i<selected.size();i++)if(selected[i])items.push_back(&a.files[i]);
+   if(!items.empty())tarStream::extract(a,items,{},true,nullptr,match);
+   return hits;
+  }
+  ifstream source(a.file,ios::binary);check(bool(source),L"无法读取压缩包。");
   if(a.seven)fengzip::seven::extract(source,*a.seven,selected,match,checkpoint);
   else rarWin::extract(source,a,selected,match);
  }
  return hits;
 }
-inline void scan(const P& folder,S term,bool recursive,Stats& stats,const function<void(Hit)>& emit,bool content=false,bool cache=false){
+inline void scan(const P& folder,S term,bool recursive,Stats& stats,const function<void(Hit)>& emit,bool content=false,bool cache=false,IndexSession* session=nullptr){
  auto first=term.find_first_not_of(L" \t");
  check(first!=S::npos,L"请输入文件名或扩展名。");
  term=lower(term.substr(first,term.find_last_not_of(L" \t")-first+1));
@@ -66,7 +72,7 @@ inline void scan(const P& folder,S term,bool recursive,Stats& stats,const functi
  check(attrs!=INVALID_FILE_ATTRIBUTES&&!(attrs&FILE_ATTRIBUTE_REPARSE_POINT),L"请选择实际文件夹，不要选择目录链接。");
  safeRoot(folder);
  NameIndex index;
- if(cache&&!content)index.begin(folder,recursive);
+ if(cache&&!content)index.begin(folder,recursive,session);
  size_t count=0,chars=0;
  vector<P> pending{folder};
  while(!pending.empty()){
@@ -161,7 +167,7 @@ inline Archive reopen(const Hit& hit){
 }
 inline void uniqueEntry(const Archive& a,const Hit& hit){
  // 兼容引擎按名称提取，重名时不能保证只返回所选项。
- if(a.fast||a.seven||a.rar)return;
+ if(a.fast||a.seven||a.rar||a.tar)return;
  auto name=lower(hit.name);
  for(size_t i=0;i<a.files.size();++i)
   if(i!=size_t(hit.index)&&lower(a.files[i].name)==name)throw S(L"包内存在重名项，请打开原包核对。");

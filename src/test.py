@@ -60,7 +60,7 @@ with TemporaryDirectory(dir=base/'build') as tmp:
         with zipfile.ZipFile(root/(name+'.zip')) as f:
             files=[x for x in f.infolist() if not x.is_dir()]
             assert len(files)==count and all(f.read(x)==(root/x.filename).read_bytes() for x in files)
-    print('ZIP interoperability, duplicates, multiple batches and large-file fallback PASS')
+    print('ZIP interoperability, duplicates, multiple batches and streamed large file PASS')
     z=root/'flat.zip'
     with zipfile.ZipFile(z,'w',zipfile.ZIP_DEFLATED) as f:
         for i in range(500):f.writestr(f'第{i}号.txt',str(i))

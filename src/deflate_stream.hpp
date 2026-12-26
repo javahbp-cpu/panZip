@@ -12,6 +12,7 @@ struct Input{
  vector<Byte> buf=vector<Byte>(128u<<10);
  size_t pos=0,end=0;
  Input(HANDLE h,U bytes):file(h),remaining(bytes){}
+ Input(vector<Byte>&& memory,size_t n):file(nullptr),remaining(n),buf(std::move(memory)),end(n){}
  bool refill(){
   if(!remaining)return false;
   checkpoint();

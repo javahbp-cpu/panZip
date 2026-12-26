@@ -4,7 +4,7 @@
 #include "test_registry.hpp"
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\2.8.0"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.0.0"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -52,7 +52,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.7.0",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.8.0",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -549,16 +549,19 @@ void testUndo(const P& root){
  check(overwrite()==path&&fs::file_size(path)==8&&fs::file_size(backup)==6,L"backup on replace");
  auto restored=apply(recent());
  check(restored.restored==1&&fs::file_size(path)==6&&!fs::exists(backup)&&!fs::exists(dst/L".panZip-undo.tmp"),L"restore original");
- bool swapped=false;
- {
+ for(int attempt=0;attempt<64;attempt++){
+  bool swapped=false;
+  auto sum=[&](){Handle h(fileIdentity::open(path));return fileIdentity::checksum(h,6);};
+  auto oldSum=sum();
   Session log(L"replace.zip");
   try{unpack(one,dst,false,{},false,false,{},menu::Smart,[&](auto&){
    auto previous=fs::last_write_time(path);
-   ofstream(path)<<"newnew";fs::last_write_time(path,previous);
+   ofstream(path)<<(attempt%2?"before":"newnew");fs::last_write_time(path,previous);
    return outputFiles::Replace;
   });}catch(const S&){swapped=true;}
+  check(swapped&&!fs::exists(backup)&&fs::file_size(path)==6&&sum()!=oldSum,L"reject concurrent change on replace");
  }
- check(swapped&&!fs::exists(backup)&&fs::file_size(path)==6,L"reject concurrent change on replace");
+ cout<<"64 same-size concurrent edits with original time restored PASS"<<endl;
  overwrite();ofstream(backup)<<"changed";
  check(apply(recent()).kept==1&&fs::file_size(path)==8&&fs::file_size(backup)==7,L"preserve modified backup");
  ofstream(backup)<<"third";
@@ -644,11 +647,22 @@ void testExtraction(const P& root){
  auto text=source/L"正文";fs::create_directory(text);
  for(int i=0;i<4;i++)ofstream(text/(to_wstring(i)+L".txt"),ios::binary)<<string(32000,'x')<<utf8(L"中文搜索");
  ofstream(text/L"big.log",ios::binary)<<string((2u<<20)+1,'x')<<utf8(L"中文搜索");
- for(S ext:{L".zip",L".7z"}){
+ for(S ext:{L".zip",L".7z",L".tar",L".tar.gz",L".tar.xz"}){
   auto archive=inspect(pack({text},root/(L"正文"+ext)));
   archiveSearch::Stats stats;
   auto hits=archiveSearch::matching(archive,L"中文搜索",stats);
   check(count(hits.begin(),hits.end(),true)==4&&stats.skipped==1,L"content search");
+  if(archive.tar){
+   auto i=find(hits.begin(),hits.end(),true)-hits.begin();
+   Preview previewed;preview(archive,archive.files[i],previewed);
+   check(previewed.text.find(L"中文搜索")!=S::npos,L"tar preview");
+   auto saved=unpack(archive,root/(L"single"+ext),false,{int(i)});
+   check(fs::exists(saved/P(archive.files[i].name).filename())&&distance(fs::directory_iterator(saved),fs::directory_iterator{})==1,L"tar selected path");
+   bool cancelled=false;
+   try{tarStream::extract(archive,{&archive.files[i]},{},true,nullptr,[&](size_t,const unsigned char*,size_t){cancelTask=true;checkpoint();});}
+   catch(const S&){cancelled=cancelTask;}cancelTask=false;
+   check(cancelled,L"cancel TAR reading");
+  }
  }
  cout<<"Smart extraction, resume cleanup, name conflicts, space and text search PASS"<<endl;
 }

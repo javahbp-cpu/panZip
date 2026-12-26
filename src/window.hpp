@@ -67,7 +67,7 @@ void archiveControls(){
   listBox=child(WC_LISTVIEWW,L"",LVS_REPORT|LVS_OWNERDATA|LVS_SHOWSELALWAYS|WS_TABSTOP,60);
   appearance::listColors(listBox);ListView_SetExtendedListViewStyle(listBox,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
   int col=0;for(auto name:{L"名称",L"原始大小",L"压缩后",L"修改时间",L"压缩方式",L"所在路径"}){
-   LVCOLUMNW c={};c.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;c.pszText=(LPWSTR)name;c.cx=px(100);c.fmt=(col==1||col==2)?LVCFMT_RIGHT:LVCFMT_LEFT;ListView_InsertColumn(listBox,col,&c);col++;
+   LVCOLUMNW c={};c.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;c.pszText=(LPWSTR)name;c.cx=px(100);c.fmt=(col==1||col==2)?LVCFMT_RIGHT:col==3?LVCFMT_CENTER:LVCFMT_LEFT;ListView_InsertColumn(listBox,col,&c);col++;
   }
   resetIcons();
 }
@@ -150,7 +150,7 @@ void refresh(){
  ListView_SetItemState(listBox,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
  ListView_SetItemCountEx(listBox,(int)visible.size(),0);InvalidateRect(listBox,nullptr,TRUE);
  SetWindowTextW(pathBar,current?current->file.c_str():L"");
- if(!busy)setStatus(!current?L"就绪":current->locked?L"文件名已加密，点击解压后输入密码":to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes)+(current->seven?L"     panZip 7Z 解码":current->rar?L"     panZip RAR 读取":current->fast?L"     ZIP 并行解压":L"     兼容模式"));
+ if(!busy)setStatus(!current?L"就绪":current->locked?L"文件名已加密，点击解压后输入密码":to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes)+(current->seven?L"     panZip 7Z 解码":current->rar?L"     panZip RAR 读取":current->fast?L"     ZIP 并行解压":current->tar?L"     流式解压":current->native?L"     直接读取":L"     兼容模式"));
 }
 void controls(){
  for(auto b:buttons){
@@ -487,7 +487,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   2.8.0   x64\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   3.0.0   x64\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
  if(id==ASSOCIATIONS){associations::show(win);return;}
  if(id==CUSTOM_MENU){
   if(integration::compatible()){setStatus(L"兼容菜单使用固定命令。切回标准菜单后可自定义。");return;}
@@ -711,7 +711,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    switch(item.iSubItem){
     case 0:if(e.enc)s=L"◆  ";s+=entryLeaf(e.name);break;
     case 1:if(!e.dir)s=sizeText(e.size);break;
-    case 2:if(!e.dir)s=sizeText(e.packed);break;
+    case 2:if(!e.dir)s=e.sharedPacked?L"整组压缩":sizeText(e.packed);break;
     case 3:s=e.stamp;break;case 4:s=e.dir?L"文件夹":e.method;break;
     case 5:s=P(e.name).parent_path().wstring();break;
    }

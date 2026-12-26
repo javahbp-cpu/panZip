@@ -16,21 +16,38 @@ inline void safeRoot(const P& folder){
   check(attr!=INVALID_FILE_ATTRIBUTES&&!(attr&FILE_ATTRIBUTE_REPARSE_POINT),L"请选择实际文件夹，不要选择目录链接。");
  }
 }
+// 只在本次搜索窗口内复用已解密数据。清除、替换或关闭后不再保留。
+struct IndexSession{
+ fileIdentity::Stamp stamp;
+ shared_ptr<const string> content;
+ shared_ptr<const string> read(){
+  Handle h(fileIdentity::open(indexFile()));
+  if(h.h==INVALID_HANDLE_VALUE){
+   auto code=GetLastError();content.reset();
+   localData::valid(code==ERROR_FILE_NOT_FOUND||code==ERROR_PATH_NOT_FOUND);
+   return make_shared<string>();
+  }
+  auto actual=fileIdentity::info(h,false);
+  if(content&&stamp.same(actual))return content;
+  content=make_shared<string>(localData::read(h));stamp=actual;
+  return content;
+ }
+};
 struct NameIndex{
  using Stamp=fileIdentity::Stamp;
  struct Block{Stamp stamp;string_view packed;};
- static constexpr auto version=L"panZip filename index 1";
+ static constexpr auto version=L"panZip filename index 2";
  bool active=false,broken=false,full=false;
- string previous;
+ shared_ptr<const string> previous;
  map<P,Block> entries;
  localData::Writer output;
  unsigned saved=0;
- void begin(const P& root,bool deep){
+ void begin(const P& root,bool deep,IndexSession* session=nullptr){
   try{
    output.text(version);output.text(root.native());output.number(BYTE(deep));active=true;
-   previous=localData::load(indexFile());
-   if(previous.empty())return;
-   localData::Reader r{previous};
+   previous=session?session->read():make_shared<string>(localData::load(indexFile()));
+   if(previous->empty())return;
+   localData::Reader r{*previous};
    if(r.text()!=version||r.text()!=root.native()||r.number<BYTE>()!=deep)return;
    while(!r.input.empty()){
     checkpoint();P file=r.text();Block block;block.stamp.decode(r);
@@ -39,11 +56,11 @@ struct NameIndex{
     localData::valid(entries.emplace(std::move(file),block).second);
    }
   }catch(const bad_alloc&){throw;}
-  catch(...){checkpoint();entries.clear();previous.clear();broken=true;}
+  catch(...){checkpoint();entries.clear();previous.reset();broken=true;}
  }
  void append(const P& file,const Stamp& stamp,string_view packed){
   if(full)return;
-  auto needed=4+file.native().size()*2+52+4+packed.size();
+  auto needed=4+file.native().size()*2+60+4+packed.size();
   if(output.data.size()+needed>localData::maxBytes||saved>=100000){full=true;return;}
   output.text(file.native());stamp.encode(output);output.number(DWORD(packed.size()));
   output.data.append(packed);++saved;
@@ -75,7 +92,7 @@ struct NameIndex{
  void finish(){
   if(!active)return;
   checkpoint();
-  if(output.data!=previous){
+  if(!previous||output.data!=*previous){
    try{localData::save(indexFile(),output.data,true);broken=false;}
    catch(...){checkpoint();broken=true;}
   }

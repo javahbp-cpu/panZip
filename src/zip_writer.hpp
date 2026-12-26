@@ -1,12 +1,14 @@
 #pragma once
+#include "deflate_writer.hpp"
 namespace zipWriter {
-// 普通 ZIP 按文件并行压缩，按输入顺序写盘。超出标准 ZIP 范围交给兼容引擎。
+// 小文件按批并行，大文件分块压缩，按需要写入 ZIP64 字段。
+constexpr U streamAt=32ull<<20;
 struct File{
- P path;string name,data;DWORD size=0,crc=0,packed=0,offset=0,attr=0;
+ P path;string name,data;U size=0,packed=0,offset=0;DWORD crc=0,attr=0;
  WORD date=0,time=0,method=0;FILETIME stamp{};
 };
 inline bool collect(const vector<P>& files,vector<File>& items){
- U bound=22;set<S> seen;
+ set<S> seen;
  auto add=[&](const P& path){
   checkpoint();
   WIN32_FILE_ATTRIBUTE_DATA info{};
@@ -15,19 +17,16 @@ inline bool collect(const vector<P>& files,vector<File>& items){
   File f;f.path=path;f.attr=info.dwFileAttributes;
   bool dir=(f.attr&FILE_ATTRIBUTE_DIRECTORY)!=0;
   if(!dir){
-   if(info.nFileSizeHigh||info.nFileSizeLow>(32u<<20))return false;
-   f.size=info.nFileSizeLow;
+   f.size=U(info.nFileSizeHigh)<<32|info.nFileSizeLow;
   }
   auto name=path.lexically_relative(files.front().parent_path()).wstring();
   check(safePath(name)&&seen.insert(lower(name)).second,L"压缩路径无效或有重名项目。");
   replace(name.begin(),name.end(),L'\\',L'/');
   f.name=utf8(name)+(dir?"/":"");
-  if(f.name.size()>65535||items.size()>=65534)return false;
-  bound+=76+2*f.name.size()+f.size;
-  if(bound>=UINT32_MAX)return false;
+  if(f.name.size()>65535)return false;
   f.stamp=info.ftLastWriteTime;
   FILETIME local{};
-  if(!FileTimeToLocalFileTime(&f.stamp,&local)||!FileTimeToDosDateTime(&local,&f.date,&f.time))return false;
+  if(!FileTimeToLocalFileTime(&f.stamp,&local)||!FileTimeToDosDateTime(&local,&f.date,&f.time))f.date=33;
   items.push_back(std::move(f));return true;
  };
  for(auto& file:files){
@@ -37,17 +36,28 @@ inline bool collect(const vector<P>& files,vector<File>& items){
  }
  return true;
 }
-inline void compress(File& f,libdeflate_compressor* encoder){
- if(f.attr&FILE_ATTRIBUTE_DIRECTORY)return;
- Handle input(CreateFileW(f.path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
-                          FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
+inline void open(Handle& input,const File& f){
+ input.h=CreateFileW(f.path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
+                          FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
  BY_HANDLE_FILE_INFORMATION info{};
  check(input.h!=INVALID_HANDLE_VALUE&&GetFileInformationByHandle(input,&info)&&
        !(info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY))&&
-       !info.nFileSizeHigh&&info.nFileSizeLow==f.size&&!CompareFileTime(&info.ftLastWriteTime,&f.stamp),
+       (U(info.nFileSizeHigh)<<32|info.nFileSizeLow)==f.size&&!CompareFileTime(&info.ftLastWriteTime,&f.stamp),
        L"源文件已改变或被占用，请重试。");
+}
+template<class Consumer> void stream(const File& f,Consumer consume){
+ Handle input;open(input,f);
+ vector<unsigned char> buf(size_t(min<U>(f.size,512u<<10)));
+ for(U left=f.size;left;){
+  checkpoint();auto n=DWORD(min<U>(left,buf.size()));
+  readExact(input,buf.data(),n);consume(buf.data(),n);left-=n;
+ }
+}
+inline void compress(File& f,libdeflate_compressor* encoder){
+ if(f.attr&FILE_ATTRIBUTE_DIRECTORY)return;
+ Handle input;open(input,f);
  if(!f.size)return;
- string raw(f.size,0);readExact(input,raw.data(),f.size);
+ string raw(f.size,0);readExact(input,raw.data(),DWORD(f.size));
  f.crc=libdeflate_crc32(0,raw.data(),f.size);
  if(encoder){
   f.data.resize(f.size);
@@ -56,23 +66,71 @@ inline void compress(File& f,libdeflate_compressor* encoder){
  }
  f.data=std::move(raw);f.packed=f.size;
 }
+struct Records{
+ ostream& out;
+ void word(unsigned v){out.put(char(v));out.put(char(v>>8));}
+ void dword(U v){word(unsigned(v));word(unsigned(v>>16));}
+ void qword(U v){dword(v);dword(v>>32);}
+ U header(const File& f,bool central){
+  // 回填本地头前必须为最坏的 Stored 分块开销留出 ZIP64 空间。
+  bool big=!central&&(f.size>=UINT32_MAX||(f.method==8&&f.size+128*(1+f.size/deflateWrite::chunk)>=UINT32_MAX));
+  bool raw=big||f.size>=UINT32_MAX,packed=big||f.packed>=UINT32_MAX,offset=central&&f.offset>=UINT32_MAX;
+  unsigned extra=(raw+packed+offset)*8;
+  unsigned version=extra?45:20;
+  if(central){dword(0x02014b50);word(version);}else dword(0x04034b50);
+  word(version);word(0x800);word(f.method);word(f.time);word(f.date);
+  dword(f.crc);dword(packed?UINT32_MAX:f.packed);dword(raw?UINT32_MAX:f.size);
+  word(unsigned(f.name.size()));word(extra?extra+4:0);
+  if(central){word(0);word(0);word(0);dword(f.attr);dword(offset?UINT32_MAX:f.offset);}
+  out.write(f.name.data(),f.name.size());
+  if(extra){
+   word(1);word(extra);
+   if(raw)qword(f.size);
+   if(packed)qword(f.packed);
+   if(offset)qword(f.offset);
+  }
+  return (central?46:30)+f.name.size()+(extra?extra+4:0);
+ }
+ void finish(const vector<File>& items,U position){
+  auto offset=position;
+  for(auto& f:items){checkpoint();position+=header(f,true);}
+  U length=position-offset,count=items.size();
+  if(count>=UINT16_MAX||offset>=UINT32_MAX||length>=UINT32_MAX||
+     any_of(items.begin(),items.end(),[](const File& f){return f.size>=UINT32_MAX||f.packed>=UINT32_MAX;})){
+   dword(0x06064b50);qword(44);word(45);word(45);dword(0);dword(0);
+   qword(count);qword(count);qword(length);qword(offset);
+   dword(0x07064b50);dword(0);qword(position);dword(1);
+  }
+  unsigned legacy=unsigned(min<U>(count,UINT16_MAX));
+  dword(0x06054b50);word(0);word(0);word(legacy);word(legacy);
+  dword(min<U>(length,UINT32_MAX));dword(min<U>(offset,UINT32_MAX));word(0);
+ }
+};
 inline bool create(const vector<P>& files,const P& target,unsigned level){
  vector<File> items;
  if(!collect(files,items))return false;
  ofstream out(target,ios::binary);out.exceptions(ios::badbit|ios::failbit);
- auto word=[&](unsigned v){out.put(char(v));out.put(char(v>>8));};
- auto dword=[&](U v){word(unsigned(v));word(unsigned(v>>16));};
- auto header=[&](const File& f,bool central){
-  if(central){dword(0x02014b50);word(20);}else dword(0x04034b50);
-  word(20);word(0x800);word(f.method);word(f.time);word(f.date);
-  dword(f.crc);dword(f.packed);dword(f.size);word(unsigned(f.name.size()));word(0);
-  if(central){word(0);word(0);word(0);dword(f.attr);dword(f.offset);}
-  out.write(f.name.data(),f.name.size());
- };
+ Records records{out};
+ U position=0;
  // 一批最多缓存 64 MiB 原始数据及其压缩结果，避免并发数乘以最大文件大小。
  for(size_t first=0,last=0;first<items.size();first=last){
+  if(items[first].size>streamAt){
+   auto& f=items[first];f.method=level?8:0;f.offset=position;
+   auto length=records.header(f,false);
+   auto write=[&](const unsigned char* bytes,DWORD n){
+    out.write(reinterpret_cast<const char*>(bytes),n);f.packed+=n;
+   };
+   if(level){
+    deflateWrite::Stream deflate(level,write);
+    stream(f,[&](auto data,DWORD n){deflate.feed(data,n);});
+    deflate.finish();f.crc=deflate.crc;
+   }else stream(f,[&](auto data,DWORD n){f.crc=libdeflate_crc32(f.crc,data,n);write(data,n);});
+   position+=length+f.packed;
+   out.seekp(streamoff(f.offset));check(records.header(f,false)==length,L"ZIP64 文件头长度不一致。");
+   out.seekp(streamoff(position));++last;continue;
+  }
   U size=0;
-  while(last<items.size()&&last-first<2048&&size+items[last].size<=(64u<<20))size+=items[last++].size;
+  while(last<items.size()&&items[last].size<=streamAt&&last-first<2048&&size+items[last].size<=(64u<<20))size+=items[last++].size;
   atomic_size_t pos=first;
   atomic_bool failed=false;
   mutex guard;exception_ptr error;
@@ -92,14 +150,11 @@ inline bool create(const vector<P>& files,const P& target,unsigned level){
   for(unsigned j=1;j<count;j++)pool.emplace_back(work);
   work();pool.clear();if(error)rethrow_exception(error);
   for(size_t j=first;j<last;j++){
-   checkpoint();auto& f=items[j];f.offset=DWORD(out.tellp());header(f,false);
+   checkpoint();auto& f=items[j];f.offset=position;position+=records.header(f,false)+f.packed;
    out.write(f.data.data(),f.packed);string{}.swap(f.data);
   }
  }
- auto offset=out.tellp();
- for(auto& f:items){checkpoint();header(f,true);}
- auto length=out.tellp()-offset;
- dword(0x06054b50);word(0);word(0);word(unsigned(items.size()));word(unsigned(items.size()));
- dword(length);dword(U(offset));word(0);out.close();return true;
+ records.finish(items,position);
+ out.close();return true;
 }
 } // namespace zipWriter

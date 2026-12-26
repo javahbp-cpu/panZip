@@ -56,7 +56,7 @@ inline S stem(const Archive& a){
  auto name=a.file.stem().wstring();
  if(part.number)name=part.prefix.substr(0,part.prefix.size()-(part.tail.empty()?1:5));
  if(part.number&&part.tail.empty())name=P(name).stem().wstring();
- if(a.inner&&lower(name).ends_with(L".tar"))name.resize(name.size()-4);
+ if((a.inner||a.tar)&&lower(name).ends_with(L".tar"))name.resize(name.size()-4);
  return safePath(name)?name:L"解压结果";
 }
 } // namespace volumes

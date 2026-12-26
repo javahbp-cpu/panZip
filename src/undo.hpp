@@ -23,7 +23,7 @@ struct Record{
  S archive;
  vector<Item> items;
  string encode()const{
-  localData::Writer w;w.text(L"panZip undo 1");w.text(archive);w.number(DWORD(items.size()));
+  localData::Writer w;w.text(L"panZip undo 2");w.text(archive);w.number(DWORD(items.size()));
   for(auto& item:items){
    w.text(item.dest.native());item.stamp.encode(w);w.text(item.backup.native());
    if(!item.backup.empty())item.original.encode(w);
@@ -31,7 +31,7 @@ struct Record{
   return std::move(w.data);
  }
  static Record decode(const string& bytes){
-  localData::Reader r{bytes};valid(r.text()==L"panZip undo 1");
+  localData::Reader r{bytes};valid(r.text()==L"panZip undo 2");
   Record result;result.archive=r.text();auto count=r.number<DWORD>();valid(count&&count<=100000);
   for(DWORD i=0;i<count;++i){
    Item item;item.dest=r.text();item.stamp.decode(r);item.backup=r.text();
@@ -52,6 +52,7 @@ struct Session{
  Session* prior=current;
  Record record;
  bool disabled=false;
+ size_t bytes=0;
  explicit Session(S name,bool enabled=true){
   record.archive=std::move(name);current=enabled?this:nullptr;
  }
@@ -72,7 +73,8 @@ struct Pending{
   try{
    valid(local(dest));
    auto add=[&](const P& path,const P& target){
-    valid(items.size()<100000&&target.native().size()<=32767);
+    session->bytes+=target.native().size()*2+68;
+    valid(session->bytes<=localData::maxBytes&&items.size()<100000&&target.native().size()<=32767);
     items.push_back({target,snapshot(path)});
    };
    add(from,dest);

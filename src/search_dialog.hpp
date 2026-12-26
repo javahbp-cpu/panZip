@@ -8,6 +8,7 @@ struct Dialog{
  int px(int n)const{return appearance::scale(w,n);}
  HWND w=nullptr,list=nullptr;
  Stats stats;
+ IndexSession session;
  vector<Hit> rows,incoming;
  mutex guard;
  S error;
@@ -120,7 +121,7 @@ struct Dialog{
    bool deep=IsDlgButtonChecked(w,Recursive)==BST_CHECKED;
    bool cache=IsDlgButtonChecked(w,Cache)==BST_CHECKED;
    work=[this,root,key,deep,cache,body=content()]{
-    scan(root,key,deep,stats,[this](Hit h){lock_guard lock(guard);incoming.push_back(std::move(h));},body,cache);
+    scan(root,key,deep,stats,[this](Hit h){lock_guard lock(guard);incoming.push_back(std::move(h));},body,cache,&session);
    };
    base=root;rows.clear();ListView_SetItemCountEx(list,0,0);
    stats.scanned=0;stats.skipped=0;stats.locked=0;stats.limited=false;stats.reused=0;
@@ -173,8 +174,9 @@ struct Dialog{
    else if(id==IDCANCEL)EndDialog(w,0);
   }else if(id==IDOK&&GetFocus()==list&&selected()>=0)start(Open);
   else if(id==ClearIndex&&!operation){
-   clearIndex();CheckDlgButton(w,Cache,BST_UNCHECKED);status(L"已清除本机索引，压缩包和文件不受影响。");
-  }else if(id==Browse&&!operation){
+   clearIndex();session={};CheckDlgButton(w,Cache,BST_UNCHECKED);status(L"已清除本机索引，压缩包和文件不受影响。");
+  }else if(id==Cache&&!operation&&IsDlgButtonChecked(w,Cache)!=BST_CHECKED)session={};
+  else if(id==Browse&&!operation){
    auto path=pickFolder(L"选择要搜索的文件夹",field(GetDlgItem(w,Folder)),w);
    if(!path.empty()){SetDlgItemTextW(w,Folder,path.c_str());SetFocus(GetDlgItem(w,Term));}
   }else if(id==IDOK||id==Show||id==Extract||id==Open)start(id);

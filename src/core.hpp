@@ -77,7 +77,8 @@ string utf8(const S& s){
 struct Reply{DWORD code;string data;};
 // 参数直接传给引擎，不经过 shell。密码由引擎的图形对话框接收。
 Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key key={},bool tar=false,
-             const function<void(const unsigned char*,DWORD)>& sink={}){
+             const function<void(const unsigned char*,DWORD)>& sink={},const function<void(HANDLE)>& source={}){
+ check(!source||(!gui&&!key&&!tar&&!sink),L"压缩管道参数无效。");
  if(!tar)ensureEngine(gui?203:201);
  P app=engineDir/(gui?L"7zG.exe":L"7z.exe");
  if(tar){wchar_t sys[MAX_PATH];GetSystemDirectoryW(sys,MAX_PATH);app=P(sys)/L"tar.exe";
@@ -90,40 +91,64 @@ Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key k
  S cmd=quote(app.wstring());for(auto& a:args)cmd+=L" "+quote(a);
  check(cmd.size()<32760,L"路径总长度超出限制，请改为压缩所在文件夹。");
  STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
+ // 子进程创建完成前不让另一个引擎实例继承尚未关闭的管道写端。
+ static mutex pipeSetup;
+ unique_lock setup(pipeSetup);
  SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};Handle rd,wr,in,feed;
  if(!gui){
-  check(CreatePipe(&rd.h,&wr.h,&sa,0),L"无法创建数据管道");
+  check(CreatePipe(&rd.h,&wr.h,&sa,sink?256u<<10:0),L"无法创建数据管道");
   SetHandleInformation(rd,HANDLE_FLAG_INHERIT,0);
-  if(key){
-   check(CreatePipe(&in.h,&feed.h,&sa,8192)&&SetHandleInformation(feed,HANDLE_FLAG_INHERIT,0),L"密码输入管道不可用。");
+  if(key||source){
+   check(CreatePipe(&in.h,&feed.h,&sa,key?8192:256u<<10)&&SetHandleInformation(feed,HANDLE_FLAG_INHERIT,0),L"输入管道不可用。");
   }else in.h=CreateFileW(L"NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr);
   si.dwFlags=STARTF_USESTDHANDLES;si.hStdInput=in;si.hStdOutput=wr;si.hStdError=wr;
  }
  check(CreateProcessW(app.c_str(),cmd.data(),nullptr,nullptr,!gui,gui?0:CREATE_NO_WINDOW,nullptr,dir.empty()?home.c_str():dir.c_str(),&si,&pi),L"无法启动压缩组件，请检查临时目录权限或系统策略。");
- Handle proc(pi.hProcess),th(pi.hThread);wr.close();in.close();
+ Handle proc(pi.hProcess),th(pi.hThread);wr.close();in.close();setup.unlock();
  // 密码仅通过当前子进程的输入管道传递，不写入命令行或配置文件。
  if(key){
   auto bytes=utf8(key->value);DWORD n=0;bool ok=WriteFile(feed,bytes.data(),DWORD(bytes.size()),&n,nullptr)&&n==bytes.size();
   SecureZeroMemory(bytes.data(),bytes.size());if(ok)WriteFile(feed,"\r\n",2,&n,nullptr);feed.close();
  }
+ // TAR 和特殊 ZIP 方法使用阻塞管道传输，避免小块数据在轮询间隔内等候。
+ exception_ptr pipeError;jthread pump;
+ if(source||sink){
+  try{
+   pump=jthread([&](){
+    try{
+     if(source)source(feed);
+     else{
+      vector<unsigned char> data(256u<<10);
+      for(;;){
+       DWORD got=0;
+       if(!ReadFile(rd,data.data(),DWORD(data.size()),&got,nullptr)){
+        check(GetLastError()==ERROR_BROKEN_PIPE,L"压缩数据管道读取失败。");break;
+       }
+       if(!got)break;
+       sink(data.data(),got);
+      }
+     }
+    }catch(...){pipeError=current_exception();TerminateProcess(proc,255);}
+    feed.close();
+   });
+  }catch(...){TerminateProcess(proc,255);WaitForSingleObject(proc,INFINITE);throw;}
+ }
  string out;bool overflow=false;
  for(;;){
   DWORD avail=0,n=0;char buf[65536];
   if(cancelTask||overflow){TerminateProcess(proc,255);WaitForSingleObject(proc,INFINITE);checkpoint();throw S(L"目录或预览超过容量限制，请直接解压到文件夹。");}
-  if(!gui&&PeekNamedPipe(rd,nullptr,0,nullptr,&avail,nullptr)&&avail){
+  if(!gui&&!sink&&PeekNamedPipe(rd,nullptr,0,nullptr,&avail,nullptr)&&avail){
    if(ReadFile(rd,buf,min<DWORD>(avail,sizeof(buf)),&n,nullptr)){
-    if(sink){
-     try{sink(reinterpret_cast<const unsigned char*>(buf),n);}
-     catch(...){TerminateProcess(proc,255);WaitForSingleObject(proc,INFINITE);throw;}
-    }else{out.append(buf,n);overflow=out.size()>limit;}
+    out.append(buf,n);overflow=out.size()>limit;
     continue;
    }
   }
-  if(WaitForSingleObject(proc,gui?75:5)==WAIT_OBJECT_0){
-   if(!gui&&PeekNamedPipe(rd,nullptr,0,nullptr,&avail,nullptr)&&avail)continue;
+  if(WaitForSingleObject(proc,gui||sink?75:5)==WAIT_OBJECT_0){
+   if(!gui&&!sink&&PeekNamedPipe(rd,nullptr,0,nullptr,&avail,nullptr)&&avail)continue;
    break;
   }
  }
+ if(pump.joinable())pump.join();if(pipeError)rethrow_exception(pipeError);
  DWORD rc;GetExitCodeProcess(proc,&rc);return {rc,std::move(out)};
 }
 void success(const Reply& r){
@@ -133,11 +158,11 @@ void success(const Reply& r){
 struct Entry{
  S name,stamp,method,comment;
  U size=0,packed=0,offset=UINT64_MAX;
- DWORD crc=0;bool dir=false,enc=false,hasCrc=false,link=false;
+ DWORD crc=0;bool dir=false,enc=false,hasCrc=false,link=false,sharedPacked=false;
 };
 struct Stage;
 struct Archive{
- P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false;int cp=0;
+ P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false,tar=false;int cp=0;
  U diskSize=0;fs::file_time_type modified;
  shared_ptr<const fengzip::seven::Archive> seven;
  shared_ptr<const fengzip::rar::Archive> rar;
@@ -258,6 +283,11 @@ bool layered(const P& path){
  for(auto suffix:{L".tgz",L".tbz",L".tbz2",L".txz",L".tlz",L".tar.gz",L".tar.bz2",L".tar.xz",L".tar.zst",L".tar.lzma"})if(n.ends_with(suffix))return true;
  return false;
 }
+void readExact(HANDLE h,void* buffer,DWORD count){
+ DWORD got=0;check(ReadFile(h,buffer,count,&got,nullptr)&&got==count,L"读取压缩包失败，文件可能不完整。");
+}
+#include "deflate_stream.hpp"
+#include "tar_reader.hpp"
 Archive inspect(P file,int cp=0,Key key={}){
  unsigned parts=0;
  file=volumes::resolve(file,&parts);
@@ -272,17 +302,8 @@ Archive inspect(P file,int cp=0,Key key={}){
   catch(const fengzip::seven::Unsupported&){/* 加密包和未实现的编码保留兼容引擎。 */}
  }
  if(extra.contains(ext))return nativeRead::inspect(file,ext);
- if(!layered(file))return inspectRaw(file,cp,key);
- auto scratch=make_shared<Stage>(fs::temp_directory_path());
- success(engine({L"e",L"-aou",L"-o"+scratch->path.wstring(),L"--",file.wstring()}));
- auto it=fs::directory_iterator(scratch->path);check(it!=fs::directory_iterator{},L"未找到 TAR 内容。");
- auto p=it->path();check(++it==fs::directory_iterator{}&&fs::is_regular_file(p)&&!(GetFileAttributesW(p.c_str())&FILE_ATTRIBUTE_REPARSE_POINT),L"嵌套归档异常。");
- auto fixed=scratch->path/L"payload.tar";
- if(p!=fixed)fs::rename(p,fixed);
- auto a=inspectRaw(fixed,cp);a.inner=scratch;a.tarFile=fixed;a.file=file;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);return a;
-}
-void readExact(HANDLE h,void* buffer,DWORD count){
- DWORD got=0;check(ReadFile(h,buffer,count,&got,nullptr)&&got==count,L"读取压缩包失败，文件可能不完整。");
+ if(layered(file)||ext==L".tar"||ext==L".gz")return tarStream::inspect(file,cp);
+ return inspectRaw(file,cp,key);
 }
 // 普通文件先校验再写入。只在大包的本地固定磁盘上使用文件映射。
 extern "C" int panZipCopyView(void* view,const void* data,DWORD size);
@@ -321,7 +342,6 @@ bool mappedZipWrite(HANDLE file,const unsigned char* data,const Entry& entry,lib
  check(result==1&&unmapped,L"文件映射写入失败，请检查磁盘。");
  return true;
 }
-#include "deflate_stream.hpp"
 // 每个工作线程或一次全文搜索共用同一读取句柄及缓冲区。下一次读取前数据有效。
 struct ZipReader{
  P archive;
@@ -540,6 +560,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  if(!test){fs::create_directories(parent);outputFiles::space(sum,fs::space(parent).available);stage=make_unique<Stage>(parent);temp=stage->path;}
  bool useEngine=false;
  if(a.rar||(a.seven&&!compat))streamExtract(a,list,temp,test);
+ else if(a.tar)tarStream::extract(a,list,temp,test);
  else if(a.native)nativeRead::extract(a,list,temp,test);
  else if(a.fast&&!compat)fastExtract(a,list,temp,test);
  else useEngine=true;
@@ -571,6 +592,8 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
 }
 #include "compare.hpp"
 #include "zip_writer.hpp"
+#include "tar_writer.hpp"
+#include "seven_writer.hpp"
 struct PackOptions{unsigned level=3,volumeMiB=0;};
 P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions options={}){
  check(!files.empty(),L"请选择文件");P dir=files.front().parent_path();
@@ -599,6 +622,7 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions 
  if(!advanced){
 
   if(!key&&!options.volumeMiB&&ext==L".zip"&&zipWriter::create(files,tmp,options.level))args.clear();
+  else if(!key&&!options.volumeMiB&&ext==L".7z"&&sevenWrite::create(files,tmp,options.level))args.clear();
   else if(key){args.insert(args.begin()+2,{L"-p",seven?L"-mhe=on":L"-mem=AES256"});}
   else if(ext==L".zipx")args.insert(args.begin()+2,L"-mm=LZMA");
   else if(ext==L".exe"){ensureEngine(204);args.insert(args.begin()+2,L"-sfx"+(engineDir/L"7z.sfx").wstring());}
@@ -610,18 +634,11 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions 
    vector<S> cmd={L"-cf",tmp.wstring(),L"--format",L"iso9660",L"--"};
    for(auto& p:files)cmd.push_back(p.filename().wstring());
    success(engine(cmd,false,dir,96ull<<20,{},true));args.clear();
-  }else if(layered(dest)||ext==L".tar"){
-   args={L"a",L"-ttar",L"-bso0",L"--",(layered(dest)?stage->path/L"payload.tar":tmp).wstring()};
-   for(auto& p:files)args.push_back(L".\\"+p.filename().wstring());
-   if(layered(dest)){
-    success(engine(args,false,dir));auto name=lower(dest.filename().wstring());
-    S codec=(ext==L".tgz"||ext==L".gz")?L"gzip":(ext==L".txz"||ext==L".xz")?L"xz":L"bzip2";
-    check(!name.ends_with(L".tar.zst")&&!name.ends_with(L".tar.lzma")&&ext!=L".tlz",L"该格式仅支持读取。");
-    args={L"a",L"-t"+codec,level,L"--",tmp.wstring(),(stage->path/L"payload.tar").wstring()};
-   }
-  }else if(ext==L".gz"||ext==L".bz2"||ext==L".xz"){
+  }else if(layered(dest)||ext==L".tar"||ext==L".gz"){
+   tarStream::create(files,tmp,options.level);args.clear();
+  }else if(ext==L".bz2"||ext==L".xz"){
    check(files.size()==1&&fs::is_regular_file(files.front()),L"该格式仅压缩一个文件，多个文件请选 TAR.GZ、TAR.BZ2 或 TAR.XZ。");
-   args[1]=ext==L".gz"?L"-tgzip":ext==L".xz"?L"-txz":L"-tbzip2";
+   args[1]=ext==L".xz"?L"-txz":L"-tbzip2";
   }else check(ext==L".zip"||ext==L".7z",L"无法创建这种格式。");
  }
  if(!args.empty())success(engine(args,advanced,dir,96ull<<20,key));

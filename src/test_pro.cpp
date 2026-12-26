@@ -148,6 +148,26 @@ void testRarPassword(const P& dir){
  check(fs::file_size(chosen/L"smallfile.txt")==2050&&!fs::exists(chosen/L"bigfile.txt"),L"volume selection");
  cout<<"RAR encrypted names, solid, mixed keys, preview, cancellation, split selection PASS"<<endl;
 }
+void testSevenLevels(const P& dir){
+ auto src=dir/L"levels";fs::create_directories(src);
+ string bytes;bytes.reserve(1400000);
+ uint32_t value=11;
+ for(unsigned i=0;i<1400000;i++){
+  value=value*1664525u+1013904223u;
+  bytes.push_back(i%75000<26000?char(value>>24):char(i%251));
+ }
+ write(src/L"levels.bin",bytes);write(src/L"test.txt","hello");
+ for(unsigned level:{0u,1u,3u,5u,7u,9u}){
+  auto path=pack({src},dir/(to_wstring(level)+L".7z"),false,{},PackOptions{level,0});
+  auto a=inspect(path);check(a.seven&&a.bytes==bytes.size()+5,L"7z levels");
+  check(a.seven->folders.size()==(level?1:2),L"7z grouped blocks");
+  for(auto& item:a.files)if(!item.dir)check(item.sharedPacked==bool(level),L"7z shared sizes");
+  success(engine({L"t",L"-bso0",L"--",path.wstring()}));
+  auto result=unpack(a,dir/L"levels-out");
+  check(read(result/L"levels.bin")==bytes&&read(result/L"test.txt")=="hello",L"7z data");
+ }
+ cout<<"Native 7z: 0/1/3/5/7/9, substream checksums, shared sizes and external decoding PASS"<<endl;
+}
 void testIndex(const P& dir){
  namespace s=archiveSearch;
  auto root=dir/L"index-data",src=dir/L"index-items";fs::create_directories(root);fs::create_directories(src);
@@ -155,9 +175,10 @@ void testIndex(const P& dir){
  auto zip=pack({src},dir/L"seed.zip");
  for(int i=0;i<320;i++)fs::copy_file(zip,root/(to_wstring(i)+L".zip"));
  vector<s::Hit> hits;
+ s::IndexSession session;
  auto search=[&](bool use,unsigned expected,unsigned reused,unsigned indexed){
   s::Stats stats;hits.clear();auto start=chrono::steady_clock::now();
-  s::scan(root,L"-191.txt",true,stats,[&](s::Hit h){hits.push_back(std::move(h));},false,use);
+  s::scan(root,L"-191.txt",true,stats,[&](s::Hit h){hits.push_back(std::move(h));},false,use,&session);
   double elapsed=chrono::duration<double,milli>(chrono::steady_clock::now()-start).count();
   check(stats.scanned==expected&&hits.size()==expected&&stats.skipped==0&&stats.reused==reused&&stats.indexed==indexed&&
         !stats.indexError&&!stats.limited&&!stats.indexFull,L"index coverage");
@@ -193,7 +214,7 @@ void testIndex(const P& dir){
  fs::remove(first);search(true,319,319,319);
  s::NameIndex loaded;loaded.begin(root,true);
  check(!loaded.entries.contains(first)&&loaded.entries.size()==319,L"deleted file retained");
- s::clearIndex();s::clearIndex();check(!s::hasIndex(),L"clear index");
+ s::clearIndex();s::clearIndex();check(!s::hasIndex()&&session.read()->empty()&&!session.content,L"clear index");
  cout<<"Index reuse, add, remove, replace, cancel, limit, corruption and clear PASS"<<endl;
  // 每个包使用不同的文件名。只替换本测试 ZIP 中等长的路径字段，不改变文件内容和 CRC。
  auto distinct=dir/L"distinct-index";fs::create_directory(distinct);
@@ -284,7 +305,34 @@ void testSearch(const P& dir,const P& source){
  check(rejected,L"stale search hit");
  cout<<"archive search: ZIP/7Z/RAR, preview, extraction, collisions, recursion, locked, corrupt, cancel, stale PASS"<<endl;
 }
+// 在稀疏文件里构造合法的超大 Store 条目，后面再写入 65535 项。
+// 复用正式 ZIP 本地头和中央目录写入器，不为测试创建几万个实际文件。
+void zipLayout(const P& path){
+ Handle file(CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
+ DWORD got=0;
+ check(file.h!=INVALID_HANDLE_VALUE&&DeviceIoControl(file,FSCTL_SET_SPARSE,nullptr,0,nullptr,0,&got,nullptr),L"sparse file");
+ file.close();ofstream out(path,ios::binary|ios::in);out.exceptions(ios::badbit|ios::failbit);
+ zipWriter::Records records{out};
+ vector<zipWriter::File> entries(65536);
+ auto& head=entries.front();head.name="zero.bin";head.size=head.packed=1ull<<32;
+ string zeros(1u<<20,0);
+ for(int i=0;i<4096;i++)head.crc=libdeflate_crc32(head.crc,zeros.data(),zeros.size());
+ U pos=records.header(head,false)+head.size;out.seekp(streamoff(pos));
+ for(unsigned i=1;i<entries.size();i++){
+  auto& item=entries[i];item.name=to_string(i)+".txt";item.offset=pos;
+  if(i==entries.size()-1){item.crc=libdeflate_crc32(0,"tail",4);item.size=item.packed=4;}
+  pos+=records.header(item,false);
+  if(item.size){out.write("tail",4);pos+=4;}
+ }
+ records.finish(entries,pos);out.close();
+ auto a=inspect(path);check(a.fast&&a.files.size()==65536&&a.files.back().offset>UINT32_MAX,L"ZIP64 writer offsets");
+ unpack(a,{},true,{65535},false,false);
+}
 int wmain(int argc,wchar_t** argv){
+ if(argc==3&&S(argv[1])==L"--zip64-layout"){
+  try{zipLayout(argv[2]);return 0;}catch(const S& reason){cerr<<utf8(reason)<<endl;return 1;}
+  catch(const exception& e){cerr<<e.what()<<endl;return 2;}
+ }
  if(argc==4&&S(argv[1])==L"/zip"&&P(argv[2]).filename()==L"A & B.txt"&&P(argv[3]).filename()==L"说明.txt"){
   auto work=P(argv[2]).parent_path();
   write(work/L"child.pid",to_string(GetCurrentProcessId()));
@@ -527,6 +575,7 @@ int wmain(int argc,wchar_t** argv){
   write(source/L"说明.txt","original\n");write(source/L"auxiliary.bin","123");write(dir/L"added.txt","new");
   testSearch(dir,source);
   testIndex(dir);
+  testSevenLevels(dir);
   auto key=make_shared<Secret>();key->value=L"TestOnly-中文-AES-42";
   for(S ext:{L".zip",L".7z"}){
    key->value=ext==L".zip"?L"TestOnly-AES-42":L"TestOnly-中文-AES-42";

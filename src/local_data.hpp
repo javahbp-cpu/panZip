@@ -100,34 +100,58 @@ inline void save(const P& file,const string& data,bool cancellable=false){
 namespace fileIdentity {
 using localData::valid;
 struct Stamp{
- U volume=0,file=0,created=0,written=0,changed=0,size=0;
+ U volume=0,file=0,created=0,written=0,changed=0,size=0,revision=0;
  DWORD attr=0;
  bool directory()const{return (attr&FILE_ATTRIBUTE_DIRECTORY)!=0;}
  bool same(const Stamp& other,bool moved=false)const{
   if(volume!=other.volume||file!=other.file||created!=other.created||attr!=other.attr)return false;
   // 删除已核对的子项会改变目录自身的修改时间。只允许删除仍为空的原目录。
-  return directory()||(written==other.written&&size==other.size&&(moved||changed==other.changed));
+  return directory()||(written==other.written&&size==other.size&&(moved||(changed==other.changed&&revision==other.revision)));
  }
  void encode(localData::Writer& w)const{
-  for(auto value:{volume,file,created,written,changed,size})w.number(value);
+  for(auto value:{volume,file,created,written,changed,size,revision})w.number(value);
   w.number(attr);
  }
  void decode(localData::Reader& r){
-  for(auto ptr:{&volume,&file,&created,&written,&changed,&size})*ptr=r.number<U>();
+  for(auto ptr:{&volume,&file,&created,&written,&changed,&size,&revision})*ptr=r.number<U>();
   attr=r.number<DWORD>();valid(file!=0);
  }
 };
+// 同一个系统时钟周期内，写入后还原时间戳可能使 ChangeTime 也相同。
+// 支持变更日志的磁盘直接比较文件修订号，不需要读卷或管理员权限。
+inline U revision(HANDLE h){
+ alignas(8) unsigned char record[1024]{};DWORD n=0;
+ if(!DeviceIoControl(h,FSCTL_READ_FILE_USN_DATA,nullptr,0,record,sizeof(record),&n,nullptr)||n<32)return 0;
+ WORD major;memcpy(&major,record+4,2);
+ size_t offset=major==2?24:major==3?40:0;
+ if(!offset||n<offset+8)return 0;
+ U value;memcpy(&value,record+offset,8);return value;
+}
+inline U checksum(HANDLE h,U left){
+ vector<unsigned char> data(size_t(min<U>(left,512u<<10)));DWORD crc=0;
+ while(left){
+  checkpoint();auto n=DWORD(min<U>(left,data.size()));
+  readExact(h,data.data(),n);crc=libdeflate_crc32(crc,data.data(),n);left-=n;
+ }
+ return (1ull<<63)|crc;
+}
 inline Stamp info(HANDLE h,bool single=true){
  BY_HANDLE_FILE_INFORMATION id{};FILE_BASIC_INFO basic{};
  valid(GetFileInformationByHandle(h,&id)&&GetFileInformationByHandleEx(h,FileBasicInfo,&basic,sizeof(basic))&&
        !(id.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT)&&
        (!single||(id.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)||id.nNumberOfLinks==1));
  Stamp s{id.dwVolumeSerialNumber,U(id.nFileIndexHigh)<<32|id.nFileIndexLow,U(basic.CreationTime.QuadPart),
-         U(basic.LastWriteTime.QuadPart),U(basic.ChangeTime.QuadPart),U(id.nFileSizeHigh)<<32|id.nFileSizeLow,id.dwFileAttributes};
- valid(s.file&&s.created&&s.changed);return s;
+         U(basic.LastWriteTime.QuadPart),U(basic.ChangeTime.QuadPart),U(id.nFileSizeHigh)<<32|id.nFileSizeLow,0,id.dwFileAttributes};
+ valid(s.file&&s.created&&s.changed);
+ if(!s.directory()){
+  s.revision=revision(h);
+  // 没有修订号的卷仅在撤销、替换等涉及用户文件的操作中额外核对内容。
+  if(!s.revision&&single)s.revision=checksum(h,s.size);
+ }
+ return s;
 }
 inline HANDLE open(const P& path,bool removal=false){
- return CreateFileW(path.c_str(),FILE_READ_ATTRIBUTES|(removal?DELETE:0),removal?0:FILE_SHARE_READ,
+ return CreateFileW(path.c_str(),GENERIC_READ|(removal?DELETE:0),removal?0:FILE_SHARE_READ,
                     nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
 }
 inline Stamp snapshot(const P& path){Handle h(open(path));return info(h);}

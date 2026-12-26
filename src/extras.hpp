@@ -244,6 +244,8 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  Reply r{};
  if(ar.fast){
   ZipReader reader(ar.file);r.data=reader.value(e);
+ }else if(ar.tar){
+  tarStream::extract(ar,{&e},{},true,&r.data);
  }else if(ar.native){
   ifstream in(ar.src(),ios::binary);r.data.resize(e.size);
   check(bool(in.seekg(streamoff(e.offset)).read(r.data.data(),e.size)),L"预览读取失败。");

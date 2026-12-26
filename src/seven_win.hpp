@@ -26,6 +26,9 @@ Archive inspect(const P& path){
   }
   a.files.push_back(std::move(e));
  }
+ // 固实组的压缩大小属于整组，不能把组内后续文件显示成 0 B。
+ for(auto& group:a.seven->folders)if(group.parts.size()>1)
+  for(auto& part:group.parts)a.files.at(part.file).sharedPacked=true;
  return a;
 }
 // 大块按原顺序解码，另一线程同时做逐文件 CRC 和写盘。队列固定 2 MiB。
