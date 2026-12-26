@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
-  Windows x64 · 3.86 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.1.0 release notes and SHA-256</a>
+  Windows x64 · 4.15 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.0.1 release notes and SHA-256</a>
 </p>
 
 <p align="center">
@@ -167,7 +167,7 @@ Drop files into the new archive dialog to combine them. Check **分别压缩** f
 
 <a id="benchmark"></a>
 
-## Benchmarks
+## Benchmarks for the 3.1.0 development build
 
 With 256 files split across 16 independent 7Z groups, median extraction time dropped from 369 ms in 3.0.1 to **152 ms** in 3.1.0. Packed into a single solid group, the same files took 404 ms and 389 ms respectively. Each version ran six times.
 
@@ -189,7 +189,7 @@ The chart uses the first timed run for each tool on the same PC and samples. We 
 
 - **ZIP and ZIP64** can extract independent entries in parallel with up to 64 decoding threads. A single large entry streams in blocks. The writer uses ZIP64 when the entry count, sizes or offsets exceed classic ZIP limits.
 - **Large ZIPs** use up to four decoders and one writer in automatic mode once the archive or its contents reach 2 GiB. Write speed adjusts to available memory and drive activity.
-- **7Z** has a native reader and writer for ordinary archives. panZip can extract up to four independent LZMA or LZMA2 groups at once. Files in the same solid group still decode in order. The ZIP thread limit has no effect on 7Z.
+- **7Z** has a native reader and writer for ordinary archives. The 3.1.0 development build can extract up to four independent LZMA or LZMA2 groups at once. Files in the same solid group still decode in order. The ZIP thread limit has no effect on 7Z.
 - **TAR and GZIP** stream directly. TAR.GZ, TAR.XZ and TAR.BZ2 operations avoid a full temporary TAR file.
 
 Encryption, split archives, some codecs and editing operations use bundled compatibility components. The app cleans them up on normal exit. No separate 7-Zip or Java installation is required. [User guide in Chinese](./使用说明.txt) · [Test report](./功能对照与实测.txt)

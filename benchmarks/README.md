@@ -1,4 +1,4 @@
-# panZip 3.1.0 压缩与解压实测
+# panZip 3.1.0 开发版压缩与解压实测
 
 ![创建 ZIP、解压 ZIP、ZIP64 和固实 7Z 的耗时](../assets/benchmark.svg)
 
