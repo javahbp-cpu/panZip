@@ -1,10 +1,11 @@
 #pragma once
 #include "core.hpp"
 #include "extras.hpp"
+#include "search_index.hpp"
 
 namespace archiveSearch {
 // 不保留整个压缩包目录。操作前重新读目录并核对原包和命中项。
-struct Source{P file;U bytes;fs::file_time_type modified;};
+struct Source{P file;U bytes;fs::file_time_type modified;fileIdentity::Stamp stamp;};
 struct Hit{
  shared_ptr<const Source> source;
  S name;
@@ -13,7 +14,8 @@ struct Hit{
  bool encrypted;
 };
 struct Stats{
- atomic_uint scanned=0,skipped=0,locked=0;
+ atomic_uint scanned=0,skipped=0,locked=0,reused=0;
+ unsigned indexed=0;bool indexError=false,indexFull=false;
  bool limited=false;
 };
 inline bool candidate(const P& path){
@@ -55,13 +57,16 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
  }
  return hits;
 }
-inline void scan(const P& folder,S term,bool recursive,Stats& stats,const function<void(Hit)>& emit,bool content=false){
+inline void scan(const P& folder,S term,bool recursive,Stats& stats,const function<void(Hit)>& emit,bool content=false,bool cache=false){
  auto first=term.find_first_not_of(L" \t");
  check(first!=S::npos,L"请输入文件名或扩展名。");
  term=lower(term.substr(first,term.find_last_not_of(L" \t")-first+1));
  check(!folder.empty()&&folder.is_absolute()&&fs::is_directory(folder),L"请选择有效的搜索文件夹。");
  auto attrs=GetFileAttributesW(folder.c_str());
  check(attrs!=INVALID_FILE_ATTRIBUTES&&!(attrs&FILE_ATTRIBUTE_REPARSE_POINT),L"请选择实际文件夹，不要选择目录链接。");
+ safeRoot(folder);
+ NameIndex index;
+ if(cache&&!content)index.begin(folder,recursive);
  size_t count=0,chars=0;
  vector<P> pending{folder};
  while(!pending.empty()){
@@ -88,37 +93,63 @@ inline void scan(const P& folder,S term,bool recursive,Stats& stats,const functi
    if(!candidate(data.cFileName)||menu::part(data.cFileName).number>1)continue;
    auto file=dir/data.cFileName;
    ++stats.scanned;
+   // 索引只在有读取权限、能锁定原文件并获得稳定身份信息时生效。
+   Handle lock;fileIdentity::Stamp stamp;
+   if(index.active&&!menu::part(file).number){
+    lock.h=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(lock.h!=INVALID_HANDLE_VALUE)try{stamp=fileIdentity::info(lock,false);}catch(const S&){lock.close();}
+   }
+   shared_ptr<const Source> source;
    Archive a;
+   auto visit=[&](const S& name,U size,int id,bool encrypted){
+    if(!content){
+     auto pos=name.find_last_of(L"\\/");
+     if(lower(name.substr(pos==S::npos?0:pos+1)).find(term)==S::npos)return true;
+    }
+    chars+=name.size()+(source?0:file.native().size());
+    if(count>=10000||chars>8*1024*1024){stats.limited=true;return false;}
+    if(!source){
+     auto modified=stamp.file?fs::last_write_time(file):a.modified;
+     source=make_shared<Source>(Source{file,stamp.file?stamp.size:a.diskSize,modified,stamp});
+    }
+    emit({source,name,size,id,encrypted});++count;
+    return true;
+   };
+   if(index.lookup(file,stamp,visit)){
+    ++stats.reused;
+    if(stats.limited)return;
+    continue;
+   }
    try{a=inspect(file);}
    catch(const bad_alloc&){throw;}
    catch(...){checkpoint();++stats.skipped;continue;}
    if(a.locked){++stats.locked;continue;}
+   index.remember(a,stamp);
    vector<bool> hits;
    if(content){
     try{hits=matching(a,term,stats);}
     catch(const bad_alloc&){throw;}
     catch(...){checkpoint();++stats.skipped;continue;}
    }
-   shared_ptr<const Source> source;
    for(size_t i=0;i<a.files.size();++i){
-    checkpoint();
-    const auto& e=a.files[i];
-    if(e.dir||e.link)continue;
-    auto pos=e.name.find_last_of(L"\\/");
-    if(content?!hits[i]:lower(e.name.substr(pos==S::npos?0:pos+1)).find(term)==S::npos)continue;
-    // 限制结果行数和路径占用，防止宽泛搜索挤占过多内存。
-    chars+=e.name.size()+(source?0:file.native().size());
-    if(count>=10000||chars>8*1024*1024){stats.limited=true;return;}
-    if(!source)source=make_shared<Source>(Source{file,a.diskSize,a.modified});
-    emit({source,e.name,e.size,(int)i,e.enc});++count;
+    checkpoint();const auto& e=a.files[i];
+    if(e.dir||e.link||(content&&!hits[i]))continue;
+    if(!visit(e.name,e.size,int(i),e.enc))return;
    }
   }while(FindNextFileW(find.h,&data));
   if(GetLastError()!=ERROR_NO_MORE_FILES)++stats.skipped;
  }
+ index.finish();stats.indexed=index.saved;stats.indexError=index.broken;stats.indexFull=index.full;
 }
 inline Archive reopen(const Hit& hit){
  const auto& src=*hit.source;
  constexpr auto changed=L"压缩包已变化，请重新搜索。";
+ safeRoot(src.file.parent_path());
+ Handle lock;
+ if(src.stamp.file){
+  lock.h=fileIdentity::open(src.file);
+  check(lock.h!=INVALID_HANDLE_VALUE&&src.stamp.same(fileIdentity::info(lock,false)),changed);
+ }
  auto attrs=GetFileAttributesW(src.file.c_str());
  check(attrs!=INVALID_FILE_ATTRIBUTES&&!(attrs&FILE_ATTRIBUTE_REPARSE_POINT)&&
        fs::file_size(src.file)==src.bytes&&fs::last_write_time(src.file)==src.modified,changed);

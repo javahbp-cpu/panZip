@@ -148,6 +148,81 @@ void testRarPassword(const P& dir){
  check(fs::file_size(chosen/L"smallfile.txt")==2050&&!fs::exists(chosen/L"bigfile.txt"),L"volume selection");
  cout<<"RAR encrypted names, solid, mixed keys, preview, cancellation, split selection PASS"<<endl;
 }
+void testIndex(const P& dir){
+ namespace s=archiveSearch;
+ auto root=dir/L"index-data",src=dir/L"index-items";fs::create_directories(root);fs::create_directories(src);
+ for(int i=0;i<192;i++)write(src/(L"资料-"+to_wstring(i)+L".txt"),"test");
+ auto zip=pack({src},dir/L"seed.zip");
+ for(int i=0;i<320;i++)fs::copy_file(zip,root/(to_wstring(i)+L".zip"));
+ vector<s::Hit> hits;
+ auto search=[&](bool use,unsigned expected,unsigned reused,unsigned indexed){
+  s::Stats stats;hits.clear();auto start=chrono::steady_clock::now();
+  s::scan(root,L"-191.txt",true,stats,[&](s::Hit h){hits.push_back(std::move(h));},false,use);
+  double elapsed=chrono::duration<double,milli>(chrono::steady_clock::now()-start).count();
+  check(stats.scanned==expected&&hits.size()==expected&&stats.skipped==0&&stats.reused==reused&&stats.indexed==indexed&&
+        !stats.indexError&&!stats.limited&&!stats.indexFull,L"index coverage");
+  return elapsed;
+ };
+ s::clearIndex();
+ auto median=[](auto run){
+  vector<double> values;
+  for(int i=0;i<5;i++)values.push_back(run());
+  sort(values.begin(),values.end());return values[2];
+ };
+ auto baseline=median([&]{return search(false,320,0,0);});check(!s::hasIndex(),L"index opt-in");
+ auto build=search(true,320,0,320);
+ auto path=s::indexFile();auto token=read(path);
+ auto time=fs::last_write_time(path);check(s::hasIndex()&&!token.empty(),L"index missing");
+ auto cached=median([&]{return search(true,320,320,320);});
+ check(fs::last_write_time(path)==time&&read(path)==token,L"identical index should not be rewritten");
+ auto stale=hits[0];auto first=stale.source->file;
+ check(s::reopen(stale).files.at(stale.index).name==stale.name,L"cached hit");
+ fs::rename(first,dir/L"prior.zip");fs::copy_file(zip,first);fs::last_write_time(first,stale.source->modified);
+ bool rejected=false;try{s::reopen(stale);}catch(const S&){rejected=true;}check(rejected,L"replaced source even with same time");
+ fs::remove(hits[1].source->file);
+ fs::copy_file(zip,root/L"新增.zip");
+ auto partial=search(true,320,318,320);
+ cout<<"Index 320 ZIPs / 61440 names: no index p50 "<<baseline<<" ms, build "<<build<<" ms, cached p50 "<<cached
+     <<" ms, 318 reused "<<partial<<" ms, "<<fs::file_size(path)<<" bytes"<<endl;
+ auto current=read(path);s::Stats cancelled;
+ try{s::scan(root,L"txt",true,cancelled,[](auto){cancelTask=true;},false,true);}catch(const S&){}
+ check(cancelTask&&read(path)==current,L"cancelled index changed");cancelTask=false;
+ s::Stats limited;s::scan(root,L"txt",true,limited,[](auto){},false,true);
+ check(limited.limited&&read(path)==current,L"truncated search replaced complete index");
+ write(path,"invalid");search(true,320,0,320);
+ fs::remove(first);search(true,319,319,319);
+ s::NameIndex loaded;loaded.begin(root,true);
+ check(!loaded.entries.contains(first)&&loaded.entries.size()==319,L"deleted file retained");
+ s::clearIndex();s::clearIndex();check(!s::hasIndex(),L"clear index");
+ cout<<"Index reuse, add, remove, replace, cancel, limit, corruption and clear PASS"<<endl;
+ // 每个包使用不同的文件名。只替换本测试 ZIP 中等长的路径字段，不改变文件内容和 CRC。
+ auto distinct=dir/L"distinct-index";fs::create_directory(distinct);
+ auto seed=read(zip);
+ vector<pair<size_t,size_t>> paths;
+ for(int i=0;i<192;++i){
+  auto name=utf8(L"资料-"+to_wstring(i)+L".txt");auto at=seed.find(name),second=seed.find(name,at+1);
+  check(at!=string::npos&&second!=string::npos,L"zip sample path");
+  paths.emplace_back(at,second);
+ }
+ for(unsigned id=0;id<320;++id){
+  auto data=seed;
+  for(unsigned i=0;i<paths.size();i++){
+   auto [a,b]=paths[i];
+   // 可复现的六字符编号，保留 -191.txt 作为查询条件。
+   U code=(U(id*192+i)*135971+314159)%2176782336ull;
+   for(int k=0;k<6;k++,code/=36)data[a+k]=data[b+k]="0123456789abcdefghijklmnopqrstuvwxyz"[code%36];
+  }
+  write(distinct/(to_wstring(id)+L".zip"),data);
+ }
+ root=distinct;
+ baseline=median([&]{return search(false,320,0,0);});
+ build=search(true,320,0,320);cached=median([&]{return search(true,320,320,320);});
+ check(s::reopen(hits.front()).files[hits.front().index].name==hits.front().name,L"distinct index hit");
+ unpack(inspect(root/L"222.zip"),{},true);
+ cout<<"Index 320 distinct ZIPs: no index p50 "<<baseline<<" ms, build "<<build<<" ms, cached p50 "<<cached
+     <<" ms, "<<fs::file_size(path)<<" bytes"<<endl;
+ s::clearIndex();
+}
 void testSearch(const P& dir,const P& source){
  namespace search=archiveSearch;
  auto root=dir/L"搜索 样本",sub=root/L"子目录";
@@ -194,6 +269,16 @@ void testSearch(const P& dir,const P& source){
   search::scan(root,L".txt",true,progress,[](auto){cancelTask=true;});
  }catch(const S& e){stopped=e==L"操作已取消";}
  cancelTask=false;check(stopped,L"cancel search");
+ hits.clear();search::Stats indexed;
+ search::scan(root,L"说明",true,indexed,collect,false,true);
+ check(indexed.indexed==3&&indexed.locked==1&&indexed.skipped==1,L"locked index exclusion");
+ auto plain=localData::load(search::indexFile());
+ auto includes=[&](const S& word){return plain.find(string((const char*)word.data(),word.size()*2))!=string::npos;};
+ check(!includes(L"locked.7z")&&!includes(L"Fixture-Only")&&!includes(L"original"),L"no password or locked archive stored");
+ auto token=read(search::indexFile());hits.clear();search::Stats plainText;
+ search::scan(root,L"original",true,plainText,collect,true,true);
+ check(hits.size()==2&&!plainText.reused&&!plainText.indexed&&read(search::indexFile())==token,L"no body indexing");
+ search::clearIndex();
  write(zip,"replaced");
  bool rejected=false;try{search::reopen(stale);}catch(const S&){rejected=true;}
  check(rejected,L"stale search hit");
@@ -441,6 +526,7 @@ int wmain(int argc,wchar_t** argv){
   }
   write(source/L"说明.txt","original\n");write(source/L"auxiliary.bin","123");write(dir/L"added.txt","new");
   testSearch(dir,source);
+  testIndex(dir);
   auto key=make_shared<Secret>();key->value=L"TestOnly-中文-AES-42";
   for(S ext:{L".zip",L".7z"}){
    key->value=ext==L".zip"?L"TestOnly-AES-42":L"TestOnly-中文-AES-42";

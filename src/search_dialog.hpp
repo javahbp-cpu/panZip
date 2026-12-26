@@ -2,7 +2,7 @@
 #include "archive_search.hpp"
 
 namespace archiveSearch {
-enum {Folder=1200,Browse,Term,Recursive,Rows,Status,Show,Extract,Open,Stop,PathLabel,NameLabel};
+enum {Folder=1200,Browse,Term,Recursive,Rows,Status,Show,Extract,Open,Stop,PathLabel,NameLabel,Cache,ClearIndex,CacheHint};
 constexpr UINT Finished=WM_APP+61;
 struct Dialog{
  int px(int n)const{return appearance::scale(w,n);}
@@ -24,6 +24,8 @@ struct Dialog{
   for(int id:initializer_list<int>{Folder,Browse,Term,Recursive,NameLabel,IDOK})EnableWindow(GetDlgItem(w,id),!operation);
   for(int id:{Show,Extract,Open})EnableWindow(GetDlgItem(w,id),!operation&&selected()>=0);
   EnableWindow(GetDlgItem(w,Stop),operation!=0);
+  EnableWindow(GetDlgItem(w,Cache),!operation&&!content());
+  EnableWindow(GetDlgItem(w,ClearIndex),!operation);
  }
  void layout(){
   RECT r;GetClientRect(w,&r);
@@ -36,7 +38,10 @@ struct Dialog{
   move(Term,m+px(98),m+px(37),width-px(334),px(28));
   move(Recursive,r.right-m-px(226),m+px(37),px(130),px(28));
   move(IDOK,r.right-m-px(90),m+px(37),px(90),px(28));
-  move(Rows,m,px(92),width,bottom-px(137));
+  move(Cache,m,px(88),px(152),px(28));
+  move(CacheHint,m+px(156),px(93),width-px(254),px(23));
+  move(ClearIndex,r.right-m-px(90),px(88),px(90),px(28));
+  move(Rows,m,px(125),width,bottom-px(170));
   move(Status,m,bottom-px(34),width,px(24));
   move(Show,m,bottom,px(86),px(30));
   move(Extract,m+px(94),bottom,px(100),px(30));
@@ -68,6 +73,7 @@ struct Dialog{
  }
  bool content(){return SendDlgItemMessageW(w,NameLabel,CB_GETCURSEL,0,0)==1;}
  void hint(){
+  enable();
   SendDlgItemMessageW(w,Term,EM_SETCUEBANNER,TRUE,(LPARAM)(content()?L"输入正文关键词":L"例如 合同 或 .xlsx"));
   status(content()?L"搜索 2 MiB 以内的常见文本文件，跳过加密内容。":L"双击搜索结果可预览图片或文本。");
  }
@@ -96,6 +102,12 @@ struct Dialog{
   S message=label+L"    已检查 "+to_wstring(stats.scanned.load())+L" 个包    找到 "+to_wstring(rows.size())+L" 个文件";
   if(stats.skipped)message+=L"    跳过 "+to_wstring(stats.skipped.load())+L" 项";
   if(stats.locked)message+=L"    目录加密 "+to_wstring(stats.locked.load())+L" 个包";
+  if(stats.reused)message+=L"    复用索引 "+to_wstring(stats.reused.load())+L" 个包";
+  if(!operation){
+   if(stats.indexError)message+=L"    索引未能保存";
+   else if(stats.indexFull)message+=L"    索引已满，余下按常规搜索";
+   else if(stats.indexed&&!stats.reused)message+=L"    已索引 "+to_wstring(stats.indexed)+L" 个包";
+  }
   status(message);
  }
  void start(int op){
@@ -106,11 +118,13 @@ struct Dialog{
    check(!root.empty()&&root.is_absolute(),L"请先选择搜索文件夹。");
    check(key.find_first_not_of(L" \t")!=S::npos,L"请输入搜索关键词。");
    bool deep=IsDlgButtonChecked(w,Recursive)==BST_CHECKED;
-   work=[this,root,key,deep,body=content()]{
-    scan(root,key,deep,stats,[this](Hit h){lock_guard lock(guard);incoming.push_back(std::move(h));},body);
+   bool cache=IsDlgButtonChecked(w,Cache)==BST_CHECKED;
+   work=[this,root,key,deep,cache,body=content()]{
+    scan(root,key,deep,stats,[this](Hit h){lock_guard lock(guard);incoming.push_back(std::move(h));},body,cache);
    };
    base=root;rows.clear();ListView_SetItemCountEx(list,0,0);
-   stats.scanned=0;stats.skipped=0;stats.locked=0;stats.limited=false;
+   stats.scanned=0;stats.skipped=0;stats.locked=0;stats.limited=false;stats.reused=0;
+   stats.indexed=0;stats.indexError=false;stats.indexFull=false;
    status(L"正在搜索…");
   }else{
    int i=selected();if(size_t(i)>=rows.size())return;
@@ -158,7 +172,9 @@ struct Dialog{
    if(operation){closing|=id==IDCANCEL;cancelTask=true;status(L"正在停止…");}
    else if(id==IDCANCEL)EndDialog(w,0);
   }else if(id==IDOK&&GetFocus()==list&&selected()>=0)start(Open);
-  else if(id==Browse&&!operation){
+  else if(id==ClearIndex&&!operation){
+   clearIndex();CheckDlgButton(w,Cache,BST_UNCHECKED);status(L"已清除本机索引，压缩包和文件不受影响。");
+  }else if(id==Browse&&!operation){
    auto path=pickFolder(L"选择要搜索的文件夹",field(GetDlgItem(w,Folder)),w);
    if(!path.empty()){SetDlgItemTextW(w,Folder,path.c_str());SetFocus(GetDlgItem(w,Term));}
   }else if(id==IDOK||id==Show||id==Extract||id==Open)start(id);
@@ -172,7 +188,7 @@ inline INT_PTR CALLBACK dialogProc(HWND w,UINT msg,WPARAM a,LPARAM b){
    SetFocus(GetDlgItem(w,current?Term:Folder));return FALSE;
   }
   if(!d)return FALSE;
-  if(msg==WM_GETMINMAXINFO){((MINMAXINFO*)b)->ptMinTrackSize={d->px(630),d->px(360)};return TRUE;}
+  if(msg==WM_GETMINMAXINFO){((MINMAXINFO*)b)->ptMinTrackSize={d->px(640),d->px(400)};return TRUE;}
   if(msg==WM_SIZE&&d->list&&a!=SIZE_MINIMIZED){d->layout();return TRUE;}
   if(msg==WM_CLOSE){d->command(IDCANCEL);return TRUE;}
   if(msg==WM_COMMAND&&LOWORD(a)==NameLabel&&HIWORD(a)==CBN_SELCHANGE){d->hint();return TRUE;}

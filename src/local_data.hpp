@@ -45,20 +45,46 @@ inline string protect(string_view bytes,bool seal){
  valid(output.cbData<=maxBytes+4096);
  return string((char*)output.pbData,output.cbData);
 }
+// 大量目录前缀会重复。先压缩再交给 Windows 加密，减少磁盘读写和解密成本。
+// 不可压缩时直接保存原始记录。反序列化时限制展开大小并要求完整消费。
+inline string seal(const string& data){
+ valid(data.size()<=maxBytes);
+ if(data.size()>=4096){
+  unique_ptr<libdeflate_compressor,decltype(&libdeflate_free_compressor)> encoder(
+   libdeflate_alloc_compressor(1),libdeflate_free_compressor);
+  if(encoder){
+   string bytes(data.size(),0);auto n=libdeflate_deflate_compress(encoder.get(),data.data(),data.size(),bytes.data()+8,bytes.size()-8);
+   if(n){
+    DWORD size=DWORD(data.size());memcpy(bytes.data(),"PZD1",4);memcpy(bytes.data()+4,&size,4);
+    bytes.resize(n+8);return protect(bytes,true);
+   }
+  }
+ }
+ return protect(data,true);
+}
+inline string unseal(string bytes){
+ if(!bytes.starts_with("PZD1"))return bytes;
+ valid(bytes.size()>8);DWORD total=0;memcpy(&total,bytes.data()+4,4);valid(total>=4096&&total<=maxBytes);
+ unique_ptr<libdeflate_decompressor,decltype(&libdeflate_free_decompressor)> dec(
+  libdeflate_alloc_decompressor(),libdeflate_free_decompressor);
+ string result(total,0);size_t used=0;
+ valid(dec&&libdeflate_deflate_decompress_ex(dec.get(),bytes.data()+8,bytes.size()-8,result.data(),total,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==bytes.size()-8);
+ return result;
+}
 inline string read(HANDLE h){
  BY_HANDLE_FILE_INFORMATION info{};
  valid(GetFileInformationByHandle(h,&info)&&!info.nFileSizeHigh&&info.nFileSizeLow<=maxBytes+4096&&
        info.nNumberOfLinks==1&&!(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)));
  string bytes(info.nFileSizeLow,0);readExact(h,bytes.data(),info.nFileSizeLow);
- return protect(bytes,false);
+ return unseal(protect(bytes,false));
 }
 inline string load(const P& file){
  Handle h(CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
  if(h.h==INVALID_HANDLE_VALUE&&(GetLastError()==ERROR_FILE_NOT_FOUND||GetLastError()==ERROR_PATH_NOT_FOUND))return {};
  valid(h.h!=INVALID_HANDLE_VALUE);return read(h);
 }
-inline void save(const P& file,const string& data){
- auto bytes=protect(data,true);
+inline void save(const P& file,const string& data,bool cancellable=false){
+ auto bytes=seal(data);
  auto dir=file.parent_path();
  fs::create_directories(dir);
  valid(!(GetFileAttributesW(dir.c_str())&FILE_ATTRIBUTE_REPARSE_POINT));
@@ -66,7 +92,7 @@ inline void save(const P& file,const string& data){
  Handle out(CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
  DWORD n=0;
  valid(out.h!=INVALID_HANDLE_VALUE&&WriteFile(out,bytes.data(),DWORD(bytes.size()),&n,nullptr)&&n==bytes.size());
- out.close();
+ out.close();if(cancellable)checkpoint();
  valid(MoveFileExW(tmp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING));
 }
 }

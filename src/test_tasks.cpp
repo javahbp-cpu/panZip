@@ -4,7 +4,7 @@
 #include "test_registry.hpp"
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\2.7.0"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\2.8.0"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -52,7 +52,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.6.1",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.7.0",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -448,6 +448,31 @@ void testPacking(const P& root){
  check(editor.order==menu::defaults(),L"reset order");DestroyWindow(w);
  cout<<"Compression dialog, preferences, separate archives, ZIP/7Z volumes and menu editor PASS"<<endl;
 }
+void testIndexDialog(const P& root){
+ namespace s=archiveSearch;
+ auto source=root/L"index-gui",name=root/L"demo.txt";fs::create_directory(source);ofstream(name)<<"text";
+ pack({name},source/L"demo.zip");
+ s::Dialog d;
+ HWND w=CreateDialogParamW(appInst,MAKEINTRESOURCEW(105),nullptr,s::dialogProc,(LPARAM)&d);
+ check(w&&d.list&&!IsWindowVisible(w)&&!IsDlgButtonChecked(w,s::Cache),L"index UI opt-in");
+ SetDlgItemTextW(w,s::Folder,source.c_str());SetDlgItemTextW(w,s::Term,L"demo.txt");
+ CheckDlgButton(w,s::Cache,BST_CHECKED);
+ auto run=[&]{
+  d.start(IDOK);U end=GetTickCount64()+15000;
+  while(d.operation){
+   MSG msg;
+   if(PeekMessageW(&msg,w,0,0,PM_REMOVE))DispatchMessageW(&msg);else Sleep(1);
+   if(GetTickCount64()>end){cancelTask=true;throw S(L"index timeout");}
+  }
+  check(d.rows.size()==1&&ListView_GetItemCount(d.list)==1,L"search dialog count");
+ };
+ run();check(d.stats.indexed==1&&!d.stats.reused&&s::hasIndex(),L"index build");
+ run();check(d.stats.reused==1,L"index reuse");
+ SendDlgItemMessageW(w,s::NameLabel,CB_SETCURSEL,1,0);d.hint();
+ check(!IsWindowEnabled(GetDlgItem(w,s::Cache)),L"no content cache");
+ d.command(s::ClearIndex);check(!s::hasIndex()&&!IsDlgButtonChecked(w,s::Cache),L"clear search cache");
+ DestroyWindow(w);cout<<"Search dialog, opt-in, refresh, content mode and clear PASS"<<endl;
+}
 void testComparison(const P& root){
  namespace d=archiveDiff;
  auto source=root/L"compare-src";fs::create_directories(source);
@@ -704,6 +729,7 @@ int wmain(int argc,wchar_t** argv){
   testExtraction(stage.path);
   testUndo(stage.path);
   testComparison(stage.path);
+  testIndexDialog(stage.path);
   P src=stage.path/L"资料",out=stage.path/L"输出",missing=stage.path/L"缺失.zip";
   fs::create_directory(src);
   for(int i=0;i<400;++i)ofstream(src/to_wstring(i))<<string(16384,'a');
