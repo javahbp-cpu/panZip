@@ -1,4 +1,5 @@
 #pragma once
+#include "undo.hpp"
 namespace outputFiles {
 enum Decision{Cancel,Keep,Skip,Replace};
 struct Conflict{
@@ -36,6 +37,10 @@ inline P save(const Archive& a,const P& from,P dest,const Ask& ask){
   error_code ec;
   conflict.canReplace=!folder&&ordinary(conflict.existing)&&attributes(from,conflict.incoming)&&
    !fs::equivalent(dest,a.file,ec)&&!ec&&!menu::part(dest).number;
+  fileIdentity::Stamp original;
+  if(undo::current&&conflict.canReplace){
+   try{original=fileIdentity::snapshot(dest);}catch(const S&){conflict.canReplace=false;}
+  }
   auto answer=ask(conflict);
   checkpoint();
   if(answer==Skip)return {};
@@ -46,14 +51,27 @@ inline P save(const Archive& a,const P& from,P dest,const Ask& ask){
          !CompareFileTime(&now.ftLastWriteTime,&conflict.existing.ftLastWriteTime)&&
          !CompareFileTime(&now.ftCreationTime,&conflict.existing.ftCreationTime)&&!fs::equivalent(dest,a.file),
          L"目标文件已改变或不允许覆盖，请重新解压。");
-   check(MoveFileExW(from.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING),L"无法替换文件，请检查文件是否正在使用。");
+   if(undo::current){
+    undo::Pending pending(from,dest);
+    auto backup=uniqueName(P(dest.native()+L".panZip.bak"),false);
+    // 两次移动都禁止覆盖，避免用户确认后新出现的文件被覆盖。
+    Handle locked(fileIdentity::open(dest,true));
+    check(locked.h!=INVALID_HANDLE_VALUE&&original.same(fileIdentity::info(locked)),L"目标文件已改变或正在使用。");
+    check(undo::renameLocked(locked,backup),L"原件无法备份，已停止替换。");
+    if(!MoveFileW(from.c_str(),dest.c_str())){
+     check(undo::renameLocked(locked,dest),L"替换未完成，原件保留在\n"+backup.native());
+     throw S(L"替换未完成，原件已还原。");
+    }
+    locked.close();pending.commit(backup);
+   }else check(MoveFileExW(from.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING),L"无法替换文件，请检查文件是否正在使用。");
    return dest;
   }
   if(answer!=Keep){cancelTask=true;checkpoint();}
  }
  dest=uniqueName(dest,folder);
+ undo::Pending pending(from,dest);
  check(MoveFileW(from.c_str(),dest.c_str()),L"无法保存解压结果，请检查目标目录。");
- return dest;
+ pending.commit();return dest;
 }
 } // namespace outputFiles
 inline P publishTree(const Archive& a,const P& parent,const P& temp,menu::Action output,

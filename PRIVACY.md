@@ -8,6 +8,8 @@ panZip 在本机读取、搜索和解压文件。程序不向项目维护者发�
 
 **本机数据**　只有主动保存的密码才写入当前用户的 Windows 凭据管理器。可在密码管理窗口删除。复制密码会写入系统剪贴板。解压进度和临时文件保存在本地。
 
+**撤销解压**　窗口或右键解压后，panZip 用当前 Windows 账户加密保存最近一次可撤销操作的包名、输出路径和文件属性。记录位于 %LOCALAPPDATA%\panZip\last-extraction.dat。选择「工具 → 撤销上次解压 → 仅清除记录」可删除它。替换时保留的 .bak 原件放在目标文件旁，清除记录不会删除原件。
+
 **本地诊断**　右键菜单诊断在本机检查注册表、菜单文件和桌面资源管理器的组件加载状态。点「开始复现」后，最多 5 分钟内检查当前会话的资源管理器传统菜单是否出现 panZip，汇总菜单组件的调用状态和错误码。结束复现或关闭窗口即停止。不会截图，也不记录选中的文件名。检查时会查询本机 AppLocker、应用控制和 Defender 的相关事件。仅在你选择文件后读取火绒日志，原始日志不会上传或另存。点「复制报告」只复制检查结果，包括时间、组件类别和错误码，不含原始日志、用户名或完整路径。更新成功后，在当前用户注册表中保存版本和程序路径的摘要，供下次启动提示使用。
 
 **查毒**　选择扫描或开启「扫描后解压」会调用 Microsoft Defender。是否使用云保护或提交样本取决于 Windows 的安全设置。[Microsoft 隐私声明](https://privacy.microsoft.com/privacystatement)
@@ -21,6 +23,8 @@ panZip processes archives and searches locally. It sends no archive contents, fi
 The main window checks GitHub for updates over HTTPS on startup and every 30 minutes by default. GitHub and its download providers receive the IP address, requested path and a user agent with the panZip version. The executable downloads only after confirmation. Turn off **工具 → 自动检查更新** to stop scheduled checks. Shell and command-line archive tasks skip update checks. See the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 Explicitly saved passwords use Windows Credential Manager. You can remove them in the password manager. Copying a password puts it on the system clipboard. Temporary files and extraction progress stay on the device.
+
+**Undo extraction.** The app encrypts the latest eligible extraction record with Windows Data Protection for the current user. It stores the archive name, output paths and file metadata in %LOCALAPPDATA%\panZip\last-extraction.dat. Choose **工具 → 撤销上次解压 → 仅清除记录** to clear it. Original files backed up during replacement remain alongside the extracted files with a .bak extension.
 
 Menu diagnostics check registration, menu files and the desktop Explorer process locally. During reproduction, panZip checks classic Explorer menus for its entry and records component call status and error codes in memory. Sampling stops after five minutes, when you end the test or when you close the dialog. It captures no screenshots or selected filenames. Diagnostics query local AppLocker, Code Integrity and Defender events and read Huorong exports only when you select a file. Raw logs are neither saved nor uploaded. The report is copied only on request. It omits usernames, full paths and raw event text. After an update the current user's registry stores the version and a hash of the executable path for a one-time confirmation.
 

@@ -569,6 +569,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  checkpoint();
  return publishTree(a,parent,temp,output,ask,subset.empty());
 }
+#include "compare.hpp"
 #include "zip_writer.hpp"
 struct PackOptions{unsigned level=3,volumeMiB=0;};
 P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions options={}){

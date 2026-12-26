@@ -1,0 +1,149 @@
+#pragma once
+#include "local_data.hpp"
+
+namespace undo {
+using localData::valid;
+inline P journal(){return localData::storage()/L"last-extraction.dat";}
+inline bool local(const P& path){
+ auto root=path.root_path();
+ return path.is_absolute()&&root.native().size()==3&&root.native()[1]==L':'&&
+        GetDriveTypeW(root.c_str())==DRIVE_FIXED&&safePath(path.relative_path().wstring());
+}
+using fileIdentity::Stamp;
+using fileIdentity::open;
+using fileIdentity::info;
+using fileIdentity::snapshot;
+struct Item{
+ P dest;
+ Stamp stamp;
+ P backup;
+ Stamp original;
+};
+struct Record{
+ S archive;
+ vector<Item> items;
+ string encode()const{
+  localData::Writer w;w.text(L"panZip undo 1");w.text(archive);w.number(DWORD(items.size()));
+  for(auto& item:items){
+   w.text(item.dest.native());item.stamp.encode(w);w.text(item.backup.native());
+   if(!item.backup.empty())item.original.encode(w);
+  }
+  return std::move(w.data);
+ }
+ static Record decode(const string& bytes){
+  localData::Reader r{bytes};valid(r.text()==L"panZip undo 1");
+  Record result;result.archive=r.text();auto count=r.number<DWORD>();valid(count&&count<=100000);
+  for(DWORD i=0;i<count;++i){
+   Item item;item.dest=r.text();item.stamp.decode(r);item.backup=r.text();
+   if(!item.backup.empty()){
+    valid(local(item.backup)&&!item.stamp.directory()&&item.dest.parent_path()==item.backup.parent_path()&&
+          item.backup!=item.dest&&item.backup.extension()==L".bak");
+    item.original.decode(r);valid(!item.original.directory());
+   }
+   result.items.push_back(std::move(item));
+  }
+  valid(r.input.empty());return result;
+ }
+};
+struct Session;
+inline thread_local Session* current=nullptr;
+// 只在明确的交互解压操作内记录，预览、测试、编辑和拖放的临时文件不进入清单。
+struct Session{
+ Session* prior=current;
+ Record record;
+ bool disabled=false;
+ explicit Session(S name,bool enabled=true){
+  record.archive=std::move(name);current=enabled?this:nullptr;
+ }
+ Session(const Session&)=delete;
+ ~Session(){
+  current=prior;
+  if(!disabled&&!record.items.empty())try{localData::save(journal(),record.encode());}catch(...){}
+ }
+ void disable(){disabled=true;record.items.clear();}
+};
+struct Pending{
+ Session* session=current;
+ size_t first=0;
+ bool committed=false;
+ Pending(const P& from,const P& dest){
+  if(!session||session->disabled)return;
+  auto& items=session->record.items;first=items.size();
+  try{
+   valid(local(dest));
+   auto add=[&](const P& path,const P& target){
+    valid(items.size()<100000&&target.native().size()<=32767);
+    items.push_back({target,snapshot(path)});
+   };
+   add(from,dest);
+   if(items[first].stamp.directory()){
+    for(auto& entry:fs::recursive_directory_iterator(from)){
+     checkpoint();add(entry.path(),dest/entry.path().lexically_relative(from));
+    }
+   }
+  }catch(...){session->disable();checkpoint();}
+ }
+ void commit(const P& backup={})noexcept{
+  if(!session||session->disabled)return;
+  try{
+   auto& item=session->record.items.at(first);auto now=snapshot(item.dest);
+   valid(item.stamp.same(now,true));item.stamp=now;
+   if(!backup.empty()){item.backup=backup;item.original=snapshot(backup);}
+   committed=true;
+  }catch(...){session->disable();}
+ }
+ ~Pending(){if(session&&!committed&&!session->disabled)session->record.items.resize(first);}
+};
+inline void parents(const P& path){
+ valid(local(path));
+ for(auto dir=path.parent_path();dir!=dir.root_path();dir=dir.parent_path()){
+  DWORD a=GetFileAttributesW(dir.c_str());
+  valid(a!=INVALID_FILE_ATTRIBUTES&&(a&FILE_ATTRIBUTE_DIRECTORY)&&!(a&FILE_ATTRIBUTE_REPARSE_POINT));
+ }
+}
+inline bool renameLocked(HANDLE h,const P& target){
+ auto bytes=DWORD(target.native().size()*sizeof(wchar_t));
+ vector<unsigned char> buf(sizeof(FILE_RENAME_INFO)+bytes);
+ auto name=reinterpret_cast<FILE_RENAME_INFO*>(buf.data());
+ name->ReplaceIfExists=FALSE;name->FileNameLength=bytes;
+ memcpy(name->FileName,target.c_str(),bytes);
+ return SetFileInformationByHandle(h,FileRenameInfo,name,DWORD(buf.size()))!=FALSE;
+}
+struct Result{unsigned removed=0,restored=0,kept=0;};
+inline void removeItem(const Item& item,Result& result){
+ parents(item.dest);
+ Handle file(open(item.dest,true));
+ valid(item.stamp.same(info(file)));
+ if(!item.backup.empty()){
+  Handle original(open(item.backup,true));
+  valid(item.original.same(info(original)));
+  // 全程持有两个独占句柄，原件归位成功后再移除新文件。目标遇到并发创建时不覆盖。
+  auto pending=uniqueName(item.dest.parent_path()/L".panZip-undo.tmp",false);
+  valid(renameLocked(file,pending));
+  if(!renameLocked(original,item.dest)){
+   renameLocked(file,item.dest);
+   throw S(L"原件还原失败，已保留备份。");
+  }
+ }
+ FILE_DISPOSITION_INFO erase{TRUE};
+ valid(SetFileInformationByHandle(file,FileDispositionInfo,&erase,sizeof(erase))!=FALSE);
+ if(!item.backup.empty())++result.restored;
+ else if(!item.stamp.directory())++result.removed;
+}
+inline Result apply(const string& approved,bool forget=false){
+ Handle lock(CreateFileW(journal().c_str(),GENERIC_READ|DELETE,0,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+ valid(lock.h!=INVALID_HANDLE_VALUE&&localData::read(lock)==approved);
+ Result result;
+ if(!forget){
+  auto record=Record::decode(approved);
+  for(auto it=record.items.rbegin();it!=record.items.rend();++it){
+   checkpoint();
+   try{removeItem(*it,result);}catch(const S&){++result.kept;}
+   catch(const fs::filesystem_error&){++result.kept;}
+  }
+ }
+ FILE_DISPOSITION_INFO erase{TRUE};
+ valid(SetFileInformationByHandle(lock,FileDispositionInfo,&erase,sizeof(erase))!=FALSE);
+ return result;
+}
+} // namespace undo

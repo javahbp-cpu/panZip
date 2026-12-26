@@ -17,6 +17,7 @@ inline INT_PTR CALLBACK conflictProc(HWND w,UINT msg,WPARAM a,LPARAM b){
   auto& c=*(const Conflict*)b;
   SetDlgItemTextW(w,Name,c.path.c_str());
   if(c.canReplace){
+   SetDlgItemTextW(w,Title,L"如选替换，原件会留在同一目录，后缀为 .panZip.bak");
    SetDlgItemTextW(w,OldInfo,description(c.existing).c_str());
    SetDlgItemTextW(w,NewInfo,description(c.incoming).c_str());
   }else{

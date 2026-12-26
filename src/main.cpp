@@ -106,6 +106,11 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),info.data(),DWORD(info.size()),&n,nullptr);
    }
 #endif
+   else if((args[0]==L"--compare"&&args.size()==3)||(args[0]==L"--delta"&&args.size()==4)){
+    archiveDiff::Comparison diff(file,fs::absolute(args[2]));
+    if(args[0]==L"--delta")diff.extract(fs::absolute(args[3]));
+    else diff.print();
+   }
    else if(args[0]==L"--repair"&&args.size()==3)repairZip(file,fs::absolute(args[2]));
    else if(args[0]==L"--pack"&&args.size()>=3){vector<P> paths;for(size_t i=2;i<args.size();i++)paths.push_back(fs::absolute(args[i]));pack(paths,file);}
    else return 2;

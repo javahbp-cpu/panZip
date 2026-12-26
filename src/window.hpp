@@ -1,6 +1,6 @@
 #include "extras.hpp"
 #include "associations.hpp"
-enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120,CUSTOM_MENU,ASSOCIATIONS,MENU_CHECK};
+enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120,CUSTOM_MENU,ASSOCIATIONS,MENU_CHECK,UNDO_EXTRACT,COMPARE};
 constexpr int THREAD_BASE=600;
 constexpr UINT FINISHED=WM_APP+42, RarPassword=WM_APP+93;
 atomic<Key*> pendingRarKey=nullptr;
@@ -39,6 +39,7 @@ int sortKey=-1;
 S status=L"就绪",action,updateNotice;
 P lastResult;
 #include "search_dialog.hpp"
+#include "compare_dialog.hpp"
 #include "task_dialog.hpp"
 #include "pack_dialog.hpp"
 #include "menu_dialog.hpp"
@@ -264,6 +265,7 @@ void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::
  files=volumes::group(files);
  P parent;if(!test&&!quick){parent=pickFolder(L"解压到此文件夹（自动整理，重名保留两份）",files[0].parent_path());if(parent.empty())return;}
  begin(test?L"批量测试":files.size()==1?L"解压":L"批量解压",[=](Result& r){
+  undo::Session session(files.size()==1?files[0].filename().native():to_wstring(files.size())+L" 个压缩包",!test);
   size_t count=0;S failures;
   for(auto& p:files){
    checkpoint();
@@ -418,6 +420,33 @@ void command(int id){
   else{updates::checker.start(win,true);setStatus(L"正在检查更新…");}
   return;
  }
+ if(id==COMPARE){
+  archiveDiff::Dialog dialog;
+  check(DialogBoxParamW(appInst,MAKEINTRESOURCEW(112),win,archiveDiff::dialogProc,(LPARAM)&dialog)!=-1,L"无法打开对比窗口。");
+  return;
+ }
+ if(id==UNDO_EXTRACT){
+  auto approved=localData::load(undo::journal());
+  if(approved.empty()){setStatus(L"暂无可撤销的解压记录");return;}
+  auto record=undo::Record::decode(approved);
+  size_t files=0,backups=0;
+  for(auto& item:record.items){
+   if(!item.stamp.directory())++files;
+   if(!item.backup.empty())++backups;
+  }
+  auto first=record.items.front().dest;
+  S detail=record.archive+L"\n首项位置    "+first.native()+L"\n\n将永久删除这次解压的 "+to_wstring(files)+L" 个文件，跳过已改动或正在使用的项目。";
+  if(backups)detail+=L"\n将从备份还原 "+to_wstring(backups)+L" 个原件。";
+  detail+=L"\n仅清除记录会保留所有文件和备份。";
+  int answer=chooseAction(win,L"撤销解压",L"要撤销上次记录的解压吗？",detail.c_str(),
+                          {{IDYES,L"撤销解压"},{IDNO,L"仅清除记录"},{IDCANCEL,L"取消"}});
+  if(answer==IDYES||answer==IDNO)begin(L"处理解压记录",[approved=std::move(approved),answer](Result& r){
+   auto result=undo::apply(approved,answer==IDNO);
+   r.msg=answer==IDNO?L"已清除解压记录，文件保留":L"已移除 "+to_wstring(result.removed)+L" 个新文件，已还原 "+to_wstring(result.restored)+L" 个原件";
+   if(result.kept)r.msg+=L"，跳过 "+to_wstring(result.kept)+L" 项";
+  });
+  return;
+ }
  if(id==TASK_CENTER){
   extraction::Dialog d;
   check(DialogBoxParamW(appInst,MAKEINTRESOURCEW(106),win,extraction::dialogProc,(LPARAM)&d)!=-1,L"无法打开解压任务窗口。");
@@ -444,7 +473,7 @@ void command(int id){
   else if(id==NEWZIP)popup({{ADD_DIR,L"压缩文件夹…"},{100,L"压缩文件…\tCtrl+N"},{0,L""},{SECURE_FILES,L"加密压缩文件…"},{SECURE_DIR,L"加密压缩文件夹…"},{0,L""},{ADV_DIR,L"高级压缩文件夹…"},{ADV,L"高级压缩文件…"}},pos);
   else popup({
    {TASK_CENTER,L"解压任务…\tCtrl+J"},{CROSS_SEARCH,L"跨压缩包搜索…\tCtrl+Shift+F"},
-   {REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{0,L""},
+   {COMPARE,L"对比压缩包…"},{UNDO_EXTRACT,L"撤销上次解压…\tCtrl+Z"},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{0,L""},
    {CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},
    {BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{ZIP_THREADS,L"ZIP 解压线程"},{CPAUTO,L"文件名编码"},{0,L""},
    {UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},
@@ -458,7 +487,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   2.6.1   x64\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,L"panZip   2.7.0   x64\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
  if(id==ASSOCIATIONS){associations::show(win);return;}
  if(id==CUSTOM_MENU){
   if(integration::compatible()){setStatus(L"兼容菜单使用固定命令。切回标准菜单后可自定义。");return;}
@@ -532,6 +561,7 @@ void command(int id){
   }
   if(parent.empty())return;
   begin(id==TEST?L"测试":L"解压",[=](Result& r){
+   undo::Session session(a->file.filename().native(),id!=TEST);
    if(id==SCANNED)scan(a->file);
    if(id==EXTRACT||id==QUICK)r.path=extractWhole(*a,parent,menu::Smart,extractionUI::ask);
    else r.path=unpack(*a,parent,id==TEST,selected,id==COMPAT,true,id==SCANNED?scan:std::function<void(P)>{},menu::Smart,extractionUI::ask);
@@ -883,7 +913,7 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
     bool ctrl=GetKeyState(VK_CONTROL)<0;
     if(ctrl&&msg.wParam=='A'&&msg.hwnd==listBox){ListView_SetItemState(listBox,-1,LVIS_SELECTED,LVIS_SELECTED);continue;}
     if(msg.hwnd==listBox&&(msg.wParam==VK_F2||msg.wParam==VK_DELETE||(ctrl&&msg.wParam==VK_RETURN))){command(msg.wParam==VK_F2?ARCHIVE_RENAME:msg.wParam==VK_DELETE?ARCHIVE_DELETE:ARCHIVE_EDIT);continue;}
-    int cmd=ctrl?(msg.wParam=='J'?TASK_CENTER:msg.wParam=='O'?OPEN:msg.wParam=='N'?100:msg.wParam=='F'?(GetKeyState(VK_SHIFT)<0?CROSS_SEARCH:FINDITEM):msg.wParam=='W'?CLEAR:msg.wParam=='E'?EXTRACT:0):msg.wParam==VK_F4?VIEW:msg.wParam==VK_F5?TEST:msg.wParam==VK_RETURN&&msg.hwnd==listBox?VIEW:0;
+    int cmd=ctrl?(msg.wParam=='Z'&&msg.hwnd!=query?UNDO_EXTRACT:msg.wParam=='J'?TASK_CENTER:msg.wParam=='O'?OPEN:msg.wParam=='N'?100:msg.wParam=='F'?(GetKeyState(VK_SHIFT)<0?CROSS_SEARCH:FINDITEM):msg.wParam=='W'?CLEAR:msg.wParam=='E'?EXTRACT:0):msg.wParam==VK_F4?VIEW:msg.wParam==VK_F5?TEST:msg.wParam==VK_RETURN&&msg.hwnd==listBox?VIEW:0;
     if(cmd){command(cmd);continue;}
     if(msg.wParam==VK_ESCAPE){if(busy)command(CANCELJOB);else if(query)SetWindowTextW(query,L"");continue;}
    }catch(...){warning(failure());continue;}

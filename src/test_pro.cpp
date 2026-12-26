@@ -208,7 +208,7 @@ int wmain(int argc,wchar_t** argv){
  if(argc!=2)return 1;home=fs::absolute(argv[1]);engineDir=home/L"build/7zip-26.06-norar";OleInitialize(nullptr);
 
  try{
-  Stage scratch(home/L"build");auto dir=scratch.path;auto source=dir/L"素材";fs::create_directory(source);
+  Stage scratch(home/L"build");auto dir=scratch.path;localData::storage()=dir/L"state";auto source=dir/L"素材";fs::create_directory(source);
   for(auto name:{L"con",L"aux .log",L"dir\\PrN.txt",L"nul",L"CONOUT$",L"conin$ .txt",L"lpt¹",L"com0",L"..\\file",L"a\\b.",L"a\\b ",L"\\\\server",L"dir:stream"})
    check(!safePath(name),L"reserved name or unsafe path accepted");
   check(safePath(L"hello\\console.log")&&safePath(L"目录\\computer.txt"),L"ordinary path");

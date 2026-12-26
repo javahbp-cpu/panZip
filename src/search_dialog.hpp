@@ -123,7 +123,7 @@ struct Dialog{
     if(op==Show){
      check(!h.encrypted,L"请打开原包，在工具菜单中选择“使用密码打开”。");
      view=make_shared<Preview>();preview(a,a.files[h.index],*view);
-    }else saved=unpack(a,dest,false,{h.index});
+    }else{undo::Session session(a.file.filename().native());saved=unpack(a,dest,false,{h.index});}
    };
    status(op==Extract?L"正在提取…":L"正在读取…");
   }

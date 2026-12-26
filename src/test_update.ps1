@@ -27,7 +27,7 @@ try {
  [IO.File]::WriteAllText($rc,$meta,[Text.UTF8Encoding]::new($false))
  & "$bin/windres.exe" -c 65001 $rc -O coff -o $res
  if($LASTEXITCODE){throw 'fixture rc'}
- & "$bin/clang++.exe" -std=c++20 -O1 -Wall -Wextra -Wno-missing-field-initializers -municode -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE '-Ilibdeflate-1.25' '-Ibrotli-1.2.0/c/include' '-Ilz4-1.10.0/lib' '-Iyyjson-0.12.0/src' ../src/test_update.cpp codecs-msvcrt.a $res -o $fixture -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lwinhttp -lbcrypt -lversion
+ & "$bin/clang++.exe" -std=c++20 -O1 -Wall -Wextra -Wno-missing-field-initializers -municode -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE '-Ilibdeflate-1.25' '-Ibrotli-1.2.0/c/include' '-Ilz4-1.10.0/lib' '-Iyyjson-0.12.0/src' ../src/test_update.cpp codecs-msvcrt.a $res -o $fixture -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lwinhttp -lbcrypt -lcrypt32 -lversion
  if($LASTEXITCODE){throw 'fixture build'}
  $info=(Get-Item -LiteralPath $fixture).VersionInfo
  if(($info.FileMajorPart,$info.FileMinorPart,$info.FileBuildPart -join '.') -ne $oldVersion){throw 'fixture version'}

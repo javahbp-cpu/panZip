@@ -1,7 +1,7 @@
 $ErrorActionPreference="Stop"
 Set-Location (Join-Path $PSScriptRoot '../build')
 $bin=(Get-Item -Path 'llvm-mingw-20261215-msvcrt-x86_64/bin').FullName
-& "$bin/clang++.exe" -std=c++20 -O1 -Wall -Wextra -Wno-missing-field-initializers -municode -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE '-Ilibdeflate-1.25' '-Ibrotli-1.2.0/c/include' '-Ilz4-1.10.0/lib' '-Iyyjson-0.12.0/src' ../src/test_pro.cpp codecs-msvcrt.a -o v11/pro.exe -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lbcrypt
+& "$bin/clang++.exe" -std=c++20 -O1 -Wall -Wextra -Wno-missing-field-initializers -municode -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE '-Ilibdeflate-1.25' '-Ibrotli-1.2.0/c/include' '-Ilz4-1.10.0/lib' '-Iyyjson-0.12.0/src' ../src/test_pro.cpp codecs-msvcrt.a -o v11/pro.exe -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lbcrypt -lcrypt32
 if($LASTEXITCODE){throw "Build failed"}
 & ./v11/pro.exe (Resolve-Path ..).Path
 if($LASTEXITCODE){throw "Test failed"}

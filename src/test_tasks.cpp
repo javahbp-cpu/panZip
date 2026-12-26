@@ -4,7 +4,7 @@
 #include "test_registry.hpp"
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\2.6.1"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\2.7.0"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -52,7 +52,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.6.0",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"2.6.1",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -448,6 +448,103 @@ void testPacking(const P& root){
  check(editor.order==menu::defaults(),L"reset order");DestroyWindow(w);
  cout<<"Compression dialog, preferences, separate archives, ZIP/7Z volumes and menu editor PASS"<<endl;
 }
+void testComparison(const P& root){
+ namespace d=archiveDiff;
+ auto source=root/L"compare-src";fs::create_directories(source);
+ auto f=source/L"changed.txt",g=source/L"same.txt";
+ ofstream(f)<<"old";ofstream(g)<<"same";
+ auto one=pack({f,g},root/L"compare-v1.zip");
+ ofstream(f)<<"new";
+ auto two=pack({f,g},root/L"compare-v2.zip");
+ d::Dialog dialog;
+ HWND w=CreateDialogParamW(appInst,MAKEINTRESOURCEW(112),nullptr,d::dialogProc,(LPARAM)&dialog);
+ check(w&&dialog.list&&!IsWindowVisible(w),L"compare dialog");
+ auto wait=[&]{
+  U end=GetTickCount64()+15000;
+  while(dialog.operation){
+   MSG msg;
+   if(PeekMessageW(&msg,w,0,0,PM_REMOVE))DispatchMessageW(&msg);else Sleep(1);
+   if(GetTickCount64()>end){cancelTask=true;throw S(L"compare timeout");}
+  }
+ };
+ SetDlgItemTextW(w,d::Old,one.c_str());SetDlgItemTextW(w,d::Newer,two.c_str());
+ dialog.start(IDOK);wait();
+ check(dialog.result&&dialog.result->counts[d::Modified]==1&&dialog.result->counts[d::Same]==1&&ListView_GetItemCount(dialog.list)==1,L"compare changes");
+ CheckDlgButton(w,d::Changes,BST_UNCHECKED);dialog.command(d::Changes);
+ check(ListView_GetItemCount(dialog.list)==2,L"show identical");
+ dialog.start(d::Extract,root/L"diff-out");wait();
+ check(fs::exists(dialog.saved/f.filename())&&!fs::exists(dialog.saved/g.filename()),L"compare export");
+ check(undo::apply(localData::load(undo::journal())).removed==1&&!fs::exists(dialog.saved),L"undo compare export");
+ Entry a,b;a.size=b.size=9;
+ check(d::classify(a,b)==d::Uncertain,L"unknown CRC");
+ auto original=fs::last_write_time(one);
+ fs::rename(one,root/L"previous.zip");fs::copy_file(root/L"previous.zip",one);fs::last_write_time(one,original);
+ bool rejected=false;
+ try{dialog.result->extract(root/L"diff-replaced");}catch(const S&){rejected=true;}
+ check(rejected&&!fs::exists(root/L"diff-replaced"),L"compare changed source");
+ dialog.command(d::Swap);
+ check(!dialog.result&&field(GetDlgItem(w,d::Old))==two.native()&&!IsWindowEnabled(GetDlgItem(w,d::Extract)),L"comparison invalidate");
+ dialog.start(IDOK);dialog.command(d::Stop);wait();
+ check(!dialog.result&&!cancelTask,L"cancel comparison");
+ DestroyWindow(w);
+ cout<<"Compare dialog, delta extraction, changed source, unknown CRC and cancel PASS"<<endl;
+}
+void testUndo(const P& root){
+ using namespace undo;
+ auto src=root/L"undo-src",dst=root/L"undo-output";
+ fs::create_directories(src/L"子目录");fs::create_directory(dst);
+ for(auto file:{L"unchanged",L"edited",L"linked",L"swapped",L"子目录/keep"})ofstream(src/file)<<"original";
+ auto tree=inspect(pack({src},root/L"undo.zip"));
+ auto recent=[](){return localData::load(journal());};
+ auto run=[&](){Session log(tree.file.filename().native());return unpack(tree,dst);};
+ auto fresh=run();auto first=recent();
+ check(!first.empty()&&Record::decode(first).items.size()==7,L"undo inventory");
+ check(apply(first).removed==5&&!fs::exists(fresh)&&recent().empty(),L"undo directory");
+ auto a=run();first=recent();
+ auto previous=fs::last_write_time(a/L"edited");
+ Sleep(5);ofstream(a/L"edited")<<"modified";fs::last_write_time(a/L"edited",previous);
+ fs::create_hard_link(a/L"linked",dst/L"link");
+ fs::rename(a/L"swapped",dst/L"prior");ofstream(a/L"swapped")<<"original";
+ ofstream(a/L"用户文件")<<"keep";
+ auto result=apply(first);
+ check(result.removed==2&&result.kept==4&&fs::exists(a/L"用户文件")&&fs::exists(a/L"edited")&&fs::exists(a/L"linked")&&
+       fs::exists(a/L"swapped")&&!fs::exists(a/L"unchanged")&&!fs::exists(a/L"子目录"),L"undo skips changed files");
+ auto b=run();first=recent();auto c=run();auto second=recent();
+ bool rejected=false;
+ try{apply(first);}catch(const S&){rejected=true;}
+ check(rejected&&recent()==second&&fs::exists(b)&&fs::exists(c),L"journal replaced before confirmation");
+ undo::apply(second,true);check(recent().empty()&&fs::exists(c),L"forget only");
+ auto one=inspect(pack({src/L"edited"},root/L"replace.zip"));
+ auto path=dst/L"edited",backup=dst/L"edited.panZip.bak";
+ ofstream(path)<<"before";
+ auto overwrite=[&](){
+  Session log(L"replace.zip");
+  return unpack(one,dst,false,{},false,false,{},menu::Smart,[](auto&){return outputFiles::Replace;});
+ };
+ check(overwrite()==path&&fs::file_size(path)==8&&fs::file_size(backup)==6,L"backup on replace");
+ auto restored=apply(recent());
+ check(restored.restored==1&&fs::file_size(path)==6&&!fs::exists(backup)&&!fs::exists(dst/L".panZip-undo.tmp"),L"restore original");
+ bool swapped=false;
+ {
+  Session log(L"replace.zip");
+  try{unpack(one,dst,false,{},false,false,{},menu::Smart,[&](auto&){
+   auto previous=fs::last_write_time(path);
+   ofstream(path)<<"newnew";fs::last_write_time(path,previous);
+   return outputFiles::Replace;
+  });}catch(const S&){swapped=true;}
+ }
+ check(swapped&&!fs::exists(backup)&&fs::file_size(path)==6,L"reject concurrent change on replace");
+ overwrite();ofstream(backup)<<"changed";
+ check(apply(recent()).kept==1&&fs::file_size(path)==8&&fs::file_size(backup)==7,L"preserve modified backup");
+ ofstream(backup)<<"third";
+ overwrite();
+ check(fs::file_size(backup)==5&&apply(recent()).restored==1&&fs::file_size(backup)==5,L"do not replace existing backup");
+ overwrite();ofstream(journal())<<"corrupt";
+ rejected=false;try{recent();}catch(const S&){rejected=true;}
+ check(rejected&&fs::file_size(path)==8,L"reject corrupt journal");
+ fs::remove(journal());
+ cout<<"Undo, changed files, hardlinks, restore, stale and corrupt records PASS"<<endl;
+}
 void testExtraction(const P& root){
  using namespace outputFiles;
  P source=root/L"source",out=root/L"target";
@@ -581,7 +678,7 @@ int wmain(int argc,wchar_t** argv){
   INITCOMMONCONTROLSEX classes{sizeof(classes),ICC_LISTVIEW_CLASSES|ICC_PROGRESS_CLASS};
   InitCommonControlsEx(&classes);
   dpi=screenDpi();home=fs::current_path();engineDir=home/L"7zip-26.06-norar";
-  Stage stage(home);
+  Stage stage(home);localData::storage()=stage.path/L"state";
   check(leafLess(L"目录\\a.txt",L"b.txt")&&!leafLess(L"目录\\A.txt",L"a.txt")&&
         !leafLess(L"z.txt",L"子目录\\c.txt"),L"file leaf sort");
   testAssociations(stage.path);
@@ -605,6 +702,8 @@ int wmain(int argc,wchar_t** argv){
   testExplorerJobs(stage.path);
   testPacking(stage.path);
   testExtraction(stage.path);
+  testUndo(stage.path);
+  testComparison(stage.path);
   P src=stage.path/L"资料",out=stage.path/L"输出",missing=stage.path/L"缺失.zip";
   fs::create_directory(src);
   for(int i=0;i<400;++i)ofstream(src/to_wstring(i))<<string(16384,'a');
