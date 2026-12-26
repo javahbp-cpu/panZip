@@ -4,7 +4,7 @@
 #include "test_registry.hpp"
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.0.0"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.0.1"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -279,6 +279,10 @@ void testLazyList(const vector<P>& files){
  GetWindowRect(statusLine,&statusArea);GetWindowRect(buttons[7],&lastTool);
  check(left.left>=0&&left.bottom<right.top&&right.bottom<statusArea.top&&lastTool.right<=compact.right,L"compact two-row layout");
  scale(initial);
+ const auto& notes=currentNotes();
+ check(!notes.empty()&&updateSuccess().find(notes.front())!=S::npos&&aboutText().find(updates::bulletList(notes))!=S::npos,
+       L"offline release notes");
+ cout<<"Local release summary after update and full offline notes in About PASS"<<endl;
  auto& update=updates::checker;
  update.offer.size=4000;update.approved=true;update.progress.reset(GetTickCount64());
  update.progress.received=2000;update.worker=jthread([]{});

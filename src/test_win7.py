@@ -76,6 +76,16 @@ for api in (k.LoadLibraryExW, k.FindResourceW, k.LoadResource, k.LockResource):
 module = ptr(k.LoadLibraryExW(str(app.resolve()), None, 2))
 assert module.value, c.get_last_error()
 try:
+    notes = ptr(k.FindResourceW(module, ptr(211), ptr(10)))
+    assert notes.value, 'Missing offline release notes'
+    data = c.string_at(k.LockResource(ptr(k.LoadResource(module, notes))), k.SizeofResource(module, notes))
+    assert data == (base/'src/update_notes.txt').read_bytes()
+    version, *changes = data.decode('utf8').splitlines()
+    assert version == re.search(r'constexpr char version\[\]="([\d.]+)"',
+                                 (base/'src/update.hpp').read_text(encoding='utf8'))[1]
+    assert data.endswith(b'\n') and b'\r' not in data and 1 <= len(changes) <= 3
+    assert all(s.strip() == s and 0 < len(s.encode('utf-16le')) <= 72 and '|' not in s for s in changes)
+    print('Embedded release notes and version PASS')
     for ident, file in zip([210, 201, 203, 202, 204], payloads):
         resource = ptr(k.FindResourceW(module, ptr(ident), ptr(10)))
         assert resource.value, (file, c.get_last_error())

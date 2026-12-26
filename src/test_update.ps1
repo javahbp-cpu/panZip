@@ -7,6 +7,7 @@ param(
 $ErrorActionPreference='Stop'
 $exePath=(Resolve-Path -LiteralPath $Exe).Path
 $manifestPath=(Resolve-Path -LiteralPath $Manifest).Path
+$detailsPath=(Resolve-Path -LiteralPath ([IO.Path]::ChangeExtension($manifestPath,'v2.update'))).Path
 Set-Location (Join-Path $PSScriptRoot '../build')
 $bin=(Get-Item 'llvm-mingw-20261215-msvcrt-x86_64/bin').FullName
 $base=(Get-Location).Path
@@ -17,7 +18,7 @@ try {
  $rc=Join-Path $dir 'old.rc'
  $res=Join-Path $dir 'old.res'
  # 默认模拟上一正式版，Legacy 仍保留仅含中文版本资源的旧程序。
- $oldVersion=if($Legacy){'1.5.0'}else{'2.5.5'}
+ $oldVersion=if($Legacy){'1.6.0'}else{'3.0.0'}
  $meta=(Get-Content ../src/app.rc -Raw) -replace '(?s)^.*?1 VERSIONINFO','1 VERSIONINFO'
  $meta=$meta -replace '(?m)VERSION [0-9,]+',('VERSION '+$oldVersion.Replace('.',',')+',0')
  $meta=$meta -replace '((?:File|Product)Version", ")[0-9.]+',('${1}'+$oldVersion)
@@ -38,7 +39,7 @@ try {
  # 模拟另一个窗口占用原文件，释放后才允许原子替换。
  $lock=[IO.File]::Open($fixture,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
  try {
-  & $fixture $inputFile $exePath
+  & $fixture $inputFile $exePath $detailsPath
   if($LASTEXITCODE){throw 'updater checks'}
   Start-Sleep -Milliseconds 400
   if((Get-FileHash -LiteralPath $fixture).Hash -ne $before){throw 'locked file replaced'}

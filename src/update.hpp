@@ -6,11 +6,14 @@
 #include "choice.hpp"
 
 namespace updates {
-constexpr char version[]="3.0.0";
+constexpr char version[]="3.0.1";
 constexpr size_t limit=64u<<20;
 constexpr wchar_t settings[]=L"Software\\FengZip";
 constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/panZip/releases/download/";
-constexpr wchar_t manifestUrl[]=L"https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.update";
+constexpr wchar_t manifestUrl[]=L"https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.v2.update";
+constexpr wchar_t legacyManifestUrl[]=L"https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.update";
+constexpr size_t manifestLimit=1024;
+struct MissingManifest{};
 using Version=array<unsigned,3>;
 bool enabled(){
  DWORD v=1,n=sizeof(v);
@@ -61,25 +64,55 @@ string digest(string_view data){
          BCryptFinishHash(hash,(PUCHAR)result.data(),32,0)==0;
  BCryptDestroyHash(hash);check(ok,L"无法完成 SHA-256 校验。");return result;
 }
-struct Release{string tag,sha;unsigned size;};
-// 清单签名绑定平台、版本、字节数和摘要。下载地址仅由内置仓库和数字版本生成。
+// 摘要只显示短文本，拒绝异常编码、控制字符和改变文字方向的格式标记。
+vector<S> readNotes(string_view raw){
+ constexpr auto error=L"更新内容格式无效。";
+ check(!raw.empty()&&raw.size()<=512,error);
+ vector<S> notes;
+ for(;;){
+  auto end=raw.find('\n');
+  auto part=raw.substr(0,end);
+  auto line=decode(string(part));
+  check(notes.size()<3&&!line.empty()&&line.size()<=36&&utf8(line)==part&&
+        line.front()!=L' '&&line.back()!=L' ',error);
+  for(auto c:line)
+   check(c>=32&&c!=L'|'&&!(c>=127&&c<=159)&&!(c>=0x200b&&c<=0x200f)&&
+         !(c>=0x2028&&c<=0x202e)&&!(c>=0x2066&&c<=0x2069)&&c!=0xfeff,error);
+  notes.push_back(std::move(line));
+  if(end==string_view::npos)return notes;
+  raw.remove_prefix(end+1);
+ }
+}
+S bulletList(const vector<S>& notes){
+ S result;
+ for(auto& note:notes){
+  if(!result.empty())result+=L"\n";
+  result+=L"•  "+note;
+ }
+ return result;
+}
+struct Release{string tag,sha;unsigned size=0;vector<S> notes;};
+// v1 供旧版读取。v2 把更新内容和目标程序放进同一份签名，不能单独替换说明。
 Release verify(string_view text){
- check(text.size()<512,L"更新清单过大。");
+ check(text.size()<=manifestLimit,L"更新清单过大。");
  auto next=[&](){
   auto pos=text.find('|');check(pos!=string_view::npos,L"更新清单格式无效。");
   auto part=text.substr(0,pos);text.remove_prefix(pos+1);return part;
  };
  auto payload=text;
- check(next()=="FengZip-Windows-x64-v1",L"更新平台不匹配。");
+ auto scheme=next();bool hasNotes=scheme=="panZip-Windows-x64-v2";
+ check(hasNotes||(scheme=="FengZip-Windows-x64-v1"&&payload.size()<512),L"更新平台不匹配。");
  string tag(next());parse(tag);
  auto size=number(next());check(size>0&&size<=limit,L"更新文件大小无效。");
- auto sha=bytes(next(),32),sig=bytes(text,64),pub=bytes(updateKey,72);
+ auto sha=bytes(next(),32);
+ auto notes=hasNotes?next():string_view{};
+ auto sig=bytes(text,64),pub=bytes(updateKey,72);
  auto hash=digest(payload.substr(0,payload.size()-text.size()-1));
  Algorithm alg(BCRYPT_ECDSA_P256_ALGORITHM);BCRYPT_KEY_HANDLE key=nullptr;
  check(BCryptImportKeyPair(alg.h,nullptr,BCRYPT_ECCPUBLIC_BLOB,&key,(PUCHAR)pub.data(),ULONG(pub.size()),0)==0,L"更新公钥无效。");
  bool ok=BCryptVerifySignature(key,nullptr,(PUCHAR)hash.data(),32,(PUCHAR)sig.data(),64,0)==0;
  BCryptDestroyKey(key);check(ok,L"更新签名验证失败，已保留当前版本。");
- return {tag,sha,size};
+ return {tag,sha,size,hasNotes?readNotes(notes):vector<S>{}};
 }
 using Http=unique_ptr<void,decltype(&WinHttpCloseHandle)>;
 struct Url{S host,path;};
@@ -96,12 +129,13 @@ string download(S url,size_t cap,stop_token stop,atomic<unsigned>* received=null
  // WinHTTP 的默认代理可能是直连。优先采用当前用户已启用的手动代理及例外列表。
  WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg{};
  bool manual=WinHttpGetIEProxyConfigForCurrentUser(&cfg)&&cfg.lpszProxy&&*cfg.lpszProxy;
- Http session(WinHttpOpen(L"panZip/3.0.0",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+ Http session(WinHttpOpen(L"panZip/3.0.1",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                           manual?cfg.lpszProxy:nullptr,manual?cfg.lpszProxyBypass:nullptr,0),WinHttpCloseHandle);
  GlobalFree(cfg.lpszProxy);GlobalFree(cfg.lpszProxyBypass);GlobalFree(cfg.lpszAutoConfigUrl);
  check(session&&WinHttpSetTimeouts(session.get(),3500,4000,5000,5000),error);
  DWORD tls=WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
  check(WinHttpSetOption(session.get(),WINHTTP_OPTION_SECURE_PROTOCOLS,&tls,sizeof(tls)),error);
+ const bool requestNotes=url==manifestUrl;
  auto started=GetTickCount64();
  auto active=[&]{check(!stop.stop_requested()&&GetTickCount64()-started<120000,L"更新已取消或超时。");};
  for(int redirect=0;redirect<5;redirect++){
@@ -119,6 +153,7 @@ string download(S url,size_t cap,stop_token stop,atomic<unsigned>* received=null
    check(WinHttpQueryHeaders(req.get(),WINHTTP_QUERY_LOCATION,nullptr,location.data(),&n,nullptr),error);
    url.assign(location.data(),n/sizeof(wchar_t));continue;
   }
+  if(requestNotes&&code==404)throw MissingManifest{};
   check(code==200,L"GitHub 暂未提供可用更新，请稍后重试。");
   string data;char buf[65536];
   for(;;){
@@ -151,7 +186,12 @@ struct Package{
  }
 };
 template<class Get> Release latest(Version installed,Get get){
- auto rel=verify(get(manifestUrl,512));
+ // 仅在发布页缺少 v2 附件时兼容旧版清单。验签失败或网络错误不会触发回退。
+ Release rel;
+ try{
+  rel=verify(get(manifestUrl,manifestLimit));
+  check(!rel.notes.empty(),L"更新清单缺少版本说明。");
+ }catch(const MissingManifest&){rel=verify(get(legacyManifestUrl,512));}
  return parse(rel.tag)>installed?rel:Release{};
 }
 template<class Get> Package fetch(const Release& rel,Get get){
@@ -274,10 +314,15 @@ bool skip(const string& tag){
  auto value=decode(tag);
  return RegSetKeyValueW(HKEY_CURRENT_USER,settings,skippedKey,REG_SZ,value.c_str(),DWORD((value.size()+1)*sizeof(wchar_t)))==ERROR_SUCCESS;
 }
+S updateDetails(const Release& rel){
+ S info=L"当前版本 "+decode(version)+L"     下载大小 "+sizeText(rel.size);
+ if(!rel.notes.empty())info+=L"\n\n"+bulletList(rel.notes);
+ return info;
+}
 int askUpdate(HWND window,const Release& rel){
- S title=L"发现新版本 panZip "+decode(rel.tag);
- S info=L"当前版本 "+decode(version)+L"。下载完成后，请关闭所有 panZip 窗口。程序会自动替换当前文件。\n选择“暂不更新”后，此版本不再提醒。";
- return chooseAction(window,L"panZip 更新",title.c_str(),info.c_str(),{{IDYES,L"下载更新"},{IDNO,L"暂不更新"}},IDNO);
+ S title=L"发现新版本 panZip "+decode(rel.tag),info=updateDetails(rel);
+ return chooseAction(window,L"panZip 更新",title.c_str(),info.c_str(),{{IDYES,L"下载更新"},{IDNO,L"暂不更新"}},IDNO,
+                     L"下载完成后，关闭所有 panZip 窗口即可安装。\n选择“暂不更新”后，此版本不再提醒。");
 }
 // 仅在成功替换桌面程序后记录，按路径和版本区分不同的便携副本。
 constexpr wchar_t installedKey[]=L"InstalledUpdate";

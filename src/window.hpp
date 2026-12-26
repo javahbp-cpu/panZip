@@ -394,6 +394,25 @@ void editArchive(int id){
  if(MessageBoxW(win,(msg+L"\n修改前的原包将保留为 .bak 备份。").c_str(),L"修改压缩包",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
  begin(L"修改并校验",[=](Result& r){r.path=modify(*a,op,paths,dir);r.msg=L"已更新，原包备份";r.opened=make_shared<Archive>(inspect(a->file));});
 }
+// 本版说明来自程序内置资源。旧版升级后无需联网，也能在“关于”里回看。
+const vector<S>& currentNotes(){
+ static const auto notes=[]{
+  auto text=resource(211);
+  auto end=text.find('\n');
+  check(end!=string_view::npos&&text.substr(0,end)==updates::version,L"内置更新说明版本不匹配。");
+  text.remove_prefix(end+1);
+  if(text.ends_with('\n'))text.remove_suffix(1);
+  return updates::readNotes(text);
+ }();
+ return notes;
+}
+S updateSuccess(){
+ return L"已成功更新到 panZip "+decode(updates::version)+L"    "+currentNotes().front();
+}
+S aboutText(){
+ return L"panZip   "+decode(updates::version)+L"   x64\n\n本版更新\n"+updates::bulletList(currentNotes())+
+        L"\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。";
+}
 void showUpdateProgress(){
  auto& checker=updates::checker;
  if(busy||!checker.downloading())return;
@@ -487,7 +506,7 @@ void command(int id){
  if(id==ADD_DIR||id==ADV_DIR){auto p=pickFolder(L"选择要压缩的文件夹");if(!p.empty())compressFiles({p},id==ADV_DIR);return;}
  if(id==BATCH||id==BTEST){batch(choose(true,true),id==BTEST);return;}
  if(id==VAULT){DialogBoxW(appInst,MAKEINTRESOURCEW(102),win,vaultDlg);return;}
- if(id==ABOUT){MessageBoxW(win,L"panZip   3.0.0   x64\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。",L"关于 panZip",MB_OK);return;}
+ if(id==ABOUT){MessageBoxW(win,aboutText().c_str(),L"关于 panZip",MB_OK);return;}
  if(id==ASSOCIATIONS){associations::show(win);return;}
  if(id==CUSTOM_MENU){
   if(integration::compatible()){setStatus(L"兼容菜单使用固定命令。切回标准菜单后可自定义。");return;}
@@ -879,8 +898,8 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
  auto event=action==menu::Root||action==menu::Open?integration::ShellEvent::OpenApp:integration::ShellEvent::ExplorerCommand;
  bool synced=integration::syncShell(executable,event);
  if(!shellTask&&action!=menu::Customize&&updates::takeInstallNotice(executable)){
-  S message=L"已成功更新到 panZip "+decode(updates::version);
-  if(args.empty())setStatus(synced?message:message+L"    菜单未同步，请打开「工具 → 右键菜单诊断」");
+  S message=updateSuccess();
+  if(args.empty())setStatus(synced?message:L"已更新到 panZip "+decode(updates::version)+L"    菜单未同步，请打开「工具 → 右键菜单诊断」");
   else{updateNotice=message;SetWindowTextW(win,message.c_str());}
  }else if(!synced)setStatus(L"菜单未同步，请打开「工具 → 右键菜单诊断」");
  if(action==menu::Customize){menuEditor::show();DestroyWindow(win);}

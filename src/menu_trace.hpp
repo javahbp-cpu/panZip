@@ -10,7 +10,7 @@ enum Signal:LONG{
 };
 struct Data{LONG flags,error;};
 inline void channel(wchar_t (&name)[80],DWORD pid){
- swprintf(name,80,L"Local\\panZip.MenuTrace.3.0.0.%lu",pid);
+ swprintf(name,80,L"Local\\panZip.MenuTrace.3.0.1.%lu",pid);
 }
 inline void mark(LONG flags,HRESULT error=S_OK) noexcept{
  wchar_t name[80];channel(name,GetCurrentProcessId());

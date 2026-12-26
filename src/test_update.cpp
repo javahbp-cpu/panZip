@@ -36,15 +36,18 @@ void testReplacement(const P& app,const Release& rel){
 }
 int wmain(int argc,wchar_t** argv){
  try{
-  if(argc!=3)return 2;
+  if(argc!=4&&!(argc==3&&S(argv[1])==L"--check-asset"))return 2;
   executable=fs::absolute(argv[0]);home=executable.parent_path();
   auto installed=fileVersion(executable);
   // 只读网络测试在隔离 HKCU 之前运行，保留系统中实际的用户代理设置。
   if(S(argv[1]).find(L"live.update")!=S::npos){
    atomic<unsigned> bytesRead=0;
-   auto get=[&](S url,size_t cap){return download(url,cap,{},url==manifestUrl?nullptr:&bytesRead);};
-   auto live=fetch(latest(installed,get),get);
-   check(bytesRead==live.data.size()&&live.data==loadFile(argv[2]),L"live download mismatch");cout<<"GitHub update PASS"<<endl;
+   auto get=[&](S url,size_t cap){return download(url,cap,{},url==manifestUrl||url==legacyManifestUrl?nullptr:&bytesRead);};
+   auto offer=latest(installed,get);
+   check(!offer.notes.empty()&&offer.notes==verify(loadFile(argv[3])).notes,L"live release notes");
+   check(get(legacyManifestUrl,512)==loadFile(argv[1]),L"legacy manifest mismatch");
+   auto live=fetch(offer,get);
+   check(bytesRead==live.data.size()&&live.data==loadFile(argv[2]),L"live download mismatch");cout<<"GitHub update, signed notes and legacy manifest PASS"<<endl;
   }
   TestRegistry isolated;
   check(!takeInstallNotice(executable),L"no notice before replacement");
@@ -71,14 +74,40 @@ int wmain(int argc,wchar_t** argv){
    Package sample{rel,download(S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe",rel.size,{})};
    sample.validate();cout<<"GitHub asset PASS"<<endl;return 0;
   }
-  auto text=loadFile(argv[1]),app=loadFile(argv[2]);auto rel=verify(text);
+  auto legacy=loadFile(argv[1]),text=loadFile(argv[3]),app=loadFile(argv[2]);
+  auto plain=verify(legacy),rel=verify(text);
+  check(plain.notes.empty()&&!rel.notes.empty()&&plain.tag==rel.tag&&plain.size==rel.size&&plain.sha==rel.sha,
+        L"both manifests must describe the same executable");
+  check(rel.tag==version&&updateDetails(rel).find(sizeText(rel.size))!=S::npos,L"target and size");
+  for(auto& note:rel.notes)check(updateDetails(rel).find(note)!=S::npos,L"missing note");
+  check(updateDetails(plain).find(L"•")==S::npos,L"empty legacy summary");
+  auto notesAt=text.rfind('|',text.rfind('|')-1)+1;
+  auto changed=text.substr(0,notesAt)+"altered"+text.substr(text.rfind('|'));
+  reject([&]{verify(changed);});
+  reject([&]{verify(text+string(manifestLimit,' '));});
+  reject([&]{verify(legacy+"|added");});
+  for(auto bad:{"","\n","a\n\nb","a\nb\nc\nd","a|b","\xc3\x28","\rline","a\tb"," \nline","a\xe2\x80\xae" "b"})reject([&]{readNotes(bad);});
+  reject([&]{readNotes(string("a\0b",3));});
+  reject([&]{readNotes(string(37,'a'));});
+  check(readNotes(string(36,'a')+"\nb\nc").size()==3,L"valid three lines");
+  int attempts=0;
+  auto absent=[&](S url,size_t cap){
+   ++attempts;
+   if(url==manifestUrl)throw MissingManifest{};
+   check(url==legacyManifestUrl&&cap==512,L"missing attachment route");return legacy;
+  };
+  check(latest(installed,absent).tag==rel.tag&&attempts==2,L"missing v2 falls back to signed v1");
+  auto corrupt=[&](S url,size_t){++attempts;return url==manifestUrl?changed:legacy;};
+  reject([&]{latest(installed,corrupt);});
+  check(attempts==3,L"bad signature must not fall back");
+  cout<<"Signed change list, malformed notes, compatibility and no downgrade on tampering PASS"<<endl;
   testReplacement(argv[2],rel);
   auto invalid=text;invalid.back()=invalid.back()=='0'?'1':'0';
   reject([&]{verify(invalid);});reject([&]{verify(text+"extra");});
   invalid=text;invalid[invalid.find('|')+1]='9';reject([&]{verify(invalid);});
   int calls=0;
   auto mock=[&](S url,size_t cap){
-   ++calls;if(url==manifestUrl)return text;
+   ++calls;if(url==manifestUrl){check(cap==manifestLimit,L"manifest limit");return text;}
    check(cap==app.size()&&url==S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe",L"download route");return app;
   };
   check(latest(parse(rel.tag),mock).tag.empty()&&latest({99,0,0},mock).tag.empty()&&calls==2,L"downgrade");
@@ -94,7 +123,10 @@ int wmain(int argc,wchar_t** argv){
   calls=0;
   Checker first;first.get=transport;
   first.start(nullptr,false,installed);
-  first.finish(nullptr,[](HWND,const Release&){return IDNO;});first.close();
+  first.finish(nullptr,[](HWND,const Release& offer){
+   check(!offer.notes.empty()&&updateDetails(offer).find(offer.notes.front())!=S::npos,L"prompt notes before consent");
+   return IDNO;
+  });first.close();
   check(calls==1&&skipped(rel.tag)&&!skipped("99.0.1")&&!fs::exists(pending(home,rel.sha)),L"skip without binary");
   checker.get=transport;
   checker.start(nullptr,false,installed);checker.finish(nullptr,never);
