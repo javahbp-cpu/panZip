@@ -4,11 +4,12 @@
 
 <h1 align="center">
   <img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/sail.png" width="40" height="40" align="absmiddle" alt="">
-  panZip · 压缩与解压
+  panZip · Windows 免费解压软件
 </h1>
 
 <p align="center">
-  大 ZIP 解压更省内存，中断后可以接着解。跨 ZIP、7Z 和 RAR 搜文件名或文本内容。<br>免费使用，单个 EXE，免安装，无需管理员权限。
+  右键批量解压 ZIP、RAR 和 7Z，或直接在多个压缩包里找文件。<br>
+  单个 EXE，免安装，无需管理员权限。
 </p>
 
 <p align="center">
@@ -23,10 +24,11 @@
 </p>
 
 <p align="center">
-  <a href="#extract">智能解压</a> &nbsp;·&nbsp;
-  <a href="#pack">新建压缩包</a> &nbsp;·&nbsp;
-  <a href="#benchmark">性能实测</a> &nbsp;·&nbsp;
   <a href="#quick-start">快速上手</a> &nbsp;·&nbsp;
+  <a href="#batch">右键解压</a> &nbsp;·&nbsp;
+  <a href="#resume">断点续解</a> &nbsp;·&nbsp;
+  <a href="#search">包内搜索</a> &nbsp;·&nbsp;
+  <a href="#benchmark">性能实测</a> &nbsp;·&nbsp;
   <a href="#linux">Linux</a> &nbsp;·&nbsp;
   <a href="https://github.com/javahbp-cpu/panZip/issues">反馈</a>
 </p>
@@ -63,7 +65,9 @@
 
 </details>
 
-## ZIP 解压到一半，关掉了怎么办？
+<a id="resume"></a>
+
+## ZIP 断点续解怎么用？
 
 **从主窗口或右键解压整个 ZIP**，压缩包或解压后的内容达到 2 GiB 时，支持续解的 ZIP 会自动保存进度。中断后，用原来的方式解压到同一目录，程序会跳过大小和 CRC 都匹配的文件。
 
@@ -80,7 +84,9 @@
 
 </details>
 
-## 跨压缩包搜索
+<a id="search"></a>
+
+## 跨压缩包搜索，不用先解压
 
 按 **Ctrl + Shift + F**，选文件夹。知道文件名就搜 `合同` 或 `.xlsx`。只记得正文里写过「到货日期」，可以切换到「文本内容」。
 
@@ -123,13 +129,15 @@ Windows 7 SP1、10 和 11 的 64 位系统都可以用。下载 [panZip.exe](htt
 
 **智能解压**会根据包里的内容决定是否新建文件夹。如果 `照片.zip` 里只有一张 `封面.jpg`，它会直接解出这张图。如果包里散着几十张照片，它会新建 `照片` 文件夹。想保留包里的完整目录结构，可右键选「解压到同名文件夹」。
 
-### 怎么在 Windows 右键菜单里批量解压？
+<a id="batch"></a>
 
-首次打开 panZip 或自动更新成功后，右键点文件或文件夹，选「panZip」就能压缩或解压。**Windows 11** 先点「显示更多选项」，也可以按 `Shift + F10`。
+### Windows 11 怎么右键批量解压？
+
+先双击运行一次 panZip。在资源管理器里选中多个压缩包，按 `Shift + F10`，选「panZip → 解压到同名文件夹」。每个包会解到各自的文件夹里。
+
+用鼠标操作时，Windows 11 先右键点「显示更多选项」。Windows 10 可以直接在右键菜单里找 panZip。菜单只对当前用户生效，不改文件关联。
 
 右键压缩或解压时，panZip 不会打开主窗口。时间稍长才会显示进度，完成后自动关闭。要看包里的文件，选「打开压缩包」。
-
-想让每个压缩包单独放一个文件夹，选中多个包，右键选「panZip → 解压到同名文件夹」。菜单只对当前用户生效，不改文件关联。
 
 <details>
 <summary>分卷、加密、编辑和查毒</summary>
@@ -188,7 +196,7 @@ Windows 版 panZip 能直接读取常见的未加密 7Z。打开这类压缩包�
 </details>
 
 <details>
-<summary>ZIP 文件名乱码怎么办？</summary>
+<summary>ZIP 解压后中文文件名乱码怎么办？</summary>
 
 普通 ZIP 会逐个识别文件名，能处理同一个包里混用的 UTF-8 和 GBK。若仍有乱码，解压前打开「工具 → 文件名编码」，中文文件名可以试「简体中文 GBK」或「UTF-8」，日文可以试「日文 Shift-JIS」。确认列表里的文件名正常后再解压。
 

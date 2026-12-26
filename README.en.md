@@ -4,11 +4,12 @@
 
 <h1 align="center">
   <img src="https://cdn.jsdelivr.net/gh/javahbp-cpu/panZip@v2.3.1/assets/sail.png" width="40" height="40" align="absmiddle" alt="">
-  panZip · Archiver
+  panZip · Portable file archiver for Windows
 </h1>
 
 <p align="center">
-  Extract large ZIPs with less memory and resume after an interruption. Search across ZIP, 7Z and RAR archives.<br>Free portable Windows EXE. No installation or admin rights required.
+  Batch extract ZIP, RAR and 7Z files, search inside archives or resume a ZIP extraction.<br>
+  Free to use. Run the EXE without installing anything or asking for admin rights.
 </p>
 
 <p align="center">
@@ -23,8 +24,11 @@
 </p>
 
 <p align="center">
-  <a href="#benchmark">Benchmarks</a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="#batch">Batch extraction</a> &nbsp;·&nbsp;
+  <a href="#resume">Resume</a> &nbsp;·&nbsp;
+  <a href="#search">Search</a> &nbsp;·&nbsp;
+  <a href="#benchmark">Benchmarks</a> &nbsp;·&nbsp;
   <a href="#linux">Linux</a> &nbsp;·&nbsp;
   <a href="https://github.com/javahbp-cpu/panZip/issues">Issues</a>
 </p>
@@ -57,6 +61,8 @@ Open **工具 → 自定义右键菜单**. Uncheck commands you rarely use, move
 
 </details>
 
+<a id="resume"></a>
+
 ## Resume an interrupted ZIP extraction
 
 When a supported ZIP or its contents reach 2 GiB, panZip saves progress automatically for full extractions from the main window or Explorer. Repeat the same command with the same archive and destination to resume. panZip skips completed files after checking their size and CRC.
@@ -74,7 +80,9 @@ You can queue several archives. If one fails, panZip moves on to the next. Doubl
 
 </details>
 
-## Search across archives
+<a id="search"></a>
+
+## Search inside ZIP, RAR and 7Z archives
 
 Press **Ctrl + Shift + F**, choose a folder, enter part of a filename or an extension such as `.xlsx`, and click **搜索**.
 
@@ -117,11 +125,15 @@ On Windows 7 SP1, 10 or 11 (x64), download [panZip.exe](https://github.com/javah
 | Create a ZIP or 7Z archive | Click **新建**, add files or folders and choose the format. Use **加密压缩** to set a password. |
 | Create a `.tar.gz` archive | Right-click a folder and choose **panZip → 压缩为 TAR.GZ**. |
 
-### File Explorer integration
+<a id="batch"></a>
+
+### How to extract multiple archives in Windows File Explorer
+
+Run panZip once. Select the archives in Explorer, press `Shift + F10` and choose **panZip → 解压到同名文件夹**. Each archive gets its own folder.
+
+On Windows 11, you can also right-click and choose **Show more options**. On Windows 10, look for panZip directly in the context menu. The menu applies only to your Windows account and leaves file associations unchanged.
 
 When you compress or extract files from the Explorer menu, panZip shows a progress window only for longer tasks. It closes when the job finishes. Choose **打开压缩包** to browse an archive.
-
-panZip adds the Explorer submenu the first time you open the app or when an automatic update finishes. On Windows 11, choose **Show more options** or press `Shift + F10`. The menu is optional, applies to the current user and leaves file associations alone. To put each archive in its own folder, select the archives in Explorer and choose **panZip → 解压到同名文件夹**.
 
 [Code signing policy](./CODE_SIGNING.md) · [Privacy and removal](./PRIVACY.md) · [Windows builds](https://github.com/javahbp-cpu/panZip/actions/workflows/windows.yml)
 
