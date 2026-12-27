@@ -43,14 +43,7 @@ inline Decision ask(const Conflict& conflict){
 // 盘符不同也可能是同一块盘。只推荐能确认磁盘编号的本地单盘卷。
 inline DWORD diskNumber(wchar_t drive){
  wchar_t root[]=L"C:\\";root[0]=drive;
- if(GetDriveTypeW(root)!=DRIVE_FIXED)return MAXDWORD;
- wchar_t device[]=LR"(\\.\C:)";device[4]=drive;
- Handle volume(CreateFileW(device,0,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr));
- VOLUME_DISK_EXTENTS extents{};DWORD size=0;
- if(volume.h==INVALID_HANDLE_VALUE||
-    !DeviceIoControl(volume,IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,nullptr,0,&extents,sizeof(extents),&size,nullptr)||
-    size<sizeof(extents)||extents.NumberOfDiskExtents!=1)return MAXDWORD;
- return extents.Extents[0].DiskNumber;
+ return GetDriveTypeW(root)==DRIVE_FIXED?diskTasks::diskNumber(root):MAXDWORD;
 }
 inline bool separateDisk(DWORD system,DWORD source,DWORD candidate){
  return system!=MAXDWORD&&candidate!=MAXDWORD&&candidate!=system&&candidate!=source;

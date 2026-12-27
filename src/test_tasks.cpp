@@ -32,7 +32,7 @@ void testLogo(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.2.1"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.3.0"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -281,6 +281,71 @@ void testAssociations(const P& root){
  check(rejected&&get(other)==L"other.exe"&&get(capabilities,L"Executable")==moved.wstring(),L"foreign command");
  cout<<"File associations: ZIP RAR 7Z, quoted paths, repeat, move, defaults and conflict PASS"<<endl;
 }
+void testFirstPage(HWND w,const vector<P>& files){
+ auto root=files.front().parent_path();
+ auto zip=root/L"目录分块.zip",bad=root/L"末尾损坏.zip",rar=root/L"多项.rar";
+ for(auto& path:{zip,bad}){
+  // 目录跨过首次读取的 64 KiB 边界，最后一条路径可能在首屏展示后才被拒绝。
+  ofstream out(path,ios::binary);zipWriter::Records writer{out};
+  vector<zipWriter::File> items(1400);U pos=0;
+  for(size_t i=0;i<items.size();++i){
+   auto& f=items[i];f.name="item"+to_string(i)+".txt";f.offset=pos;
+   if(path==bad&&i+1==items.size())f.name="../bad.txt";
+   pos+=writer.header(f,false);
+  }
+  writer.finish(items,pos);
+ }
+ {
+  ofstream out(rar,ios::binary);out.write("RE~^\x07\0\0",7);
+  for(int i=0;i<300;++i){
+   auto name=to_string(i)+".txt";string h(21,0);h[10]=char(h.size()+name.size());h[19]=char(name.size());
+   out<<h<<name;
+  }
+ }
+ bool rejected=false,sent=false;
+ BrowsePage page{[&](auto prefix){sent=prefix->files.size()==BrowsePage::rows;}};
+ try{inspect(bad,0,{},&page);}catch(const S& e){rejected=e.find(L"不安全")!=S::npos;}
+ check(sent&&rejected,L"unsafe tail refused after first page");
+ auto pump=[&](bool first=false){
+  U end=GetTickCount64()+10000;
+  while(busy&&(!first||!browsing())){
+   MSG msg;
+   if(PeekMessageW(&msg,w,FINISHED,FirstPage,PM_REMOVE))DispatchMessageW(&msg);
+   else Sleep(1);
+   check(GetTickCount64()<end,L"first page timeout");
+  }
+  if(first)check(busy&&browsing()&&IsWindowEnabled(listBox)&&IsWindowEnabled(query)&&
+                 current->files.size()==BrowsePage::rows&&!IsWindowEnabled(GetDlgItem(w,EXTRACT)),L"read-only first page");
+ };
+ for(auto& file:{zip,files.at(1),rar}){
+  load(file);pump(true);
+  auto first=current;
+  SetWindowTextW(query,first->files[0].name.c_str());
+  ListView_SetItemState(listBox,0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+  command(TEST);command(VIEW);dragSelection();
+  check(browsing()&&action==L"读取目录",L"no actions during directory scan");
+  pump();
+  check(!reading&&current!=first&&current->files.size()>BrowsePage::rows&&
+        field(query)==first->files[0].name&&selection()==vector<int>{0},L"filter and selection after full directory");
+  command(CLEAR);
+ }
+ load(rar);pump();auto old=current;
+ SetWindowTextW(query,L"absent");
+ load(zip);pump(true);auto priorId=reading->id;
+ command(CANCELJOB);pump();
+ check(!cancelTask&&current==old&&field(query)==L"absent"&&visible.empty(),L"restore on cancellation");
+ load(zip);SendMessageW(w,FirstPage,priorId,0);check(!browsing(),L"stale first page ignored");
+ pump(true);dropped({files.back()});pump();
+ check(!reading&&current&&current->file==files.back(),L"switch while loading");
+ load(zip);pump(true);command(CLEAR);pump();
+ check(!current&&!busy&&!reading,L"close archive while loading");
+ load(zip);pump(true);SendMessageW(w,WM_CLOSE,0,0);pump();
+ MSG close{};
+ check(PeekMessageW(&close,w,WM_CLOSE,WM_CLOSE,PM_REMOVE)&&!task.joinable(),L"join before window closes");
+ DispatchMessageW(&close);
+ check(!IsWindow(w),L"window closed after scan cancellation");
+ cout<<"ZIP, 7Z and RAR first page, filter, safety, cancellation, switch and close PASS"<<endl;
+}
 void testLazyList(const vector<P>& files){
  WNDCLASSW wc{};wc.hInstance=appInst;wc.lpfnWndProc=proc;wc.lpszClassName=L"panZipTest";
  check(RegisterClassW(&wc),L"window class");
@@ -318,12 +383,21 @@ void testLazyList(const vector<P>& files){
  check(status.find(L"50%")!=S::npos&&SendMessageW(progress,PBM_GETPOS,0,0)==50,L"download UI");
  busy=true;setStatus(L"解压中");showUpdateProgress();check(status==L"解压中",L"download took task status");
  busy=false;update.worker.join();update.approved=false;layout();
+ busy=true;started=GetTickCount64();auto original=started;
+ transferSpeed={started,0};workers=1;totalBytes=4000;doneBytes=2000;
+ diskTasks::waiting=true;SendMessageW(w,WM_TIMER,1,0);
+ check(status==diskTasks::message&&!transferSpeed.since&&started==original,L"queue excludes wait but keeps elapsed time");
+ diskTasks::waiting=false;resumable=true;savedProgress.reusedBytes=1500;
+ SendMessageW(w,WM_TIMER,1,0);
+ check(status.find(L"/s")==S::npos&&transferSpeed.baseline==500&&started==original,L"resume excludes reused bytes");
+ check(transferSpeed.sample(transferSpeed.since+1000,1700,false)==1200,L"speed after queue");
+ busy=false;resumable=false;savedProgress.reusedBytes=0;workers=0;totalBytes=doneBytes=0;
  for(auto& file:files){
   load(file);
   U end=GetTickCount64()+10000;
   while(busy){
    MSG msg;
-   if(PeekMessageW(&msg,w,FINISHED,FINISHED,PM_REMOVE))DispatchMessageW(&msg);
+   if(PeekMessageW(&msg,w,FINISHED,FirstPage,PM_REMOVE))DispatchMessageW(&msg);
    else Sleep(1);
    check(GetTickCount64()<end,L"archive load timeout");
   }
@@ -341,7 +415,7 @@ void testLazyList(const vector<P>& files){
   SetWindowTextW(query,L"no-such-file");check(!ListView_GetItemCount(listBox),L"filter");
   command(CLEAR);check(!current&&visible.empty()&&visible.capacity()==0&&iconCache.empty()&&GetWindowTextLengthW(query)==0,L"home again");
  }
- DestroyWindow(w);
+ testFirstPage(w,files);
  cout<<"DPI 100/125/150/200, dark/light, hidden home, ZIP/7Z/RAR lazy file list, filter, close and reopen PASS"<<endl;
 }
 void testEngineCleanup(const P& root){

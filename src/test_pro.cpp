@@ -8,6 +8,7 @@ void write(P p,string data){ofstream o(p,ios::binary);o.write(data.data(),data.s
 string read(P p){ifstream f(p,ios::binary);return {istreambuf_iterator<char>(f),istreambuf_iterator<char>()};}
 string_view resource(int){throw S(L"unexpected resource");}
 #include "test_shell.hpp"
+#include "test_disk_tasks.hpp"
 void testRarGroups(){
  fengzip::rar::Archive a;
  a.five=true;a.volumes=1;a.total=8u<<20;a.files.resize(5);
@@ -498,6 +499,7 @@ void zipLayout(const P& path){
  unpack(a,{},true,{65535},false,false);
 }
 int wmain(int argc,wchar_t** argv){
+ if(argc==3&&S(argv[1])==L"--disk-holder")return diskTest::child(stoul(argv[2]));
  if(argc==3&&S(argv[1])==L"--zip64-layout"){
   try{zipLayout(argv[2]);return 0;}catch(const S& reason){cerr<<utf8(reason)<<endl;return 1;}
   catch(const exception& e){cerr<<e.what()<<endl;return 2;}
@@ -515,6 +517,7 @@ int wmain(int argc,wchar_t** argv){
    check(!safePath(name),L"reserved name or unsafe path accepted");
   check(safePath(L"hello\\console.log")&&safePath(L"目录\\computer.txt"),L"ordinary path");
   testShell(dir);
+  diskTest::run(fs::absolute(argv[0]));
   {
    const auto& formats=saveFormats(false);
    vector<S> suffixes={L".zip",L".7z",L".zipx",L".tar",L".tar.gz",L".tar.bz2",L".tar.xz",L".tgz",L".tbz2",L".txz",L".gz",L".bz2",L".xz",L".iso",L".exe",L".lzh"};
@@ -584,6 +587,32 @@ int wmain(int argc,wchar_t** argv){
    check(!adaptive.pressure&&adaptive.stalls>0,L"do not forget completed stalls");
    adaptive.observeRead(2.5,0.0004);
    check(!adaptive.stalls,L"release write budget after latency recovers");
+   {
+    // 单路直写时，刚完成慢读的卷完全可能没有排队请求。
+    ZipWritePacer disk;disk.fast=true;disk.memory(8ull<<30);
+    DISK_PERFORMANCE counters{};
+    auto observe=[&](long long latency,int idle=0){
+     counters.QueryTime.QuadPart+=1250000;
+     counters.IdleTime.QuadPart+=idle*12500;
+     counters.BytesWritten.QuadPart+=8*MiB;
+     if(latency){++counters.ReadCount;counters.ReadTime.QuadPart+=latency;}
+     disk.adjust(counters);
+    };
+    observe(4000);observe(4500);
+    check(!disk.protectReads()&&disk.rate>disk.bandwidth,L"fast reads leave write rate unrestricted");
+    observe(1000000);
+    check(!disk.protectReads(),L"no extended backoff on an isolated slow read");
+    observe(1100000);observe(0);
+    check(disk.protectReads()&&!disk.busy&&disk.rate==48*MiB,L"yield after repeated delays even at zero queue depth");
+    check(disk.spacing(disk.chunk,0.003,0)>0,L"reserve time between short writes");
+    check(disk.spacing(disk.chunk,0.1,0)<=0,L"no extra wait after long write");
+    observe(0,100);
+    check(!disk.protectReads()&&disk.rate>disk.bandwidth,L"recover after two quiet periods");
+    observe(1200000);observe(1000000);
+    disk.fast=false;check(!disk.protectReads(),L"do not apply SSD policy to seek devices");
+    disk.fast=true;disk.adjust({});
+    check(!disk.protectReads()&&!disk.readHold,L"reset delay history on counter restart");
+   }
    {
     ZipDiskModel disk;disk.fast=true;disk.busy=true;disk.last.QueueDepth=2;
     disk.feedback(disk.period,true,true);

@@ -9,10 +9,11 @@ struct Dialog{
  HWND w=nullptr,list=nullptr;
  vector<Job> jobs;
  int active=-1;
- bool closing=false,retrying=false;
+ bool closing=false,retrying=false,waitingDisk=false;
  enum Mode{Reading,Regular,Direct,Durable};
  atomic<Mode> mode=Reading;
  resumeZip::Progress progress;
+ diskTasks::PauseControl control;
  U since=0,baseline=0;
  P dest,saved;
  S error;
@@ -28,7 +29,7 @@ struct Dialog{
   EnableWindow(GetDlgItem(w,Retry),idle&&any_of(jobs.begin(),jobs.end(),[](auto& j){return j.state==Failed;}));
   EnableWindow(GetDlgItem(w,Stop),!idle&&!cancelTask);
   EnableWindow(GetDlgItem(w,Pause),!idle&&!cancelTask&&mode>=Direct);
-  SetDlgItemTextW(w,Pause,pausedTask?L"继续":L"暂停");
+  SetDlgItemTextW(w,Pause,control.paused?L"继续":L"暂停");
  }
  void layout(){
   RECT r;GetClientRect(w,&r);
@@ -91,12 +92,18 @@ struct Dialog{
   if(cancelTask){status(L"正在停止…");return;}
   auto m=mode.load();
   EnableWindow(GetDlgItem(w,Pause),m>=Direct);
+  bool queued=diskTasks::waiting&&!control.paused;
+  if(queued!=waitingDisk){
+   waitingDisk=queued;
+   row(active,queued?L"等待磁盘":control.paused?L"暂停中":L"正在解压");
+  }
+  if(queued){since=0;status(diskTasks::message);return;}
   if(m<Direct){status(m==Reading?L"正在读取压缩包…":L"正在解压，当前格式不支持暂停或续解。");return;}
   U total=totalBytes,done=min(doneBytes.load(),total);
   int percent=total?int(done*100.0/total):0;
   SendDlgItemMessageW(w,Bar,PBM_SETPOS,percent,0);
   S msg=to_wstring(percent)+L"%    "+sizeText(done)+L" / "+sizeText(total);
-  if(pausedTask){status(L"暂停中    "+msg);return;}
+  if(control.paused){status(L"暂停中    "+msg);return;}
   if(progress.checking){since=0;status(L"正在校验已有文件    已复用 "+to_wstring(progress.reused.load())+L" 个");return;}
   U now=GetTickCount64(),written=done-min(done,progress.reusedBytes.load());
   if(!since){since=now;baseline=written;}
@@ -125,7 +132,7 @@ struct Dialog{
   }
   auto& job=jobs[i];
   bool resume=IsDlgButtonChecked(w,Resume)==BST_CHECKED;
-  cancelTask=false;pausedTask=false;mode=Reading;since=0;
+  cancelTask=false;control.pause(false);mode=Reading;since=0;waitingDisk=false;
   doneBytes=0;totalBytes=0;workers=0;progress.checking=false;progress.reused=0;progress.reusedBytes=0;
   saved.clear();error.clear();
   worker=jthread([this,file=job.file,cp=job.cp,resume]{
@@ -133,6 +140,7 @@ struct Dialog{
     checkpoint();auto a=inspect(file,cp);checkpoint();
     bool durable=resume&&resumeZip::supported(a);
     mode=durable?Durable:(a.fast||a.seven||a.rar||a.tar)?Direct:Regular;
+    if(mode>=Direct)diskTasks::task=&control;
     undo::Session session(file.filename().native());
     saved=durable?resumeZip::run(a,dest,progress):unpack(a,dest);
    }catch(...){error=failure();}
@@ -145,7 +153,7 @@ struct Dialog{
  void finish(){
   if(active<0)return;
   worker.join();KillTimer(w,1);
-  bool stopped=cancelTask.exchange(false);pausedTask=false;
+  bool stopped=cancelTask.exchange(false);control.pause(false);
   int i=exchange(active,-1);auto& job=jobs[i];
   if(!saved.empty()){
    job.state=Complete;lastResult=saved;job.detail=saved.wstring();
@@ -163,12 +171,12 @@ struct Dialog{
  void command(int id){
   if(id==IDCANCEL||id==Stop){
    if(active<0){if(id==IDCANCEL)EndDialog(w,0);return;}
-   closing|=id==IDCANCEL;cancelTask=true;pausedTask=false;enable();tick();return;
+   closing|=id==IDCANCEL;cancelTask=true;control.pause(false);enable();tick();return;
   }
   if(active>=0){
    if(id==Pause&&!cancelTask&&mode>=Direct){
-    pausedTask=!pausedTask;since=0;
-    row(active,pausedTask?L"暂停中":L"正在解压");enable();tick();
+    control.pause(!control.paused);since=0;
+    row(active,control.paused?L"暂停中":L"正在解压");enable();tick();
    }
    return;
   }

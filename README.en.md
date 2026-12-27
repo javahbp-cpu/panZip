@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
-  Windows x64 · 3.90 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.2.1 release notes and SHA-256</a> · <a href="./benchmarks/README.md#tuning">7Z and ZIP benchmarks</a>
+  Windows x64 · 3.92 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.3.0 release notes and SHA-256</a> · <a href="./benchmarks/README.md#scheduling">Browsing and extraction benchmarks</a>
 </p>
 
 <p align="center">
@@ -56,6 +56,8 @@ It compares paths, file sizes and CRCs. It ignores timestamps, comments and empt
 ## Open ZIP, RAR and 7Z files
 
 Download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe), run it and drop an archive into the window. Press `Ctrl + F` to find a file or `F4` to preview an image or text. To extract a few files, drag them into File Explorer.
+
+For large ZIP, 7Z and RAR archives, scroll and search the first entries while the rest load. Once the full list is ready, search results update automatically and you can preview or extract files.
 
 <details>
 <summary>Where will smart extraction put my files?</summary>
@@ -169,11 +171,13 @@ Drop files into the new archive dialog to combine them. Check **分别压缩** f
 
 ## Benchmarks
 
-### Extraction in panZip 3.2.1
+### Browsing and extracting large archives in panZip 3.3.0
 
-Our 7Z archive expands to 144 files totaling 2.25 GiB. Across three runs per version, median extraction time between two SSDs fell from 2.43 seconds in 3.2.0 to **1.94 seconds** in 3.2.1. Both versions took about 16.5 seconds when writing to a hard drive.
+With the main window open, the first screen of a ZIP with 200,000 entries was readable in **10.5 ms**, down from 103 ms. These are medians from six runs per version.
 
-[Read latency, 12,000 small files and a 20 GiB ZIP](./benchmarks/README.md#tuning)
+Extractions of at least 2 GiB each in separate windows take turns writing to the same local drive. Jobs targeting different drives can run together. panZip briefly slows writes when SSD reads repeatedly take longer than usual.
+
+[Same-drive, separate-drive and 20 GiB ZIP results](./benchmarks/README.md#scheduling)
 
 ### ZIP and 7Z results for panZip 3.1.0
 

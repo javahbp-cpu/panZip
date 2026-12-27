@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
-  Windows x64 · 3.90 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.2.1 说明与校验值</a> · <a href="./benchmarks/README.md#tuning">7Z 和 ZIP 实测</a>
+  Windows x64 · 3.92 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.3.0 说明与校验值</a> · <a href="./benchmarks/README.md#scheduling">打开与解压实测</a>
 </p>
 
 <p align="center">
@@ -56,6 +56,8 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 ## 用 panZip 打开 ZIP、RAR 和 7Z
 
 下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe)，双击运行，拖入压缩包。按 `Ctrl + F` 找文件，按 `F4` 预览图片或文本。只想取几个文件，选中后直接拖到资源管理器。
+
+ZIP、7Z 或 RAR 的目录还没读完时，可以先滚动浏览和搜索已列出的文件。等目录读完，搜索结果会自动补齐，这时就能预览和解压。
 
 <details>
 <summary>智能解压会把文件放在哪里？</summary>
@@ -169,11 +171,13 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 ## 压缩和解压实测
 
-### panZip 3.2.1 解压实测
+### panZip 3.3.0 打开大目录和同时解压
 
-同一个 7Z 包，解压后有 144 个文件，共 2.25 GiB。从一块固态盘解压到另一块，两版各测三轮，用时中位数从 3.2.0 的 2.43 秒降到 **1.94 秒**。写到机械盘时，两版都在 16.5 秒左右。
+在已打开的主窗口中加载含 20 万项的 ZIP，首屏可读时间从 103 毫秒降到 **10.5 毫秒**。两版各测 6 轮，取中位数。
 
-[查看读盘延迟、1.2 万个小文件和 20 GiB ZIP 的测试结果](./benchmarks/README.md#tuning)
+在不同窗口解压时，如果每个任务要写入至少 2 GiB，panZip 会自动识别本地硬盘。同盘任务排队写入，不同盘可同时写入。固态盘连续出现慢读时，panZip 会暂时放缓写入。
+
+[查看同盘、跨盘和 20 GiB ZIP 实测](./benchmarks/README.md#scheduling)
 
 ### panZip 3.1.0 的 ZIP 和 7Z 实测
 

@@ -1,12 +1,12 @@
 #pragma once
 namespace sevenWin {
 namespace sz=fengzip::seven;
-Archive inspect(const P& path){
+Archive inspect(const P& path,BrowsePage* page){
  Archive a;a.file=path;a.diskSize=fs::file_size(path);a.modified=fs::last_write_time(path);
  ifstream in(path,ios::binary);
  check(bool(in),L"无法读取 7Z 文件。");
  a.seven=make_shared<sz::Archive>(sz::inspect(in));
- a.bytes=a.seven->total;set<S> names;
+ a.bytes=a.seven->total;a.files.reserve(a.seven->files.size());set<S> names;
  for(const auto& file:a.seven->files){
   checkpoint();
   Entry e;e.name.assign(file.name.begin(),file.name.end());
@@ -24,6 +24,7 @@ Archive inspect(const P& path){
    }
   }
   a.files.push_back(std::move(e));
+  if(page&&a.seven->files.size()>BrowsePage::rows)page->offer(a);
  }
  // 固实组的压缩大小属于整组，不能把组内后续文件显示成 0 B。
  for(auto& group:a.seven->folders)if(group.parts.size()>1)

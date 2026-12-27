@@ -11,12 +11,17 @@ struct ZipDiskModel {
  double bandwidth=0,rate=0,seconds=0,idleSeconds=0,queuedSeconds=0,measured=0;
  bool fast=false,busy=false;
  // 队列拥塞时立即让行。只有磁盘持续繁忙且读请求受影响时才延长退让。
- double pressure=0,slowSeconds=0,stalls=0;
+ double pressure=0,slowSeconds=0,stalls=0,readHold=0;
  // SSD 回收期间，即使队列为空也可能刚结束一次长阻塞。连续慢读累积，安静后渐退。
  void observeRead(double elapsed,double latency){
   stalls=max(0.,stalls-elapsed/(16*period));
-  if(latency>4*readBudget())stalls=min(1.,stalls+0.5);
+  auto budget=readBudget();
+  if(latency>4*budget)stalls=min(1.,stalls+0.5);
+  // 读请求完成时卷队列可能已经清空。连续慢读时暂留调度余量，安静两个采样周期后恢复。
+  if(latency>budget&&(stalls>0.5||pressure>0))readHold=2*period;
+  else readHold=max(0.,readHold-elapsed);
  }
+ bool protectReads()const{return fast&&readHold>0&&(pressure>0||stalls>0.5);}
  double readBudget()const{return baseline()*(fast?6.:3.)+(fast?0.008:0.025);}
  // 采样发生在同步写之间。只有卷上仍有请求且反复发生慢读，才切到后台。
  bool deferWrites()const{return fast&&last.QueueDepth&&busy&&pressure>0&&stalls>0.5;}
@@ -55,7 +60,7 @@ struct ZipDiskModel {
   if(dt<0||info.BytesWritten.QuadPart<last.BytesWritten.QuadPart||info.ReadTime.QuadPart<last.ReadTime.QuadPart||
      info.IdleTime.QuadPart<last.IdleTime.QuadPart){
    last=info;seconds=idleSeconds=queuedSeconds=age=0;observed=0;
-   current=previous={};directBytes=0;busy=false;pressure=slowSeconds=stalls=0;rate=0;return;
+   current=previous={};directBytes=0;busy=false;pressure=slowSeconds=stalls=readHold=0;rate=0;return;
   }
   double elapsed=dt/ticks;
   U written=U(info.BytesWritten.QuadPart-last.BytesWritten.QuadPart);
@@ -92,7 +97,7 @@ struct ZipDiskModel {
    }
    seconds=idleSeconds=queuedSeconds=0;observed=0;
   }
-  rate=busy?0.75*(measured?min(measured,bandwidth):bandwidth):1.2*bandwidth;
+  rate=(busy||protectReads())?0.75*(measured?min(measured,bandwidth):bandwidth):1.2*bandwidth;
   last=info;
  }
  bool fits(DWORD bytes)const{return pending<=limit&&bytes<=limit-pending;}
@@ -170,7 +175,7 @@ struct ZipWritePacer:ZipDiskModel {
   if(!volume.h||now<retry||(!polling&&now-sampled<chrono::milliseconds(16)))return;
   DISK_PERFORMANCE info{};
   if(sample(info)){adjust(info);sampled=now;retry={};}
-  else{busy=false;pressure=slowSeconds=stalls=0;rate=0;retry=now+chrono::milliseconds(250);}
+  else{busy=false;pressure=slowSeconds=stalls=readHold=0;rate=0;retry=now+chrono::milliseconds(250);}
  }
  bool direct(DWORD size)const{
   // 固态盘上避免成批小文件集中回写。不满一页的文件仍尽量合并，机械盘沿用原门槛。
@@ -215,7 +220,7 @@ struct ZipWritePacer:ZipDiskModel {
   else if(!pressure||spent<target/2)block=min(chunk,block*2);
  }
  double spacing(DWORD bytes,double spent,double gap){
-  double load=max(busy?1.:pressure/2,stalls);
+  double load=max(busy||protectReads()?1.:pressure/2,stalls);
   if(!load)return debt=0;
   // 长写已经耗尽本块的时间，不再追加等待。短写只按实际耗时退让。
   double cost=serviceRate?bytes/serviceRate:min(spent,readBudget());
@@ -249,7 +254,7 @@ struct ZipWritePacer:ZipDiskModel {
     // 窗口耗尽且长时间没有可用计数时，仅放行一个探测块。
     pending+=n;return;
    }
-   if(rate&&(busy||stalls>0||pending>limit/2)){
+   if(rate&&(busy||protectReads()||stalls>0||pending>limit/2)){
     auto allowed=stalls>0?min(rate,bandwidth/(1+stalls)):rate;
     double elapsed=chrono::duration<double>(now-stamp).count();
     credit=min(double(chunk)*2,credit+elapsed*allowed);
@@ -386,8 +391,8 @@ inline void writeZipBlock(ZipWriteQueue& queue,ZipWritePacer& pacer,HANDLE dest,
     double elapsed=chrono::duration<double>(ZipWritePacer::Clock::now()-start).count();
     pacer.service(count,elapsed);
     if(elapsed>pacer.readBudget())pacer.refresh();
-    // SSD 队列已空或系统已接管让行时，不叠加定时等待。
-    if(priority.active||(pacer.fast&&!pacer.last.QueueDepth)){pacer.served={};pacer.debt=0;}
+    // 系统已接管让行时，不叠加定时等待。队列刚清空但仍有连续慢读时保留短暂退让。
+    if(priority.active||(pacer.fast&&!pacer.last.QueueDepth&&!pacer.protectReads())){pacer.served={};pacer.debt=0;}
     else pacer.yieldDisk(count,elapsed,wait);
    }else{
     pacer.admit(n,wait);

@@ -2,7 +2,7 @@
 #include "associations.hpp"
 enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120,CUSTOM_MENU,ASSOCIATIONS,MENU_CHECK,UNDO_EXTRACT,COMPARE};
 constexpr int THREAD_BASE=600;
-constexpr UINT FINISHED=WM_APP+42, RarPassword=WM_APP+93;
+constexpr UINT FINISHED=WM_APP+42, FirstPage=WM_APP+44, RarPassword=WM_APP+93;
 atomic<Key*> pendingRarKey=nullptr;
 int dpi=96;
 // PMv2 系统按窗口获取 DPI，旧 Windows 沿用系统缩放。
@@ -51,9 +51,32 @@ P lastResult;
 #include "menu_dialog.hpp"
 #include "extract_dialog.hpp"
 ULONGLONG started;
+// 总用时仍从任务开始计算。写入速度单独计时，排队或校验已有文件后重新取样。
+struct TransferSpeed{
+ U since=0,baseline=0;
+ U sample(U now,U done,bool waiting){
+  if(waiting){since=0;return 0;}
+  if(!since||done<baseline){since=now;baseline=done;}
+  return now>since?U((done-baseline)*1000./(now-since)):0;
+ }
+} transferSpeed;
 struct DocumentEdit{shared_ptr<Stage> stage; P path;S name;U size=0;fs::file_time_type modified;};
 struct Result{shared_ptr<DocumentEdit> document;S msg,error;P path;shared_ptr<Archive> opened;shared_ptr<Preview> view;};
 jthread task;
+struct DirectoryRead{
+ // 消息队列里只放序号。即使切换文件时消息迟到，首屏也随对应任务释放。
+ WPARAM id=0;
+ mutex guard;
+ shared_ptr<Archive> pending,previous;
+ bool shown=false;
+ S filter;
+ int order=-1;
+ enum {Stay,Home,Exit} after=Stay;
+ P next;
+};
+shared_ptr<DirectoryRead> reading;
+bool browsing(){return reading&&reading->shown;}
+S browseStatus(){return L"正在读取其余目录，可先浏览和搜索前 "+to_wstring(current->files.size())+L" 项";}
 resumeZip::Progress savedProgress;
 atomic_bool resumable=false;
 HWND child(LPCWSTR cls,LPCWSTR text,DWORD style,int id,DWORD ex=0){
@@ -140,7 +163,7 @@ inline bool leafLess(const S& a,const S& b){
  auto left=entryLeaf(a),right=entryLeaf(b);
  return CompareStringOrdinal(left.data(),int(left.size()),right.data(),int(right.size()),TRUE)==CSTR_LESS_THAN;
 }
-void refresh(){
+void refresh(bool keepRows=false){
  if(!current)vector<int>().swap(visible);else visible.clear();
  if(!listBox){if(!current){setStatus(L"就绪");return;}archiveControls();}
  wchar_t search[1024]={};GetWindowTextW(query,search,1024);S key=lower(search);
@@ -153,32 +176,52 @@ void refresh(){
    case 2:return l.packed<r.packed;case 3:return l.stamp<r.stamp;case 4:return l.method<r.method;default:return l.name<r.name;}
   });
  }
- ListView_SetItemState(listBox,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
- ListView_SetItemCountEx(listBox,(int)visible.size(),0);InvalidateRect(listBox,nullptr,TRUE);
+ if(!keepRows)ListView_SetItemState(listBox,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
+ ListView_SetItemCountEx(listBox,(int)visible.size(),keepRows?LVSICF_NOSCROLL:0);InvalidateRect(listBox,nullptr,TRUE);
  SetWindowTextW(pathBar,current?current->file.c_str():L"");
  if(!busy)setStatus(!current?L"就绪":current->locked?L"文件名已加密，点击解压后输入密码":to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes)+(current->seven?L"     panZip 7Z 解码":current->rar?L"     panZip RAR 读取":current->fast?L"     ZIP 并行解压":current->tar?L"     流式解压":current->native?L"     直接读取":L"     兼容模式"));
 }
 void controls(){
  for(auto b:buttons){
   int i=GetDlgCtrlID(b);bool needs=i==EXTRACT||i==TEST||i==SCAN||i==VIEW||i==ARCHIVE_MENU;
-  EnableWindow(b,i==CANCELJOB?busy:!busy&&(!needs||current!=nullptr));
+  bool active=i==CANCELJOB?busy:!busy&&(!needs||current!=nullptr);
+  if(i==OPEN&&reading)active=!cancelTask;
+  EnableWindow(b,active);
  }
- if(listBox){EnableWindow(query,!busy&&current!=nullptr);EnableWindow(listBox,!busy);}
+ if(listBox){EnableWindow(query,(!busy||browsing())&&current);EnableWindow(listBox,!busy||browsing());}
  layout();
+}
+void displayArchive(shared_ptr<Archive> a,int order=-1,const S& filter={}){
+ current=std::move(a);sortKey=order;
+ SetWindowTextW(win,current?(current->file.filename().wstring()+L"  -  panZip").c_str():L"panZip");
+ if(query&&field(query)!=filter)SetWindowTextW(query,filter.c_str());else refresh();
+}
+void showFirstPage(WPARAM id){
+ if(!busy||!reading||reading->id!=id||cancelTask||reading->shown)return;
+ shared_ptr<Archive> page;
+ {lock_guard hold(reading->guard);page=std::move(reading->pending);}
+ if(!page)return;
+ reading->previous=current;reading->order=sortKey;
+ if(query)reading->filter=field(query);
+ reading->shown=true;
+ displayArchive(std::move(page));controls();
+ setStatus(browseStatus());
 }
 void begin(S name,function<void(Result&)> fn){
  if(busy)return;
  cancelTask=false;doneBytes=0;totalBytes=0;workers=0;resumable=false;
- action=name;started=GetTickCount64();
+ action=name;started=GetTickCount64();transferSpeed={started,0};
  task=jthread([fn]( ){
   auto result=make_unique<Result>();
   try{fn(*result);}catch(...){result->error=failure();}
-  PostMessageW(win,FINISHED,0,(LPARAM)result.release());
+  if(PostMessageW(win,FINISHED,0,(LPARAM)result.get()))result.release();
  });
  busy=true;setStatus(name+L"…");
  if(!shellTask)controls();
  SendMessageW(progress,PBM_SETPOS,0,0);SetTimer(win,1,130,nullptr);
 }
+void command(int id);
+void load(P p,int cp=0);
 void finish(Result* item){
  unique_ptr<Result> r(item);task.join();KillTimer(win,1);SendMessageW(progress,PBM_SETMARQUEE,FALSE,0);
  SetWindowLongPtrW(progress,GWL_STYLE,GetWindowLongPtrW(progress,GWL_STYLE)&~PBS_MARQUEE);busy=false;
@@ -187,9 +230,24 @@ void finish(Result* item){
   if(!r->error.empty()&&!cancelTask&&r->error!=L"操作已取消")warning(r->error);
   DestroyWindow(win);return;
  }
- if(r->opened&&!r->error.size()){
-  current=r->opened;SetWindowTextW(win,(current->file.filename().wstring()+L"  -  panZip").c_str());
-  sortKey=-1;if(query&&GetWindowTextLengthW(query))SetWindowTextW(query,L"");else refresh();
+ auto scan=std::move(reading);
+ if(scan&&(cancelTask||!r->opened||!r->error.empty())){
+  // 首屏仅供浏览，取消或后续校验失败必须撤回；先回收旧任务，再打开新的文件。
+  if(scan->shown)displayArchive(std::move(scan->previous),scan->order,scan->filter);
+  controls();
+  bool cancelled=cancelTask.exchange(false);
+  if(scan->after==DirectoryRead::Exit){PostMessageW(win,WM_CLOSE,0,0);return;}
+  if(scan->after==DirectoryRead::Home){command(CLEAR);return;}
+  if(!scan->next.empty()){load(std::move(scan->next));return;}
+  if(cancelled){setStatus(L"已取消读取");return;}
+ }else if(r->opened&&r->error.empty()){
+  if(scan&&scan->shown){
+   // 兼容引擎可能返回不同的顺序或文件名，只有首屏完全对应才沿用选中项。
+   auto& all=r->opened->files;
+   bool same=current->files.size()<=all.size()&&equal(current->files.begin(),current->files.end(),
+      all.begin(),[](auto& a,auto& b){return a.name==b.name&&a.dir==b.dir&&a.size==b.size;});
+   current=r->opened;refresh(same);
+  }else displayArchive(r->opened);
  }
  controls();
  if(!r->error.empty()){setStatus(r->msg.empty()?action+L"未完成":r->msg);if(!cancelTask&&r->error!=L"操作已取消")warning(r->error);return;}
@@ -227,8 +285,22 @@ void finish(Result* item){
   }
  }
 }
-void load(P p,int cp=0){
- begin(L"读取目录",[p,cp](Result& r){r.opened=make_shared<Archive>(inspect(p,cp));});
+void load(P p,int cp){
+ if(busy){
+  if(reading&&reading->after==DirectoryRead::Stay){reading->next=std::move(p);command(CANCELJOB);}
+  return;
+ }
+ static WPARAM serial=0;
+ auto scan=make_shared<DirectoryRead>();scan->id=++serial;reading=scan;
+ try{
+  begin(L"读取目录",[p,cp,scan](Result& r){
+   BrowsePage first{[&](shared_ptr<Archive> page){
+    {lock_guard hold(scan->guard);scan->pending=std::move(page);}
+    PostMessageW(win,FirstPage,scan->id,0);
+   }};
+   r.opened=make_shared<Archive>(inspect(p,cp,{},&first));
+  });
+ }catch(...){reading.reset();throw;}
 }
 void packPlan(const vector<P>& src,const packing::Plan& plan,Result& r,bool openAfter=true){
  if(!plan.separate){
@@ -307,7 +379,6 @@ void recoverDialog(){
   auto result=repairZip(p,parent);r.path=result.path;r.msg=L"已恢复 "+to_wstring(result.good)+L" 个，跳过 "+to_wstring(result.failed)+L" 个";
  });
 }
-void command(int id);
 constexpr int encodings[]={0,936,65001,932};
 HMENU buildMenu(const vector<pair<int,S>>& items,const P& shellDir={}){
  HMENU menu=CreatePopupMenu();
@@ -349,7 +420,8 @@ void popup(vector<pair<int,S>> items,POINT pt){
  int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,win,nullptr);DestroyMenu(menu);if(id)command(id);
 }
 void dropped(vector<P> files){
- if(files.empty()||busy)return;
+ if(files.empty())return;
+ if(busy){if(reading&&files.size()==1&&menu::archive(files[0])&&!fs::is_directory(files[0]))load(files[0]);return;}
  bool archives=all_of(files.begin(),files.end(),[](auto& p){return menu::archive(p)&&!fs::is_directory(p);});
  if(archives)files=volumes::group(files);
  if(archives&&files.size()==1)load(files[0]);else if(archives)batch(files,false);else compressFiles(files,false);
@@ -428,7 +500,10 @@ void showUpdateProgress(){
 }
 void command(int id){
  if(id==CANCELJOB&&busy){cancelTask=true;setStatus(L"正在取消…");return;}
- if(busy)return;
+ if(busy){
+  if(reading&&id==CLEAR&&reading->after!=DirectoryRead::Exit){reading->after=DirectoryRead::Home;command(CANCELJOB);}
+  if(!(reading&&id==OPEN&&!cancelTask)&&!(browsing()&&id==FINDITEM))return;
+ }
  if(id>=THREAD_BASE&&id<=THREAD_BASE+int(fengzip::maxThreads)){
   requestedThreads=id-THREAD_BASE;
   setStatus(requestedThreads?L"ZIP 解压和测试最多使用 "+to_wstring(requestedThreads)+L" 个工作线程":L"ZIP 解压线程已设为自动");
@@ -731,12 +806,12 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(h->hwndFrom!=listBox)break;
   if(h->code==LVN_GETDISPINFOW&&current){
    auto& item=((NMLVDISPINFOW*)b)->item;
-   if(item.iItem<0||item.iItem>=(int)visible.size())return 0;
+   if(item.iItem<0||item.iItem>=(int)visible.size()||size_t(visible[item.iItem])>=current->files.size())return 0;
    auto& e=current->files[visible[item.iItem]];S s;
    switch(item.iSubItem){
     case 0:if(e.enc)s=L"◆  ";s+=entryLeaf(e.name);break;
     case 1:if(!e.dir)s=sizeText(e.size);break;
-    case 2:if(!e.dir)s=e.sharedPacked?L"整组压缩":sizeText(e.packed);break;
+    case 2:if(!e.dir&&!browsing())s=e.sharedPacked?L"整组压缩":sizeText(e.packed);break;
     case 3:s=e.stamp;break;case 4:s=e.dir?L"文件夹":e.method;break;
     case 5:s=P(e.name).parent_path().wstring();break;
    }
@@ -770,7 +845,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
     SetBkMode(dc,TRANSPARENT);SetTextColor(dc,appearance::color(RGB(61,76,89),appearance::text));auto old=SelectObject(dc,big);
     if(!current)DrawIconEx(dc,cx-px(26),cy-px(70),logo,px(52),px(52),0,nullptr,DI_NORMAL);
     RECT row{0,cy-px(6),rc.right,cy+px(24)};
-    auto label=!current?L"将文件拖到这里":current->locked?L"压缩包的目录已加密":current->files.empty()?L"空压缩包":L"没有匹配的文件";
+    auto label=!current?L"将文件拖到这里":browsing()?L"继续搜索其余目录…":current->locked?L"压缩包的目录已加密":current->files.empty()?L"空压缩包":L"没有匹配的文件";
     DrawTextW(dc,label,-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
     SelectObject(dc,body);SetTextColor(dc,appearance::color(RGB(104,116,128),appearance::muted));OffsetRect(&row,0,px(32));
     DrawTextW(dc,!current?L"拖入压缩包查看内容，拖入文件或文件夹创建压缩包":current->locked?L"点击“解压到”并输入密码":L"",-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
@@ -778,6 +853,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    }
    return CDRF_DODEFAULT;
   }
+  if(busy)return 0;
   if(h->code==LVN_COLUMNCLICK){auto key=((NMLISTVIEW*)b)->iSubItem;ascending=sortKey!=key||!ascending;sortKey=key;refresh();}
   if(h->code==LVN_BEGINDRAG){dragSelection();return 0;}
   if(h->code==NM_DBLCLK){if(!current)command(OPEN);else if(!selection().empty())command(VIEW);}
@@ -814,17 +890,25 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   updates::checker.start(w,false);return 0;
  }
  if(busy){
-  U n=doneBytes,t=totalBytes;double sec=(GetTickCount64()-started)/1000.;int pc=t?int(n*100.0/t):0;
+  U n=doneBytes,t=totalBytes,now=GetTickCount64();double sec=(now-started)/1000.;int pc=t?int(n*100.0/t):0;
+  bool queued=diskTasks::waiting,canResume=resumable,checking=canResume&&savedProgress.checking;
+  U written=n-(canResume?min(n,savedProgress.reusedBytes.load()):0);
+  auto speed=transferSpeed.sample(now,written,queued||checking||!workers||!t);
   wchar_t buf[96];swprintf(buf,96,L"   %.1f 秒",sec);
   S msg=action+L"…"+buf;
   if(workers&&t){
    if(shellTask)msg+=L"    "+to_wstring(pc)+L"%    "+sizeText(n)+L" / "+sizeText(t);
-   else msg+=L"    "+to_wstring(workers.load())+L" 线程    "+to_wstring(pc)+L"%    "+sizeText(n)+L" / "+sizeText(t)+L"     "+sizeText(U(n/max(sec,0.01)))+L"/s";
+   else{
+    msg+=L"    "+to_wstring(workers.load())+L" 线程    "+to_wstring(pc)+L"%    "+sizeText(n)+L" / "+sizeText(t);
+    if(speed)msg+=L"     "+sizeText(speed)+L"/s";
+   }
   }
-  if(resumable){
-   if(savedProgress.checking)msg=L"正在校验已有文件    已复用 "+to_wstring(savedProgress.reused.load())+L" 个";
+  if(canResume){
+   if(checking)msg=L"正在校验已有文件    已复用 "+to_wstring(savedProgress.reused.load())+L" 个";
    else msg+=L"    可续解";
   }
+  if(browsing())msg=browseStatus();
+  if(queued)msg=diskTasks::message;
   setStatus(cancelTask?L"正在取消…":msg);
   auto style=GetWindowLongPtrW(progress,GWL_STYLE);bool rolling=!workers||!t;
   if(bool(style&PBS_MARQUEE)!=rolling){
@@ -834,6 +918,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(!rolling)SendMessageW(progress,PBM_SETPOS,pc,0);
   if(shellTask&&!cancelTask&&sec>=0.5&&IsWindowEnabled(w)&&!IsWindowVisible(w))ShowWindow(w,SW_SHOWNOACTIVATE);
  }return 0;
+ case FirstPage:showFirstPage(a);return 0;
  case FINISHED:
   finish((Result*)b);
   if(!busy&&!shellTask&&!updateNotice.empty()){
@@ -841,6 +926,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   return 0;
  case WM_CLOSE:
+  if(reading)reading->after=DirectoryRead::Exit;
   if(busy){command(CANCELJOB);return 0;}
   if(updates::checker.downloading()){
    int answer=chooseAction(w,L"panZip 更新",L"更新还在下载",L"现在退出会取消这次更新。",

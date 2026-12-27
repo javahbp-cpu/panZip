@@ -28,7 +28,7 @@ inline S fileName(string_view raw,bool utf,string_view unicode){
  if(used||n!=int(raw.size())||roundtrip!=raw)return {};
  return name;
 }
-inline optional<Archive> read(const P& file){
+inline optional<Archive> read(const P& file,BrowsePage* page=nullptr){
  Archive a;a.file=file;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);
  if(a.diskSize<22||a.diskSize>INT64_MAX)return {};
  ifstream in(file,ios::binary);
@@ -53,16 +53,27 @@ inline optional<Archive> read(const P& file){
   count=qword(record+32);bytes=qword(record+40);offset=qword(record+48);
  }
  if(!count||count>524288||bytes>(64u<<20)||bytes<46*count||bytes>limit||offset!=limit-bytes)return {};
- vector<unsigned char> buf(size_t(bytes),0);
- if(!in.seekg(streamoff(offset)).read(reinterpret_cast<char*>(buf.data()),streamsize(bytes)))return {};
+ auto buf=make_unique_for_overwrite<unsigned char[]>(size_t(bytes));
+ if(!in.seekg(streamoff(offset)))return {};
+ // 大目录先读一小段，首屏交给窗口后再分块读完。普通解压和测试仍一次读全。
+ size_t loaded=0;
+ bool first=page&&count>BrowsePage::rows;
+ auto ensure=[&](size_t end){
+  if(end>bytes)return false;
+  if(end<=loaded)return true;
+  size_t chunk=first?64u<<10:page?1u<<20:size_t(bytes);
+  size_t next=min(size_t(bytes),max(end,loaded+chunk));
+  if(!in.read(reinterpret_cast<char*>(buf.get()+loaded),streamsize(next-loaded)))return false;
+  loaded=next;return true;
+ };
  a.files.reserve(count);vector<S> names;names.reserve(count);size_t pos=0;
  for(unsigned i=0;i<count;++i){
   checkpoint();
-  if(buf.size()-pos<46)return {};
-  auto p=buf.data()+pos;
+  if(!ensure(pos+46))return {};
+  auto p=buf.get()+pos;
   unsigned flags=word(p+8),method=word(p+10),n=word(p+28),extra=word(p+30);
   if(dword(p)!=0x02014b50||(flags&~0x80eu)||(method!=0&&method!=8)||!n||
-     n+extra>buf.size()-pos-46||word(p+32)||word(p+34))return {};
+     !ensure(pos+46+n+extra)||word(p+32)||word(p+34))return {};
   Entry e;e.offset=dword(p+42);e.packed=dword(p+20);e.size=dword(p+24);
   string_view raw(reinterpret_cast<const char*>(p+46),n),unicode;
   bool needs64=e.size==UINT32_MAX||e.packed==UINT32_MAX||e.offset==UINT32_MAX;
@@ -117,8 +128,9 @@ inline optional<Archive> read(const P& file){
    e.stamp=stamp;
   }
   a.bytes+=e.size;a.files.push_back(std::move(e));pos+=46+n+extra;
+  if(first&&a.files.size()==BrowsePage::rows){page->offer(a);first=false;}
  }
- if(pos!=buf.size())return {};
+ if(pos!=bytes)return {};
  sort(names.begin(),names.end());
  if(adjacent_find(names.begin(),names.end())!=names.end())return {};
  a.fast=true;return a;

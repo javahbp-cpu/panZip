@@ -14,29 +14,11 @@ inline void regular(const P& file){
  check(attrs!=INVALID_FILE_ATTRIBUTES,L"缺少 RAR 分卷或无法读取："+file.filename().wstring());
  check(!(attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)),L"RAR 分卷不能是文件夹或链接。");
 }
-inline Archive inspect(const P& path,int cp,Key key,unsigned parts){
+inline Archive inspect(const P& path,int cp,Key key,unsigned parts,BrowsePage* page=nullptr){
  Archive a;a.file=path;a.cp=cp;a.key=key;
  auto index=make_shared<fengzip::rar::Archive>();
- auto open=rarCrypto::session(key);
- try{
-  do{
-   auto file=volumeName(path,index->volumes);regular(file);
-   auto size=fs::file_size(file);auto modified=fs::last_write_time(file);
-   if(!index->volumes){a.diskSize=size;a.modified=modified;}
-   a.rarVolumes.emplace_back(size,modified);
-   ifstream in(file,ios::binary);check(bool(in),L"无法读取 RAR 文件。");
-   fengzip::rar::appendVolume(*index,in,size,checkpoint,open);
-  }while(index->more);
-  if(parts)check(parts>1&&parts==index->volumes,L"RAR 分卷数与目录不符，请检查分卷是否齐全。");
- }catch(const fengzip::rar::Locked&){a.locked=true;return a;}
- catch(const fengzip::rar::Invalid&){
-  if(index->headerEncrypted)throw S(L"RAR 密码不正确或加密目录已损坏。");
-  throw;
- }
- a.bytes=index->total;
- a.files.reserve(index->files.size());
  set<S> names;
- for(auto& f:index->files){
+ auto append=[&](fengzip::rar::Item& f){
   checkpoint();Entry e;e.enc=f.crypt.enabled;
   if(f.unicode.empty()){
    // RAR5 和带 Unicode 标记的旧包固定按 Unicode 读取。
@@ -62,7 +44,34 @@ inline Archive inspect(const P& path,int cp,Key key,unsigned parts){
    e.stamp=text;
   }
   a.files.push_back(std::move(e));
+ };
+ auto poll=[&]{
+  checkpoint();
+  // 分卷的最后一项还可能追加数据，等下一项出现后才把已完整的首屏交给窗口。
+  if(page&&a.files.empty()&&index->files.size()>BrowsePage::rows){
+   for(size_t i=0;i<BrowsePage::rows;i++)append(index->files[i]);
+   page->offer(a);
+  }
+ };
+ auto open=rarCrypto::session(key);
+ try{
+  do{
+   auto file=volumeName(path,index->volumes);regular(file);
+   auto size=fs::file_size(file);auto modified=fs::last_write_time(file);
+   if(!index->volumes){a.diskSize=size;a.modified=modified;}
+   a.rarVolumes.emplace_back(size,modified);
+   ifstream in(file,ios::binary);check(bool(in),L"无法读取 RAR 文件。");
+   fengzip::rar::appendVolume(*index,in,size,poll,open);
+  }while(index->more);
+  if(parts)check(parts>1&&parts==index->volumes,L"RAR 分卷数与目录不符，请检查分卷是否齐全。");
+ }catch(const fengzip::rar::Locked&){a.files.clear();a.locked=true;return a;}
+ catch(const fengzip::rar::Invalid&){
+  if(index->headerEncrypted)throw S(L"RAR 密码不正确或加密目录已损坏。");
+  throw;
  }
+ a.bytes=index->total;
+ a.files.reserve(index->files.size());
+ for(size_t i=a.files.size();i<index->files.size();++i)append(index->files[i]);
  a.rar=std::move(index);return a;
 }
 // 单卷、非固实 RAR5 的各文件互不依赖。按原始顺序分段，避免逐文件抢任务和来回寻道。

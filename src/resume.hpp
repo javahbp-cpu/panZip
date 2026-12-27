@@ -150,7 +150,15 @@ inline P run(const Archive& a,const P& parent,Progress& progress,menu::Action ou
   check(!meta.nFileSizeHigh&&meta.nFileSizeLow==stamp.size(),changed);
   string saved(stamp.size(),0);readExact(lock,saved.data(),DWORD(saved.size()));check(saved==stamp,changed);
  }
- fs::create_directory(data);directory(data);
+ diskTasks::Lease lease;
+ lease.acquire(parent,a.bytes);
+ if(a.bytes>=bulkZipBytes){
+  // 排队时由清单锁保护同一续解任务，轮到本任务后重新检查目录和剩余空间。
+  directory(parent);directory(root);
+  if(fresh)outputFiles::space(a.bytes,fs::space(parent).available);
+ }
+ bool created=fs::create_directory(data);directory(data);
+ check(!fresh||created,L"续解目录已变化，请更换保存位置。");
  ZipPartial partial;partial.reused=&progress.reusedBytes;
  if(!fresh){
   progress.checking=true;
@@ -160,6 +168,7 @@ inline P run(const Archive& a,const P& parent,Progress& progress,menu::Action ou
   outputFiles::space(a.bytes-doneBytes.load()-partial.total,fs::space(parent).available);
  }
  fastExtract(a,pending,data,false,&partial);
+ lease.release();
  checkpoint();
  bool skipped=false;
  outputFiles::Ask decide;
