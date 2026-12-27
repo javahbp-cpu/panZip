@@ -43,7 +43,13 @@ struct StreamDisk {
  }
  // Windows 延迟回写时，零星的元数据不能代表可持续写速，先按可用内存探测。
  U window()const{
-  if(pacer.busy)return max<U>(pacer.chunk,pacer.limit-pacer.limit/4);
+  // 缓存成批回写会短时排队。先让出一次读请求的时间，避免每次都停下来排空四分之一窗口。
+  if(pacer.busy){
+   U reserve=pacer.limit/4;
+   if(!pacer.pressure&&!pacer.stalls&&!pacer.slowSeconds)
+    reserve=U(min(double(reserve),pacer.bandwidth*pacer.readBudget()));
+   return max<U>(pacer.chunk,pacer.limit-reserve);
+  }
   if(pacer.pressure||pacer.stalls||pacer.bandwidth*pacer.period>=pacer.chunk)
    return pacer.limit;
   return pacer.memoryCap;
@@ -130,9 +136,9 @@ struct StreamOutput {
    if(direct){
     // 机械盘按文件分块，只有最后一块可以补齐扇区并截回实际长度。
     auto size=a.files[i].size;
-    check(n<=size-offset&&(n==ZipWritePacer::chunk||n==size-offset),L"解压文件分块长度不符。");
+    check(n<=size-offset&&n<=ZipWritePacer::streamBlock&&(n==ZipWritePacer::streamBlock||n==size-offset),L"解压文件分块长度不符。");
     offset+=n;
-    return writeZipBlock(disk->queue,disk->pacer,dest,data,DWORD(n),true,offset==size?size:0);
+    return writeZipBlock(disk->queue,disk->pacer,dest,data,DWORD(n),true,offset==size?size:0,true);
    }
    if(disk)return disk->write(dest,data,n);
    DWORD count=0;
@@ -231,7 +237,7 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
   // 同一时间只推进一个解码流。按文件切分后，由单个后台线程按顺序写盘。
   // 暂停期间任一端失败，都要唤醒另一端再等待线程退出。
   auto poll=[&]{disk->queue.checkRun();};
-  streamFilePipeline<ZipWritePacer::chunk>([&](const auto& send){
+  streamFilePipeline<ZipWritePacer::streamBlock>([&](const auto& send){
    if(a.rar)rarWin::extract(in,a,selected,send,poll);
    else fengzip::seven::extract(in,*a.seven,selected,send,poll);
   },ref(out),true,poll,[&](exception_ptr e){disk->queue.fail(e);});

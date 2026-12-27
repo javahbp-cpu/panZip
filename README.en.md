@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
-  Windows x64 · 3.90 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.2.0 release notes and SHA-256</a> · <a href="./benchmarks/README.md#streams">RAR5 and 7Z benchmarks</a>
+  Windows x64 · 3.90 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.2.1 release notes and SHA-256</a> · <a href="./benchmarks/README.md#tuning">7Z and ZIP benchmarks</a>
 </p>
 
 <p align="center">
@@ -169,11 +169,11 @@ Drop files into the new archive dialog to combine them. Check **分别压缩** f
 
 ## Benchmarks
 
-### Large RAR5 and 7Z archives in panZip 3.2.0
+### Extraction in panZip 3.2.1
 
-On our 2.25 GiB RAR5 sample, extraction between two SSDs took 2.08 seconds, down from 3.38 seconds. When extracting to a hard drive, sequential writes reduced the longest observed wait for a separate read from 517 ms to 38 ms.
+Our 7Z archive expands to 144 files totaling 2.25 GiB. Across three runs per version, median extraction time between two SSDs fell from 2.43 seconds in 3.2.0 to **1.94 seconds** in 3.2.1. Both versions took about 16.5 seconds when writing to a hard drive.
 
-[Large RAR5 and 7Z benchmarks](./benchmarks/README.md#streams) · [RAR5 results for 3.1.1](./benchmarks/README.md#rar)
+[Read latency, 12,000 small files and a 20 GiB ZIP](./benchmarks/README.md#tuning)
 
 ### ZIP and 7Z results for panZip 3.1.0
 

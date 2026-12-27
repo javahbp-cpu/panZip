@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
-  Windows x64 · 3.90 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.2.0 说明与校验值</a> · <a href="./benchmarks/README.md#streams">RAR5 和 7Z 实测</a>
+  Windows x64 · 3.90 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.2.1 说明与校验值</a> · <a href="./benchmarks/README.md#tuning">7Z 和 ZIP 实测</a>
 </p>
 
 <p align="center">
@@ -169,11 +169,11 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 ## 压缩和解压实测
 
-### panZip 3.2.0 解压大 RAR5 和 7Z
+### panZip 3.2.1 解压实测
 
-同一份解压后 2.25 GiB 的 RAR5，在两块固态盘之间解压，用时从 3.38 秒降到 2.08 秒。写入机械盘时，panZip 按顺序写，测试中其他程序读盘的最长等待从 517 毫秒降到 38 毫秒。
+同一个 7Z 包，解压后有 144 个文件，共 2.25 GiB。从一块固态盘解压到另一块，两版各测三轮，用时中位数从 3.2.0 的 2.43 秒降到 **1.94 秒**。写到机械盘时，两版都在 16.5 秒左右。
 
-[查看 RAR5 和 7Z 大包实测](./benchmarks/README.md#streams) · [3.1.1 的 RAR5 实测](./benchmarks/README.md#rar)
+[查看读盘延迟、1.2 万个小文件和 20 GiB ZIP 的测试结果](./benchmarks/README.md#tuning)
 
 ### panZip 3.1.0 的 ZIP 和 7Z 实测
 

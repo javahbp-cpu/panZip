@@ -178,6 +178,12 @@ struct ZipWritePacer:ZipDiskModel {
  }
  // 单路直写已限制并发。按当前盘的服务时长调节块长，避免慢读后长时间消耗小块写入。
  DWORD block=chunk;
+ // 单路机械盘流式输出。两块能在正常读延迟预算的三分之一内写完时，合并一次请求。
+ static constexpr DWORD streamBlock=2*chunk;
+ bool mergeStreamBlocks()const{
+  return !fast&&volume.h&&retry==Clock::time_point{}&&!busy&&!pressure&&!stalls&&!last.QueueDepth&&
+         serviceRate*readBudget()>=3*streamBlock;
+ }
  double debt=0,serviceSeconds=0,serviceRate=0,recovery=0;
  U serviceBytes=0;
  Clock::time_point served{};
@@ -351,7 +357,7 @@ struct ZipDiskPriority {
 };
 // 可用于完整的小条目或流式大文件。只有最后一块允许补零并截回精确长度。
 inline void writeZipBlock(ZipWriteQueue& queue,ZipWritePacer& pacer,HANDLE dest,const unsigned char* data,
-                          DWORD bytes,bool direct,U totalSize){
+                          DWORD bytes,bool direct,U totalSize,bool stream=false){
   auto roundUp=[&](DWORD n){return ((n+pacer.sector-1)/pacer.sector)*pacer.sector;};
   ZipDiskPriority priority;
   for(DWORD offset=0;offset<bytes;){
@@ -361,6 +367,10 @@ inline void writeZipBlock(ZipWriteQueue& queue,ZipWritePacer& pacer,HANDLE dest,
    if(direct){
     pacer.refresh();
     priority.update(pacer.deferWrites());
+    // 只有页对齐的完整块能合并。尾部和未对齐地址仍用原来的 512 KiB 中转页。
+    if(stream&&bytes-offset>=pacer.streamBlock&&
+       reinterpret_cast<uintptr_t>(data+offset)%pacer.pageAlignment==0&&pacer.mergeStreamBlocks())
+     n=pacer.streamBlock;
     // 尾块填零到扇区边界，写完后恢复 ZIP 的精确长度。
     DWORD count=roundUp(n);
     // 同步写入期间队列仍持有原缓冲，只有尾块补零或地址未对齐时才中转。

@@ -32,7 +32,7 @@ void testLogo(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.2.0"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.2.1"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -548,6 +548,37 @@ void testComparison(const P& root){
 }
 void testUndo(const P& root){
  using namespace undo;
+ {
+  // 跨过一个整批，验证目录顺序、逐文件身份以及未提交时回滚。
+  auto folder=root/L"many",target=root/L"saved";
+  fs::create_directories(folder/L"nested");
+  for(int i=0;i<2050;++i)ofstream(folder/L"nested"/to_wstring(i))<<i;
+  Session session(L"many.zip");
+  {
+   Pending pending(folder,target);
+   const auto& entries=session.record.items;
+   check(!session.disabled&&entries.size()==2052&&entries[0].dest==target&&
+         entries[1].dest==target/L"nested",L"large undo order");
+   for(size_t i=2;i<entries.size();++i){
+    const auto& item=entries[i];
+    auto file=folder/item.dest.lexically_relative(target);
+    check(!item.stamp.directory()&&item.stamp.same(snapshot(file)),L"undo identity after batching");
+   }
+  }
+  check(session.record.items.empty(),L"uncommitted undo batch rollback");
+  vector<Capture> batch;
+  for(size_t i=0;i<300;++i)batch.push_back({i,folder/L"nested"/to_wstring(i)});
+  vector<Item> stamps(batch.size());
+  captureFiles(stamps,batch,4);
+  for(auto& file:batch)check(stamps[file.index].stamp.same(snapshot(file.path)),L"parallel undo identity");
+  fs::create_hard_link(folder/L"nested"/L"9",root/L"extra-link");
+  bool rejectedBatch=false;
+  try{captureFiles(stamps,batch,4);}catch(const S&){rejectedBatch=true;}
+  check(rejectedBatch,L"parallel undo rejects hard links");
+  Pending unsafe(folder,target);
+  check(session.disabled&&session.record.items.empty(),L"reject unsafe undo batch");
+ }
+
  auto src=root/L"undo-src",dst=root/L"undo-output";
  fs::create_directories(src/L"子目录");fs::create_directory(dst);
  for(auto file:{L"unchanged",L"edited",L"linked",L"swapped",L"子目录/keep"})ofstream(src/file)<<"original";

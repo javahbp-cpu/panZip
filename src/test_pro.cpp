@@ -43,14 +43,23 @@ void testStreamDisk(const P& dir){
  constexpr size_t chunk=ZipWritePacer::chunk;
  Archive a;
  auto rar=make_shared<fengzip::rar::Archive>();a.rar=rar;
- string bytes(2*chunk+19,0);
+ string bytes(4*chunk+19,0);
  for(size_t i=0;i<bytes.size();++i)bytes[i]=char(i*17+i/19);
- for(auto n:{0u,17u,4095u,4096u,unsigned(chunk-1),unsigned(chunk),unsigned(chunk+1),unsigned(bytes.size())}){
+ for(auto n:{0u,17u,4095u,4096u,unsigned(chunk-1),unsigned(chunk),unsigned(chunk+1),unsigned(2*chunk-1),unsigned(2*chunk),unsigned(2*chunk+1),unsigned(bytes.size())}){
   Entry e;e.size=n;e.name=to_wstring(n);a.files.push_back(e);rar->files.emplace_back();
  }
  for(int mode:{0,1,2}){
   StreamDisk disk(path);
   disk.pacer.fast=mode==1;
+  disk.pacer.serviceRate=200*disk.pacer.MiB;
+  if(!mode&&disk.pacer.volume.h){
+   disk.pacer.last.QueueDepth=0;
+   check(disk.pacer.mergeStreamBlocks(),L"merge on idle spindle");
+   disk.pacer.busy=true;check(!disk.pacer.mergeStreamBlocks(),L"no merge on busy spindle");
+   disk.pacer.busy=false;disk.pacer.serviceRate=40*disk.pacer.MiB;
+   check(!disk.pacer.mergeStreamBlocks(),L"slow spindle keeps short requests");
+   disk.pacer.serviceRate=200*disk.pacer.MiB;
+  }
   if(mode==2)disk.pacer.volume.close();
   StreamOutput sink{a,path,false,nullptr,&disk};
   doneBytes=0;U total=0;
@@ -65,7 +74,7 @@ void testStreamDisk(const P& dir){
    }
   };
   if(disk.pacer.fast)sendFiles(ref(sink));
-  else streamFilePipeline<chunk>(sendFiles,ref(sink),true,[&]{disk.queue.checkRun();},
+  else streamFilePipeline<ZipWritePacer::streamBlock>(sendFiles,ref(sink),true,[&]{disk.queue.checkRun();},
                                   [&](exception_ptr e){disk.queue.fail(e);});
   sink.close();check(doneBytes==total,L"stream progress counted once");
   for(auto& e:a.files){
@@ -80,8 +89,11 @@ void testStreamDisk(const P& dir){
  check(disk.window()==model.memoryCap,L"stream cold start uses free memory");
  model.bandwidth=40*model.MiB;model.resize();
  check(disk.window()==100*model.MiB,L"stream window follows physical bandwidth");
- model.busy=true;check(disk.window()==75*model.MiB,L"shrink stream window on queue growth");
- model.busy=false;model.memory(8u<<20);
+ model.busy=true;
+ check(disk.window()==100*model.MiB-U(model.bandwidth*model.readBudget()),L"brief burst reserves one read budget");
+ model.slowSeconds=model.period;
+ check(disk.window()==75*model.MiB,L"shrink stream window on queue growth and slow reads");
+ model.busy=false;model.slowSeconds=0;model.memory(8u<<20);
  check(disk.window()==chunk,L"one block on very low memory");
  bool cancelled=false;
  cancelTask=true;

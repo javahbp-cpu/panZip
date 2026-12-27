@@ -63,6 +63,29 @@ struct Session{
  }
  void disable(){disabled=true;record.items.clear();}
 };
+// 先分配好本批记录，再由各线程填入各自的文件标识。撤销依赖原有的目录遍历顺序。
+struct Capture{size_t index;P path;};
+inline void captureFiles(vector<Item>& items,const vector<Capture>& files,unsigned count){
+ auto capture=[&](const Capture& f){checkpoint();items[f.index].stamp=snapshot(f.path);};
+ if(count<2||files.size()<256){
+  for(const auto& file:files)capture(file);
+  return;
+ }
+ atomic_size_t next=0;atomic_bool failed=false;exception_ptr failure;
+ auto worker=[&]{
+  try{
+   ZipBackground background(true);
+   while(!failed){
+    auto i=next++;if(i>=files.size())break;
+    capture(files[i]);
+   }
+  }catch(...){if(!failed.exchange(true))failure=current_exception();}
+ };
+ vector<jthread> threads;
+ for(unsigned i=1;i<count;++i)threads.emplace_back(worker);
+ worker();threads.clear();
+ if(failure)rethrow_exception(failure);
+}
 struct Pending{
  Session* session=current;
  size_t first=0;
@@ -72,16 +95,28 @@ struct Pending{
   auto& items=session->record.items;first=items.size();
   try{
    valid(local(dest));
-   auto add=[&](const P& path,const P& target){
+   auto add=[&](const P& target){
     session->bytes+=target.native().size()*2+68;
     valid(session->bytes<=localData::maxBytes&&items.size()<100000&&target.native().size()<=32767);
-    items.push_back({target,snapshot(path)});
+    items.push_back({target});
    };
-   add(from,dest);
+   add(dest);items[first].stamp=snapshot(from);
    if(items[first].stamp.directory()){
+    vector<Capture> files;
+    unsigned count=0;
+    auto flush=[&]{
+     if(!count)count=files.size()>=256&&zipFastSeek(from)?
+      clamp(thread::hardware_concurrency(),1u,4u):1u;
+     captureFiles(items,files,count);files.clear();
+    };
     for(auto& entry:fs::recursive_directory_iterator(from)){
-     checkpoint();add(entry.path(),dest/entry.path().lexically_relative(from));
+     checkpoint();add(dest/entry.path().lexically_relative(from));
+     // 进入子目录前先检查目录本身，不能延迟到遍历完成之后。
+     if(entry.is_directory())items.back().stamp=snapshot(entry.path());
+     else files.push_back({items.size()-1,entry.path()});
+     if(files.size()==2048)flush();
     }
+    if(!files.empty())flush();
    }
   }catch(...){session->disable();checkpoint();}
  }

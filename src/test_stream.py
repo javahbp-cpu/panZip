@@ -140,3 +140,33 @@ with TemporaryDirectory(dir=base/'build', prefix='zip-stream-') as tmp:
         for member in z.namelist():
             assert (target/'mixed'/member).read_bytes() == z.read(member)
     print('mixed Store, BZip2 and LZMA ZIP with resume PASS')
+    # Long first spans use the individual reader. The rest fit into shared read windows.
+    tiny = root/'tiny.zip'
+    with zipfile.ZipFile(tiny, 'w') as z:
+        for i in range(257):
+            info = zipfile.ZipInfo(f'条目{i}.bin')
+            info.compress_type = zipfile.ZIP_DEFLATED if i % 2 else zipfile.ZIP_STORED
+            with z.open(info, 'w', force_zip64=i % 5 == 0) as out:
+                out.write(rng.randbytes(48000 if i < 16 else (i % 17) * 23))
+        offsets = [item.header_offset for item in z.infolist()]
+    run('--test', tiny)
+    run('--extract', tiny, target)
+    with zipfile.ZipFile(tiny) as z:
+        assert all(z.read(x) == (target/tiny.stem/x).read_bytes() for x in z.namelist())
+    raw = tiny.read_bytes()
+    for label, i in [('method', 137), ('payload', 140), ('extra', 152)]:
+        bad = root/(label+'.zip')
+        data = bytearray(raw)
+        head = offsets[i]
+        if label == 'method':
+            struct.pack_into('<H', data, head+8, zipfile.ZIP_STORED)
+        elif label == 'payload':
+            name, extra = struct.unpack_from('<HH', data, head+26)
+            data[head+30+name+extra] ^= 1
+        else:
+            struct.pack_into('<H', data, head+28, 65535)
+        bad.write_bytes(data)
+        run('--test', bad, ok=False)
+        run('--extract', bad, root/label, ok=False)
+        assert not list((root/label).glob('*'))
+    print('small ZIP batches, local ZIP64, empty files and invalid headers or payloads PASS')

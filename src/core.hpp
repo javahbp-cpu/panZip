@@ -364,6 +364,7 @@ struct ZipReader{
  Handle f;
  unique_ptr<libdeflate_decompressor,decltype(&libdeflate_free_decompressor)> dec{nullptr,libdeflate_free_decompressor};
  unique_ptr<unsigned char[]> in,out;size_t ic=0,oc=0;
+ U windowBase=0,windowBytes=0;
  explicit ZipReader(const P& file):archive(file),f(CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr)){
   check(f.h!=INVALID_HANDLE_VALUE,L"无法读取源文件");
  }
@@ -376,12 +377,25 @@ struct ZipReader{
   void* p=bytes.get();size_t space=capacity;
   return static_cast<unsigned char*>(std::align(alignment,size+1,p,space));
  }
+ static unsigned headerSize(const Entry& e,const unsigned char* head){
+  auto word=[&](int i){return head[i]+256*head[i+1];};
+  check(!memcmp(head,"PK\003\004",4)&&!(word(6)&1)&&word(8)==(e.method==L"Store"?0:8),L"ZIP 文件头不一致，请尝试兼容解压。");
+  return 30+word(26)+word(28);
+ }
+ // 同一线程连续处理相邻小文件，直接复用输入缓冲。跨度过大时逐项读取。
+ void prefetch(U start,U end){
+  windowBytes=0;
+  if(end<=start||end-start>(128u<<10))return;
+  LARGE_INTEGER where;where.QuadPart=start;
+  check(SetFilePointerEx(f,where,nullptr,FILE_BEGIN),L"ZIP 偏移无效");
+  readExact(f,buffer(in,ic,128u<<10,1),DWORD(end-start));
+  windowBase=start;windowBytes=end-start;
+ }
  U position(const Entry& e){
   LARGE_INTEGER where;where.QuadPart=e.offset;
   check(SetFilePointerEx(f,where,nullptr,FILE_BEGIN),L"ZIP 偏移无效");
-  unsigned char head[30];readExact(f,head,30);auto word=[&](int i){return head[i]+256*head[i+1];};
-  check(!memcmp(head,"PK\003\004",4)&&!(word(6)&1)&&word(8)==(e.method==L"Store"?0:8),L"ZIP 文件头不一致，请尝试兼容解压。");
-  where.QuadPart=word(26)+word(28);check(SetFilePointerEx(f,where,nullptr,FILE_CURRENT),L"ZIP 文件头损坏");
+  unsigned char head[30];readExact(f,head,30);
+  where.QuadPart=headerSize(e,head)-30;check(SetFilePointerEx(f,where,nullptr,FILE_CURRENT),L"ZIP 文件头损坏");
   return e.offset+30+where.QuadPart;
  }
  static bool special(const Entry& e){return e.method!=L"Deflate"&&e.method!=L"Store";}
@@ -420,7 +434,7 @@ struct ZipReader{
  // 队列只剩输出空间时，分块读取 Deflate 输入。整项通过长度和 CRC 校验后才交给写线程。
  const unsigned char* readCompact(const Entry& e,size_t alignment,const function<void()>& poll){
   check(e.method==L"Deflate"&&!streaming(e,true),L"ZIP 条目超出缓冲限制。");
-  in.reset();ic=0;
+  in.reset();ic=0;windowBytes=0;
   auto data=buffer(out,oc,e.size,alignment);
   size_t pos=0;
   stream(e,[&](const unsigned char* p,DWORD n){
@@ -439,6 +453,15 @@ struct ZipReader{
   check(!streaming(e),L"此文件需要流式读取。");
   // Store 的队列预算按原始长度计算。分配缓冲前拒绝长度不符的条目。
   if(e.method==L"Store")check(e.size==e.packed,L"ZIP 数据长度不符");
+  if(windowBytes&&alignment==1&&!shareInput&&e.offset>=windowBase&&e.offset-windowBase<windowBytes){
+   U offset=e.offset-windowBase,left=windowBytes-offset;
+   if(left>=30){
+    auto head=in.get()+offset;
+    unsigned skip=headerSize(e,head);
+    if(skip<=left&&e.packed<=left-skip)return decode(e,head+skip,mapped,alignment);
+   }
+  }
+  windowBytes=0;
   U start=position(e);
   // 大包单项独占队列时只读映射压缩输入，避免同时提交两份大缓冲。输出始终在用户态校验后交给写线程。
   if(shareInput&&e.method==L"Deflate"&&e.packed&&!mapped){
@@ -464,12 +487,16 @@ struct ZipReader{
   }
   auto data=buffer(in,ic,e.packed,e.method==L"Store"?alignment:1);
   readExact(f,data,DWORD(e.packed));
+  return decode(e,data,mapped,alignment);
+ }
+ const unsigned char* decode(const Entry& e,const unsigned char* data,HANDLE mapped,size_t alignment){
   if(e.method==L"Deflate"){
    if(!dec){dec.reset(libdeflate_alloc_decompressor());check(dec!=nullptr,L"可用内存不足");}
    if(mapped&&mappedZipWrite(mapped,data,e,dec.get()))return nullptr;
-   data=buffer(out,oc,e.size,alignment);
+   auto decoded=buffer(out,oc,e.size,alignment);
    size_t used=0;
-   check(libdeflate_deflate_decompress_ex(dec.get(),in.get(),e.packed,data,e.size,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==e.packed,L"解码失败\n"+e.name);
+   check(libdeflate_deflate_decompress_ex(dec.get(),data,e.packed,decoded,e.size,&used,nullptr)==LIBDEFLATE_SUCCESS&&used==e.packed,L"解码失败\n"+e.name);
+   data=decoded;
   }
   if(libdeflate_crc32(0,data,e.size)!=e.crc)throw S(L"CRC 校验失败\n")+e.name;
   if(mapped&&e.method==L"Store"&&mappedZipWrite(mapped,data,e,nullptr))return nullptr;
@@ -514,13 +541,28 @@ void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,con
  if(canMap&&max(maxIn,maxOut)>=(1u<<20)&&zipFastSeek(a.file)){
   stable_partition(todo.begin(),todo.end(),[](auto e){return e->size<(1u<<20);});
  }
+ // 仅整包小文件按偏移成组领取，避免跨过未选条目或流式条目预读。
+ const bool batch=todo.size()>=256&&entries.size()==a.files.size()&&max(maxIn,maxOut)<=(64u<<10)
+                  &&!forceBulk&&max(a.diskSize,a.bytes)<bulkZipBytes;
+ // 让各线程尽量分开建文件，减少同时修改同一目录的争用。
+ const size_t step=batch?min<size_t>(128,todo.size()/max(1u,count)):1;
  workers=count;
  auto work=[&]{
   try{
    ZipReader reader(a.file);
+   size_t index=0,end=0,loaded=0;
    while(!failed){
-    checkpoint();size_t index=pos++;if(index>=todo.size())break;
-    const auto& e=*todo[index];
+    checkpoint();
+    if(index==end){
+     index=pos.fetch_add(step);if(index>=todo.size())break;
+     end=min(index+step,todo.size());
+     loaded=index;
+    }
+    if(step>1&&index==loaded){
+     loaded=min(index+16,end);
+     reader.prefetch(todo[index]->offset,loaded<todo.size()?todo[loaded]->offset:a.diskSize);
+    }
+    const auto& e=*todo[index++];
     bool mapped=canMap&&e.size>=(1u<<20);
     auto data=mapped?nullptr:reader.read(e);
     if(!testing){
