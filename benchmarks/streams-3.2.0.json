@@ -1,0 +1,981 @@
+{
+  "date": "2026-12-27",
+  "cpu": "Intel Core Ultra 7 270K Plus",
+  "memoryGiB": 32,
+  "source": "Samsung MZALQ512HALU-000L2 NVMe",
+  "targets": {
+    "SSD": "Separate Samsung MZALQ512HALU-000L2 NVMe",
+    "HDD": "Seagate ST4000NM005A"
+  },
+  "versions": {
+    "3.1.1": "7fe446e134dd8da6ff9dd318e6d14e654ba0990fb7440855e52ec6752ee5a0d0",
+    "3.2.0": "9fac2acf202ef2d5c67453ba9647faa3e3e2a7a6bb2f996e52c14a1cf5dd7daf"
+  },
+  "files": {
+    "python": "3.13.15",
+    "generator": "stream_sample.py",
+    "manifest_sha256": "dd0c59ba283461e4d0d6ae249bcfe1e0de40943fb046b704164e372a533a11b8",
+    "manifest_files": 144,
+    "total": 2415919104,
+    "packers": {
+      "Rar.exe": "610de4d53bdb912a869c138b379b4edf7795c5433b8605146f99808ca1631e57",
+      "7z.exe": "dc0493429fe28136fcb177a0e77c9875cbb3b0bff5f2f8eeba4df302e98cef76"
+    },
+    "archives": {
+      "normal.rar": {
+        "bytes": 650284668,
+        "sha256": "5e57dc82b3fcdd0034ace3a4a4c720b8a2098e41220525a95577067d3de90981",
+        "command": "Rar.exe a -cfg- -ma5 -idq -md8m -mt4 -m2 -s- -r normal.rar sample",
+        "headers": {
+          "Path": "normal.rar",
+          "Type": "Rar5",
+          "Physical Size": "650284668",
+          "Characteristics": "Locator QuickOpen:650275042",
+          "Encrypted": "-",
+          "Solid": "-",
+          "Blocks": "145",
+          "Method": "v6:8M:m2",
+          "Multivolume": "-",
+          "Volumes": "1"
+        }
+      },
+      "groups.7z": {
+        "bytes": 634017525,
+        "sha256": "b9d35d7e26fc3caf95a1ced45906a1cb4952065dba5fb6c7951a674cb801afec",
+        "command": "7z.exe a -t7z -mx=3 -m0=LZMA2:d=8m -mmt=4 -ms=16f -mf=off -bsp0 groups.7z sample",
+        "headers": {
+          "Path": "groups.7z",
+          "Type": "7z",
+          "Physical Size": "634017525",
+          "Headers Size": "973",
+          "Method": "LZMA2:23",
+          "Solid": "+",
+          "Blocks": "9"
+        }
+      }
+    }
+  },
+  "tools": [
+    "RAR 7.30",
+    "7-Zip 26.06"
+  ],
+  "extraction": [
+    {
+      "archive": "normal.rar",
+      "target": "SSD",
+      "version": "3.1.1",
+      "verified_files": 144,
+      "baseline": {
+        "seconds": 10.007907,
+        "writtenMiB": 0.06,
+        "queue": 0,
+        "idlePercent": 99.69,
+        "read4k": {
+          "n": 91,
+          "median_ms": 0.41,
+          "p95_ms": 0.766,
+          "p99_ms": 1.011,
+          "max_ms": 1.011,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 325,
+          "median_ms": 11.362,
+          "p95_ms": 13.24,
+          "p99_ms": 19.43,
+          "max_ms": 26.907,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 3.378289,
+        "writtenMiB": 1649.85,
+        "queue": 0,
+        "idlePercent": 61.34,
+        "peak_commit_MiB": 10.09,
+        "peak_working_set_MiB": 17.48,
+        "read4k": {
+          "n": 32,
+          "median_ms": 0.312,
+          "p95_ms": 5.08,
+          "p99_ms": 10.828,
+          "max_ms": 10.828,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 108,
+          "median_ms": 11.459,
+          "p95_ms": 12.59,
+          "p99_ms": 14.405,
+          "max_ms": 14.624,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.009588,
+        "writtenMiB": 336.48,
+        "queue": 0,
+        "idlePercent": 96.06,
+        "read4k": {
+          "n": 92,
+          "median_ms": 1.008,
+          "p95_ms": 2.111,
+          "p99_ms": 7.282,
+          "max_ms": 7.282,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 321,
+          "median_ms": 11.473,
+          "p95_ms": 13.548,
+          "p99_ms": 24.995,
+          "max_ms": 26.699,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.015022,
+        "writtenMiB": 123.02,
+        "queue": 0,
+        "idlePercent": 98.31,
+        "read4k": {
+          "n": 91,
+          "median_ms": 0.805,
+          "p95_ms": 2.203,
+          "p99_ms": 5.255,
+          "max_ms": 5.255,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 318,
+          "median_ms": 11.514,
+          "p95_ms": 13.239,
+          "p99_ms": 24.568,
+          "max_ms": 25.245,
+          "over100ms": 0
+        }
+      }
+    },
+    {
+      "archive": "normal.rar",
+      "target": "SSD",
+      "version": "3.2.0",
+      "verified_files": 144,
+      "baseline": {
+        "seconds": 10.011644,
+        "writtenMiB": 0.05,
+        "queue": 0,
+        "idlePercent": 99.79,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.288,
+          "p95_ms": 0.574,
+          "p99_ms": 0.879,
+          "max_ms": 0.879,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 321,
+          "median_ms": 11.214,
+          "p95_ms": 13.169,
+          "p99_ms": 14.787,
+          "max_ms": 22.749,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 2.081206,
+        "writtenMiB": 1976.67,
+        "queue": 2,
+        "idlePercent": 31.77,
+        "peak_commit_MiB": 35.09,
+        "peak_working_set_MiB": 41.95,
+        "read4k": {
+          "n": 20,
+          "median_ms": 2.088,
+          "p95_ms": 5.847,
+          "p99_ms": 8.063,
+          "max_ms": 8.063,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 68,
+          "median_ms": 11.163,
+          "p95_ms": 13.071,
+          "p99_ms": 13.844,
+          "max_ms": 13.844,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.011672,
+        "writtenMiB": 162.13,
+        "queue": 0,
+        "idlePercent": 98.61,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.307,
+          "p95_ms": 0.8,
+          "p99_ms": 1.42,
+          "max_ms": 1.42,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.214,
+          "p95_ms": 13.294,
+          "p99_ms": 17.227,
+          "max_ms": 25.135,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.032364,
+        "writtenMiB": 66.36,
+        "queue": 0,
+        "idlePercent": 99.23,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.315,
+          "p95_ms": 0.812,
+          "p99_ms": 2.768,
+          "max_ms": 2.768,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 320,
+          "median_ms": 11.441,
+          "p95_ms": 13.391,
+          "p99_ms": 25.448,
+          "max_ms": 25.678,
+          "over100ms": 0
+        }
+      }
+    },
+    {
+      "archive": "groups.7z",
+      "target": "SSD",
+      "version": "3.1.1",
+      "verified_files": 144,
+      "baseline": {
+        "seconds": 10.029264,
+        "writtenMiB": 0.03,
+        "queue": 0,
+        "idlePercent": 98.02,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.269,
+          "p95_ms": 0.706,
+          "p99_ms": 94.862,
+          "max_ms": 94.862,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 325,
+          "median_ms": 11.361,
+          "p95_ms": 13.098,
+          "p99_ms": 19.68,
+          "max_ms": 25.044,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 1.80472,
+        "writtenMiB": 1562.19,
+        "queue": 5,
+        "idlePercent": 31.3,
+        "peak_commit_MiB": 12.31,
+        "peak_working_set_MiB": 19.67,
+        "read4k": {
+          "n": 17,
+          "median_ms": 2.184,
+          "p95_ms": 3.96,
+          "p99_ms": 3.96,
+          "max_ms": 3.96,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 57,
+          "median_ms": 11.534,
+          "p95_ms": 12.113,
+          "p99_ms": 12.659,
+          "max_ms": 12.659,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.015598,
+        "writtenMiB": 614.36,
+        "queue": 0,
+        "idlePercent": 94.77,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.412,
+          "p95_ms": 2.158,
+          "p99_ms": 6.381,
+          "max_ms": 6.381,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 324,
+          "median_ms": 11.353,
+          "p95_ms": 13.578,
+          "p99_ms": 18.613,
+          "max_ms": 23.157,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.019047,
+        "writtenMiB": 49.02,
+        "queue": 0,
+        "idlePercent": 99.31,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.461,
+          "p95_ms": 1.045,
+          "p99_ms": 2.531,
+          "max_ms": 2.531,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 320,
+          "median_ms": 11.385,
+          "p95_ms": 13.968,
+          "p99_ms": 21.036,
+          "max_ms": 24.369,
+          "over100ms": 0
+        }
+      }
+    },
+    {
+      "archive": "groups.7z",
+      "target": "SSD",
+      "version": "3.2.0",
+      "verified_files": 144,
+      "baseline": {
+        "seconds": 10.026032,
+        "writtenMiB": 0.06,
+        "queue": 0,
+        "idlePercent": 99.78,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.266,
+          "p95_ms": 0.613,
+          "p99_ms": 1.333,
+          "max_ms": 1.333,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 327,
+          "median_ms": 11.243,
+          "p95_ms": 13.462,
+          "p99_ms": 18.987,
+          "max_ms": 27.141,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 2.55687,
+        "writtenMiB": 2001.03,
+        "queue": 0,
+        "idlePercent": 37.0,
+        "peak_commit_MiB": 35.86,
+        "peak_working_set_MiB": 42.6,
+        "read4k": {
+          "n": 24,
+          "median_ms": 1.594,
+          "p95_ms": 8.384,
+          "p99_ms": 12.524,
+          "max_ms": 12.524,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 85,
+          "median_ms": 11.035,
+          "p95_ms": 14.251,
+          "p99_ms": 15.005,
+          "max_ms": 15.005,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.005687,
+        "writtenMiB": 168.07,
+        "queue": 0,
+        "idlePercent": 98.52,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.28,
+          "p95_ms": 0.756,
+          "p99_ms": 2.168,
+          "max_ms": 2.168,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.257,
+          "p95_ms": 13.881,
+          "p99_ms": 20.104,
+          "max_ms": 25.158,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.031032,
+        "writtenMiB": 51.08,
+        "queue": 1,
+        "idlePercent": 99.37,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.311,
+          "p95_ms": 0.639,
+          "p99_ms": 5.924,
+          "max_ms": 5.924,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 324,
+          "median_ms": 11.303,
+          "p95_ms": 13.146,
+          "p99_ms": 15.61,
+          "max_ms": 26.409,
+          "over100ms": 0
+        }
+      }
+    },
+    {
+      "archive": "normal.rar",
+      "target": "HDD",
+      "version": "3.1.1",
+      "verified_files": 144,
+      "baseline": {
+        "seconds": 10.009883,
+        "writtenMiB": 0.06,
+        "queue": 0,
+        "idlePercent": 98.66,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.478,
+          "p95_ms": 7.653,
+          "p99_ms": 14.722,
+          "max_ms": 14.722,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 325,
+          "median_ms": 11.197,
+          "p95_ms": 13.351,
+          "p99_ms": 17.361,
+          "max_ms": 25.166,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 9.265168,
+        "writtenMiB": 1603.98,
+        "queue": 5,
+        "idlePercent": 13.94,
+        "peak_commit_MiB": 10.09,
+        "peak_working_set_MiB": 17.45,
+        "read4k": {
+          "n": 77,
+          "median_ms": 21.855,
+          "p95_ms": 195.053,
+          "p99_ms": 516.647,
+          "max_ms": 516.647,
+          "over100ms": 4,
+          "over100ms_per_minute": 25.9,
+          "excess_over100ms_ms": 1005.227
+        },
+        "wake20ms_delay": {
+          "n": 308,
+          "median_ms": 11.07,
+          "p95_ms": 13.864,
+          "p99_ms": 18.25,
+          "max_ms": 22.422,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.029326,
+        "writtenMiB": 702.35,
+        "queue": 0,
+        "idlePercent": 60.84,
+        "read4k": {
+          "n": 87,
+          "median_ms": 0.695,
+          "p95_ms": 72.138,
+          "p99_ms": 490.37,
+          "max_ms": 490.37,
+          "over100ms": 3,
+          "over100ms_per_minute": 17.95,
+          "excess_over100ms_ms": 696.764
+        },
+        "wake20ms_delay": {
+          "n": 323,
+          "median_ms": 11.234,
+          "p95_ms": 12.438,
+          "p99_ms": 14.956,
+          "max_ms": 24.401,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.022401,
+        "writtenMiB": 0.26,
+        "queue": 0,
+        "idlePercent": 99.02,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.468,
+          "p95_ms": 0.976,
+          "p99_ms": 12.672,
+          "max_ms": 12.672,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 333,
+          "median_ms": 11.096,
+          "p95_ms": 14.023,
+          "p99_ms": 17.086,
+          "max_ms": 22.176,
+          "over100ms": 0
+        }
+      }
+    },
+    {
+      "archive": "normal.rar",
+      "target": "HDD",
+      "version": "3.2.0",
+      "verified_files": 144,
+      "baseline": {
+        "seconds": 10.00283,
+        "writtenMiB": 0.13,
+        "queue": 0,
+        "idlePercent": 97.99,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.462,
+          "p95_ms": 5.961,
+          "p99_ms": 15.544,
+          "max_ms": 15.544,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 322,
+          "median_ms": 11.263,
+          "p95_ms": 14.249,
+          "p99_ms": 21.215,
+          "max_ms": 26.673,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 16.330897,
+        "writtenMiB": 2308.08,
+        "queue": 1,
+        "idlePercent": 1.45,
+        "peak_commit_MiB": 12.66,
+        "peak_working_set_MiB": 19.52,
+        "read4k": {
+          "n": 150,
+          "median_ms": 2.473,
+          "p95_ms": 26.805,
+          "p99_ms": 36.759,
+          "max_ms": 37.715,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 523,
+          "median_ms": 11.269,
+          "p95_ms": 13.473,
+          "p99_ms": 15.834,
+          "max_ms": 26.446,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.010575,
+        "writtenMiB": 0.11,
+        "queue": 0,
+        "idlePercent": 96.83,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.473,
+          "p95_ms": 0.982,
+          "p99_ms": 17.62,
+          "max_ms": 17.62,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 329,
+          "median_ms": 11.099,
+          "p95_ms": 14.325,
+          "p99_ms": 21.754,
+          "max_ms": 25.914,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.015303,
+        "writtenMiB": 0.17,
+        "queue": 0,
+        "idlePercent": 99.26,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.462,
+          "p95_ms": 0.761,
+          "p99_ms": 0.886,
+          "max_ms": 0.886,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 324,
+          "median_ms": 11.219,
+          "p95_ms": 13.11,
+          "p99_ms": 15.613,
+          "max_ms": 22.433,
+          "over100ms": 0
+        }
+      }
+    },
+    {
+      "archive": "groups.7z",
+      "target": "HDD",
+      "version": "3.1.1",
+      "verified_files": 144,
+      "baseline": {
+        "seconds": 10.026073,
+        "writtenMiB": 0.09,
+        "queue": 0,
+        "idlePercent": 98.41,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.469,
+          "p95_ms": 5.556,
+          "p99_ms": 9.815,
+          "max_ms": 9.815,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 327,
+          "median_ms": 11.241,
+          "p95_ms": 13.632,
+          "p99_ms": 24.767,
+          "max_ms": 25.644,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 10.286894,
+        "writtenMiB": 1977.25,
+        "queue": 7,
+        "idlePercent": 2.54,
+        "peak_commit_MiB": 12.3,
+        "peak_working_set_MiB": 19.66,
+        "read4k": {
+          "n": 83,
+          "median_ms": 23.014,
+          "p95_ms": 180.728,
+          "p99_ms": 618.022,
+          "max_ms": 618.022,
+          "over100ms": 5,
+          "over100ms_per_minute": 29.16,
+          "excess_over100ms_ms": 1394.963
+        },
+        "wake20ms_delay": {
+          "n": 329,
+          "median_ms": 11.241,
+          "p95_ms": 13.384,
+          "p99_ms": 25.586,
+          "max_ms": 27.297,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.013923,
+        "writtenMiB": 298.21,
+        "queue": 0,
+        "idlePercent": 80.35,
+        "read4k": {
+          "n": 89,
+          "median_ms": 0.487,
+          "p95_ms": 55.704,
+          "p99_ms": 330.984,
+          "max_ms": 330.984,
+          "over100ms": 3,
+          "over100ms_per_minute": 17.97,
+          "excess_over100ms_ms": 419.28
+        },
+        "wake20ms_delay": {
+          "n": 332,
+          "median_ms": 11.082,
+          "p95_ms": 13.814,
+          "p99_ms": 19.49,
+          "max_ms": 26.163,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.026399,
+        "writtenMiB": 29.46,
+        "queue": 0,
+        "idlePercent": 97.36,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.463,
+          "p95_ms": 1.038,
+          "p99_ms": 67.063,
+          "max_ms": 67.063,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 330,
+          "median_ms": 11.131,
+          "p95_ms": 14.527,
+          "p99_ms": 22.413,
+          "max_ms": 23.594,
+          "over100ms": 0
+        }
+      }
+    },
+    {
+      "archive": "groups.7z",
+      "target": "HDD",
+      "version": "3.2.0",
+      "verified_files": 144,
+      "baseline": {
+        "seconds": 10.022811,
+        "writtenMiB": 0.06,
+        "queue": 0,
+        "idlePercent": 98.8,
+        "read4k": {
+          "n": 93,
+          "median_ms": 0.464,
+          "p95_ms": 4.46,
+          "p99_ms": 50.513,
+          "max_ms": 50.513,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 331,
+          "median_ms": 11.135,
+          "p95_ms": 14.618,
+          "p99_ms": 21.729,
+          "max_ms": 25.789,
+          "over100ms": 0
+        }
+      },
+      "extraction": {
+        "seconds": 16.211074,
+        "writtenMiB": 2308.04,
+        "queue": 1,
+        "idlePercent": 1.44,
+        "peak_commit_MiB": 12.81,
+        "peak_working_set_MiB": 19.69,
+        "read4k": {
+          "n": 149,
+          "median_ms": 2.08,
+          "p95_ms": 18.962,
+          "p99_ms": 28.879,
+          "max_ms": 38.343,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 524,
+          "median_ms": 11.212,
+          "p95_ms": 13.786,
+          "p99_ms": 21.719,
+          "max_ms": 25.358,
+          "over100ms": 0
+        }
+      },
+      "after10s": {
+        "seconds": 10.021288,
+        "writtenMiB": 0.39,
+        "queue": 0,
+        "idlePercent": 98.57,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.519,
+          "p95_ms": 1.095,
+          "p99_ms": 25.977,
+          "max_ms": 25.977,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 329,
+          "median_ms": 11.187,
+          "p95_ms": 14.436,
+          "p99_ms": 19.66,
+          "max_ms": 25.852,
+          "over100ms": 0
+        }
+      },
+      "after20s": {
+        "seconds": 10.007798,
+        "writtenMiB": 0.0,
+        "queue": 0,
+        "idlePercent": 99.44,
+        "read4k": {
+          "n": 92,
+          "median_ms": 0.499,
+          "p95_ms": 0.815,
+          "p99_ms": 1.159,
+          "max_ms": 1.159,
+          "over100ms": 0,
+          "over100ms_per_minute": 0.0,
+          "excess_over100ms_ms": 0
+        },
+        "wake20ms_delay": {
+          "n": 322,
+          "median_ms": 11.14,
+          "p95_ms": 12.385,
+          "p99_ms": 14.404,
+          "max_ms": 21.729,
+          "over100ms": 0
+        }
+      }
+    }
+  ],
+  "test_command": {
+    "option": "--test",
+    "rounds": 3,
+    "warmups_per_version": 1,
+    "order": [
+      "3.1.1",
+      "3.2.0"
+    ],
+    "alternating": true,
+    "seconds": {
+      "normal.rar": [
+        [
+          2.52877,
+          2.577145,
+          2.509635
+        ],
+        [
+          0.680543,
+          0.674345,
+          0.652519
+        ]
+      ],
+      "groups.7z": [
+        [
+          1.754067,
+          1.713541,
+          1.763037
+        ],
+        [
+          0.55939,
+          0.557524,
+          0.555414
+        ]
+      ]
+    }
+  },
+  "single_7z": {
+    "windows": "10.0.26300",
+    "logical_cpus": 24,
+    "exe_sha256": {
+      "old": "7fe446e134dd8da6ff9dd318e6d14e654ba0990fb7440855e52ec6752ee5a0d0",
+      "new": "9fac2acf202ef2d5c67453ba9647faa3e3e2a7a6bb2f996e52c14a1cf5dd7daf"
+    },
+    "7z_sha256": "dc0493429fe28136fcb177a0e77c9875cbb3b0bff5f2f8eeba4df302e98cef76",
+    "flags": [
+      "-t7z",
+      "-m0=LZMA2:d=16m",
+      "-ms=on",
+      "-mf=off",
+      "-mmt=2"
+    ],
+    "blocks": 1,
+    "file_count": 256,
+    "bytes": 134217728,
+    "manifest_sha256": "a7fc2f1c7543766a4192c3657c7ee4035ef344fd299a47d3e53f63f24c65e09d",
+    "archive_sha256": "0edc86ac9fc6063c4870563e8842f43be1cf3cca12b7696e341aa61c8437f600",
+    "archive_bytes": 36175584,
+    "warmup_per_version": 1,
+    "rounds": 6,
+    "first": "old",
+    "alternating": true,
+    "extract_seconds": {
+      "old": [
+        0.425856,
+        0.389491,
+        0.395078,
+        0.38602,
+        0.388949,
+        0.395951
+      ],
+      "new": [
+        0.373047,
+        0.382386,
+        0.370386,
+        0.370207,
+        0.683573,
+        0.377361
+      ]
+    },
+    "median_seconds": {
+      "old": 0.3922845,
+      "new": 0.375204
+    },
+    "verified_runs": 14
+  }
+}

@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
-  Windows x64 · 3.88 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.1.1 release notes and SHA-256</a> · <a href="./benchmarks/README.md#rar">RAR benchmarks</a>
+  Windows x64 · 3.90 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.2.0 release notes and SHA-256</a> · <a href="./benchmarks/README.md#streams">RAR5 and 7Z benchmarks</a>
 </p>
 
 <p align="center">
@@ -169,7 +169,11 @@ Drop files into the new archive dialog to combine them. Check **分别压缩** f
 
 ## Benchmarks
 
-Version 3.1.1 speeds up RAR extraction. panZip can extract several independent files at once in a RAR5 archive. Files in solid archives still decode in order. [Compare extraction times for regular, solid and uncompressed RAR5 archives](./benchmarks/README.md#rar)
+### Large RAR5 and 7Z archives in panZip 3.2.0
+
+On our 2.25 GiB RAR5 sample, extraction between two SSDs took 2.08 seconds, down from 3.38 seconds. When extracting to a hard drive, sequential writes reduced the longest observed wait for a separate read from 517 ms to 38 ms.
+
+[Large RAR5 and 7Z benchmarks](./benchmarks/README.md#streams) · [RAR5 results for 3.1.1](./benchmarks/README.md#rar)
 
 ### ZIP and 7Z results for panZip 3.1.0
 
@@ -193,8 +197,9 @@ The chart uses each tool’s first timed run on the same PC and samples. [All fo
 
 - **ZIP and ZIP64** can extract independent entries in parallel with up to 64 decoding threads. A single large entry streams in blocks. The writer uses ZIP64 when the entry count, sizes or offsets exceed classic ZIP limits.
 - **Large ZIPs** use up to four decoders and one writer in automatic mode once the archive or its contents reach 2 GiB. Write speed adjusts to available memory and drive activity.
-- **RAR5** supports parallel extraction for unencrypted, single-volume archives with a total unpacked size of at least 4 MiB and under 2 GiB. Depending on file sizes and available memory, panZip can extract up to four independently compressed files at once. Solid archives decode in order.
+- **RAR5** can extract up to four independently compressed files at once from an unencrypted, single-volume archive. Solid archives decode in order.
 - **7Z** has a native reader and writer for ordinary archives. panZip can extract up to four independent LZMA or LZMA2 groups at once. Files in the same solid group still decode in order.
+- **Parallel RAR5 and 7Z extraction** starts at 4 MiB of uncompressed data. For output of 2 GiB or more, parallel decoding requires fast random access on both drives. The thread count also depends on file or group sizes and available memory.
 - **TAR and GZIP** stream directly. TAR.GZ, TAR.XZ and TAR.BZ2 operations avoid a full temporary TAR file.
 
 Encryption, split archives, some codecs and editing operations use bundled compatibility components. The app cleans them up on normal exit. No separate 7-Zip or Java installation is required. [User guide in Chinese](./使用说明.txt) · [Test report](./功能对照与实测.txt)

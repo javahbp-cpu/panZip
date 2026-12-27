@@ -164,10 +164,10 @@ struct ZipWritePacer:ZipDiskModel {
   memory(availablePhysicalMemory());
   sampled=memSample=stamp=Clock::now();
  }
- void refresh(){
+ void refresh(bool polling=false){
   auto now=Clock::now();
   if(now-memSample>=chrono::seconds(1)){memory(availablePhysicalMemory());memSample=now;}
-  if(!volume.h||now<retry||now-sampled<chrono::milliseconds(16))return;
+  if(!volume.h||now<retry||(!polling&&now-sampled<chrono::milliseconds(16)))return;
   DISK_PERFORMANCE info{};
   if(sample(info)){adjust(info);sampled=now;retry={};}
   else{busy=false;pressure=slowSeconds=stalls=0;rate=0;retry=now+chrono::milliseconds(250);}

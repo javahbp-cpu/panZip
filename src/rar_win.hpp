@@ -68,7 +68,7 @@ inline Archive inspect(const P& path,int cp,Key key,unsigned parts){
 // 单卷、非固实 RAR5 的各文件互不依赖。按原始顺序分段，避免逐文件抢任务和来回寻道。
 inline vector<vector<bool>> groups(const fengzip::rar::Archive& a,const vector<bool>& selected,U available){
  fengzip::rar::require(selected.size()==a.files.size());
- if(!a.five||a.volumes!=1||a.headerEncrypted||a.total<(4u<<20)||a.total>=(2ull<<30))return {};
+ if(!a.five||a.volumes!=1||a.headerEncrypted||a.total<(4u<<20))return {};
  U total=0,largest=0,longest=0;
  size_t files=0;
  for(size_t i=0;i<a.files.size();++i){
@@ -81,15 +81,16 @@ inline vector<vector<bool>> groups(const fengzip::rar::Archive& a,const vector<b
   // 字典按页分配，另留空间给过滤器、输入缓冲与页表。
   largest=max<U>(largest,min<U>(f.size,f.dictionary)+(12u<<20));
  }
- if(files<2||total<(4u<<20)||total-longest<longest/8)return {};
- auto count=min<U>({4,fengzip::workerCount(files,largest),available/16/largest});
+ auto count=streamWorkers(files,total,longest,largest,available);
  if(count<2)return {};
  vector<vector<bool>> result;
  U bytes=0;
  for(size_t i=0;i<a.files.size();++i){
   const auto& f=a.files[i];
   if(!selected[i]||f.directory)continue;
-  if(result.empty()||(result.size()<count&&bytes*count>=total*result.size()))
+  // 先除再乘，避免超大 RAR 声明的长度乘以线程数时溢出。
+  auto k=result.size();
+  if(k<count&&bytes>=total/count*k+(total%count*k+count-1)/count)
    result.emplace_back(a.files.size(),false);
   result.back()[i]=true;
   if(f.method)bytes+=f.size;
@@ -110,8 +111,8 @@ inline void extract(ifstream& first,const Archive& a,const vector<bool>& selecte
   return i?next:first;
  };
  try{
-  auto beforeGrow=[]{
-   checkpoint();
+  auto beforeGrow=[&]{
+   poll();
    MEMORYSTATUSEX mem{};mem.dwLength=sizeof(mem);
    if(GlobalMemoryStatusEx(&mem)){
     auto reserve=min<U>(mem.ullTotalPhys/8,512ull<<20);

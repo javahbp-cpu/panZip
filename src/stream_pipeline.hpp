@@ -12,7 +12,8 @@ struct ZipBackground {
 };
 // 解码和写盘各用一个线程。写线程确认完成后才复用相应缓冲区。
 template<size_t chunk,class Produce,class Consume>
-void streamPipeline(const Produce& produce,const Consume& consume,bool background){
+void streamFilePipeline(const Produce& produce,const Consume& consume,bool background,
+                        const auto& poll,const auto& fail){
  constexpr size_t slots=(2u<<20)/chunk;
  static_assert(slots>=2);
  // 同步直写可以直接使用页对齐的整块，不再经写线程中转。
@@ -20,7 +21,7 @@ void streamPipeline(const Produce& produce,const Consume& consume,bool backgroun
  auto storage=make_unique_for_overwrite<unsigned char[]>(chunk*slots+alignment-1);
  void* start=storage.get();size_t available=chunk*slots+alignment-1;
  auto buffer=static_cast<unsigned char*>(std::align(alignment,chunk*slots,start,available));
- array<size_t,slots> sizes{};
+ array<size_t,slots> sizes{},files{};
  mutex guard;condition_variable ready,space;
  size_t sent=0,taken=0;bool finished=false;exception_ptr error;
  jthread writer([&]{
@@ -32,11 +33,12 @@ void streamPipeline(const Produce& produce,const Consume& consume,bool backgroun
     if(taken==sent)return;
     size_t slot=taken%slots;
     lock.unlock();
-    consume(buffer+slot*chunk,sizes[slot]);
+    consume(files[slot],buffer+slot*chunk,sizes[slot]);
     lock.lock();++taken;lock.unlock();space.notify_one();
    }
   }catch(...){
-   lock_guard lock(guard);error=current_exception();space.notify_one();
+   auto cause=current_exception();fail(cause);
+   lock_guard lock(guard);error=cause;space.notify_one();
   }
  });
  size_t used=0;
@@ -49,12 +51,15 @@ void streamPipeline(const Produce& produce,const Consume& consume,bool backgroun
   ready.notify_one();writer.join();
  };
  try{
-  produce([&](const unsigned char* data,size_t n){
-   checkpoint();
+  produce([&](size_t file,const unsigned char* data,size_t n){
+   poll();
+   // 连续解压多个文件时，换文件前必须交出前一个文件的尾块。
+   if(used&&files[sent%slots]!=file)publish();
    while(n){
     if(!used){
      unique_lock lock(guard);space.wait(lock,[&]{return error||sent-taken<slots;});
      if(error)rethrow_exception(error);
+     files[sent%slots]=file;
     }
     size_t len=min(n,chunk-used);
     memcpy(buffer+sent%slots*chunk+used,data,len);
@@ -63,6 +68,12 @@ void streamPipeline(const Produce& produce,const Consume& consume,bool backgroun
    }
   });
   if(used)publish();
- }catch(...){stop();throw;}
+ }catch(...){fail(current_exception());stop();throw;}
  stop();if(error)rethrow_exception(error);
+}
+template<size_t chunk,class Produce,class Consume>
+void streamPipeline(const Produce& produce,const Consume& consume,bool background){
+ streamFilePipeline<chunk>([&](const auto& send){
+  produce([&](const unsigned char* data,size_t n){send(0,data,n);});
+ },[&](size_t,const unsigned char* data,size_t n){consume(data,n);},background,checkpoint,[](exception_ptr){});
 }

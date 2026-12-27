@@ -221,7 +221,10 @@ struct Model{
   unsigned bits=slot/2-1;
   Word prefix=Word(2+(slot&1))<<bits;
   if(slot<14)return prefix+r.reverse(suffix[slot-4],bits);
-  return prefix+(r.direct(bits-4)<<4)+r.reverse(align,4);
+  // 先消费高位，再用正向概率树解码低四位。距离后缀按低位在前还原。
+  Word tail=r.direct(bits-4);
+  static constexpr Byte flip[16]={0,8,4,12,2,10,6,14,1,9,5,13,3,11,7,15};
+  return prefix+(tail<<4)+flip[r.forward<4>(align)];
  }
 };
 
@@ -286,11 +289,17 @@ class Lz {
   unsigned node=1;
   if(state<7)return Byte(r.forward<8>(p));
   {
-   unsigned guide=prior(recent[0]);
-   while(node<256){
-    unsigned expected=(guide>>7)&1;guide<<=1;
-    unsigned b=r.bit(p[256+expected*256+node]);
-    node=2*node+b;if(b!=expected)break;
+   // 失配之前，导引字节的高位就是树路径。最高位的 1 表示根节点。
+   unsigned guide=256u+prior(recent[0]);
+#ifdef __clang__
+#pragma clang loop unroll(full)
+#endif
+   for(unsigned depth=0;depth<8;++depth){
+    unsigned next=guide>>(7-depth);
+    unsigned slot=256+((next&1)<<8)+(next>>1);
+    unsigned b=r.bit(p[slot]);
+    node=(next&~1u)+b;
+    if(b!=(next&1))break;
    }
   }
   // 导引字节较早失配时，剩余位也可沿普通字面量树连续解码。

@@ -30,19 +30,68 @@ Archive inspect(const P& path){
   for(auto& part:group.parts)a.files.at(part.file).sharedPacked=true;
  return a;
 }
-void pipeline(const sz::Producer& produce,const sz::Sink& consume){
- streamPipeline<256u<<10>(produce,consume,false);
-}
 } // namespace sevenWin
+// 大包的解码线程各自持有文件，整块提交给同一个写盘调速器。锁只覆盖磁盘操作。
+struct StreamDisk {
+ mutex writer;
+ ZipWriteQueue queue;
+ ZipWritePacer pacer;
+ explicit StreamDisk(const P& root){pacer.start(root);}
+ bool direct(U n)const{
+  // 机械盘只有一条写入流。大文件同步顺写，避免退出后仍有成批缓存占用磁头。
+  return !pacer.fast&&pacer.page&&pacer.volume.h&&n>=ZipWritePacer::chunk/2&&n<=INT64_MAX-4096;
+ }
+ // Windows 延迟回写时，零星的元数据不能代表可持续写速，先按可用内存探测。
+ U window()const{
+  if(pacer.busy)return max<U>(pacer.chunk,pacer.limit-pacer.limit/4);
+  if(pacer.pressure||pacer.stalls||pacer.bandwidth*pacer.period>=pacer.chunk)
+   return pacer.limit;
+  return pacer.memoryCap;
+ }
+ void admit(DWORD count){
+  auto wait=[&](DWORD ms){queue.checkRun(ms);};
+  auto start=ZipWritePacer::Clock::now();
+  for(;;){
+   queue.checkRun();pacer.refresh();
+   auto now=ZipWritePacer::Clock::now();
+   if(!pacer.volume.h||now<pacer.retry)return;
+   // 读请求受影响或队列持续不退时，回到 ZIP 调速器按实测盘速退让。
+   if(pacer.pressure||pacer.stalls||now-start>=chrono::duration<double>(pacer.period))
+    return pacer.admit(count,wait);
+   auto limit=window();
+   if(pacer.pending<=limit-count){pacer.pending+=count;return;}
+   // 盘空闲且缓存仍未回写时，每个采样周期只放行一小批。
+   if(!pacer.busy&&!pacer.last.QueueDepth&&now-start>=chrono::milliseconds(16)){
+    pacer.pending=limit-max<U>(count,limit/20)+count;
+    return;
+   }
+   pacer.waiter.sleep100ns(20000,wait);
+   pacer.refresh(true);
+  }
+ }
+ void write(HANDLE dest,const unsigned char* data,size_t n){
+  lock_guard hold(writer);
+  while(n){
+   DWORD count=DWORD(min<size_t>(n,ZipWritePacer::chunk)),written=0;
+   admit(count);
+   check(WriteFile(dest,data,count,&written,nullptr)&&written==count,L"文件写入失败，请检查磁盘空间。");
+   data+=count;n-=count;doneBytes+=count;
+  }
+ }
+};
 // 每个解码线程只持有自己当前文件的句柄，目录和空文件在分发前统一创建。
 struct StreamOutput {
  const Archive& a;
  const P& root;
  bool testing;
  string* preview=nullptr;
+ StreamDisk* disk=nullptr;
  Handle dest;size_t active=SIZE_MAX;
+ bool direct=false;
+ U offset=0;
  void close(){
   if(dest.h&&dest.h!=INVALID_HANDLE_VALUE){
+   if(direct)check(offset==a.files[active].size,L"解压文件长度不符。");
    auto stamp=a.rar?a.rar->files[active].mtime:a.seven->files[active].mtime;
    FILETIME ft{DWORD(stamp),DWORD(stamp>>32)};
    if(stamp)SetFileTime(dest,nullptr,nullptr,&ft);
@@ -51,14 +100,41 @@ struct StreamOutput {
  }
  void open(size_t i){
   close();active=i;
-  DWORD flags=a.files[i].size>=(1u<<20)?FILE_FLAG_SEQUENTIAL_SCAN:FILE_ATTRIBUTE_NORMAL;
-  dest.h=CreateFileW((root/a.files[i].name).c_str(),GENERIC_WRITE|FILE_WRITE_ATTRIBUTES,0,nullptr,CREATE_NEW,flags,nullptr);
+  U size=a.files[i].size;
+  DWORD flags=size>=(1u<<20)?FILE_FLAG_SEQUENTIAL_SCAN:FILE_ATTRIBUTE_NORMAL;
+  offset=0;direct=disk&&disk->direct(size);
+  auto create=[&]{
+   return CreateFileW((root/a.files[i].name).c_str(),GENERIC_WRITE|FILE_WRITE_ATTRIBUTES,0,nullptr,CREATE_NEW,
+                      flags|(direct?FILE_FLAG_NO_BUFFERING:0),nullptr);
+  };
+  dest.h=create();
+  if(dest.h==INVALID_HANDLE_VALUE&&direct&&(GetLastError()==ERROR_INVALID_PARAMETER||GetLastError()==ERROR_NOT_SUPPORTED)){
+   direct=false;dest.h=create();
+  }
   check(dest.h!=INVALID_HANDLE_VALUE,L"无法创建文件："+a.files[i].name);
+  if(disk){
+   FILE_IO_PRIORITY_HINT_INFO hint{IoPriorityHintLow};
+   SetFileInformationByHandle(dest,FileIoPriorityHintInfo,&hint,sizeof(hint));
+   if(size>=ZipWritePacer::chunk&&size<=INT64_MAX-4096){
+    auto sector=disk->pacer.sector;
+    FILE_ALLOCATION_INFO allocation{};
+    allocation.AllocationSize.QuadPart=direct?((size+sector-1)/sector)*sector:size;
+    SetFileInformationByHandle(dest,FileAllocationInfo,&allocation,sizeof(allocation));
+   }
+  }
  }
  void operator()(size_t i,const unsigned char* data,size_t n){
   if(preview)preview->append(reinterpret_cast<const char*>(data),n);
   else if(!testing){
    if(active!=i||!dest.h)open(i);
+   if(direct){
+    // 机械盘按文件分块，只有最后一块可以补齐扇区并截回实际长度。
+    auto size=a.files[i].size;
+    check(n<=size-offset&&(n==ZipWritePacer::chunk||n==size-offset),L"解压文件分块长度不符。");
+    offset+=n;
+    return writeZipBlock(disk->queue,disk->pacer,dest,data,DWORD(n),true,offset==size?size:0);
+   }
+   if(disk)return disk->write(dest,data,n);
    DWORD count=0;
    check(WriteFile(dest,data,DWORD(n),&count,nullptr)&&count==n,L"无法写入解压文件，请检查剩余空间。");
   }
@@ -73,7 +149,7 @@ unsigned groupWorkers(const sz::Archive& archive,const vector<bool>& selected,
  sz::require(selected.size()==archive.files.size());
  groups.clear();
  U largest=0,total=0,longest=0;
- if(archive.folders.size()<2||archive.total<(4u<<20)||archive.total>=(2ull<<30))return 1;
+ if(archive.folders.size()<2||archive.total<(4u<<20))return 1;
  for(auto& f:archive.folders){
   checkpoint();
   if(!sz::wanted(f,selected))continue;
@@ -85,18 +161,17 @@ unsigned groupWorkers(const sz::Archive& archive,const vector<bool>& selected,
   largest=max(largest,bytes);
  }
  // 只有一个大组、其余很小时，保留原先的解码和写盘流水线。
- if(groups.size()<2||total<(4u<<20)||total-longest<longest/8)return 1;
- auto count=min(4u,fengzip::workerCount(groups.size(),largest));
- return unsigned(clamp<U>(available/16/largest,1,count));
+ return streamWorkers(groups.size(),total,longest,largest,available);
 }
 template<class Extract>
-void parallelStreams(const Archive& a,const P& root,bool testing,size_t tasks,unsigned count,ifstream& first,Extract extract){
+void parallelStreams(const Archive& a,const P& root,bool testing,size_t tasks,unsigned count,ifstream& first,StreamDisk* disk,Extract extract){
  atomic_size_t next=0;atomic_bool failed=false;exception_ptr error;
  auto run=[&](ifstream* input){
   try{
    ifstream local;
    if(!input){local.open(a.file,ios::binary);check(bool(local),L"无法打开压缩包。");input=&local;}
-   StreamOutput out{a,root,testing};
+   ZipBackground priority(disk!=nullptr);
+   StreamOutput out{a,root,testing,nullptr,disk};
    auto poll=[&]{
     while(pausedTask&&!cancelTask&&!failed)Sleep(40);
     check(!cancelTask,L"操作已取消");check(!failed,L"解码已停止。");
@@ -107,19 +182,24 @@ void parallelStreams(const Archive& a,const P& root,bool testing,size_t tasks,un
     extract(*input,i,out,poll);
     out.close();
    }
-  }catch(...){if(!failed.exchange(true))error=current_exception();}
+  }catch(...){
+   if(!failed.exchange(true)){
+    error=current_exception();
+    if(disk)disk->queue.fail(error);
+   }
+  }
  };
  vector<jthread> pool;
  try{
   for(unsigned i=1;i<count;++i)pool.emplace_back(run,nullptr);
   run(&first);
- }catch(...){failed=true;throw;}
+ }catch(...){failed=true;if(disk)disk->queue.fail(current_exception());throw;}
  pool.clear();
  if(error)rethrow_exception(error);
 }
 void parallelGroups(const Archive& a,const P& root,bool testing,const vector<bool>& selected,
-                    const vector<const sz::Folder*>& groups,unsigned count,ifstream& first){
- parallelStreams(a,root,testing,groups.size(),count,first,[&](ifstream& input,size_t i,StreamOutput& out,const auto& poll){
+                    const vector<const sz::Folder*>& groups,unsigned count,ifstream& first,StreamDisk* disk=nullptr){
+ parallelStreams(a,root,testing,groups.size(),count,first,disk,[&](ifstream& input,size_t i,StreamOutput& out,const auto& poll){
   sz::extractFolder(input,*a.seven,*groups[i],selected,ref(out),poll);
  });
 }
@@ -129,24 +209,38 @@ void parallelGroups(const Archive& a,const P& root,bool testing,const vector<boo
 void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,string* preview=nullptr){
  ifstream in(a.file,ios::binary);check(bool(in),L"无法打开压缩包。");
  vector<bool> selected(a.files.size());
+ U bytes=0;
  set<P> dirs;P lastDir;
  for(auto e:entries){
-  checkpoint();selected[size_t(e-a.files.data())]=true;
+  checkpoint();selected[size_t(e-a.files.data())]=true;bytes+=e->size;
   if(!testing){
    P dir=e->dir?root/e->name:(root/e->name).parent_path();
    if(dir!=lastDir){dirs.insert(dir);lastDir=std::move(dir);}
   }
  }
  for(const auto& dir:dirs){checkpoint();fs::create_directories(dir);}
- StreamOutput out{a,root,testing,preview};
+ bool bulk=bytes>=bulkZipBytes&&!preview;
+ unique_ptr<StreamDisk> disk;
+ if(bulk&&!testing)disk=make_unique<StreamDisk>(root);
+ bool parallel=!preview&&entries.size()>1&&(!bulk||((!disk||disk->pacer.fast)&&zipFastSeek(a.file)));
+ ZipBackground priority{bool(disk)};
+ StreamOutput out{a,root,testing,preview,disk.get()};
  workers=1;
  if(!testing)for(auto e:entries)if(!e->dir&&!e->size){checkpoint();out.open(size_t(e-a.files.data()));out.close();}
- if(a.rar){
-  if(!preview&&entries.size()>1){
+ if(disk&&!disk->pacer.fast){
+  // 同一时间只推进一个解码流。按文件切分后，由单个后台线程按顺序写盘。
+  // 暂停期间任一端失败，都要唤醒另一端再等待线程退出。
+  auto poll=[&]{disk->queue.checkRun();};
+  streamFilePipeline<ZipWritePacer::chunk>([&](const auto& send){
+   if(a.rar)rarWin::extract(in,a,selected,send,poll);
+   else fengzip::seven::extract(in,*a.seven,selected,send,poll);
+  },ref(out),true,poll,[&](exception_ptr e){disk->queue.fail(e);});
+ }else if(a.rar){
+  if(parallel){
    auto groups=rarWin::groups(*a.rar,selected,availablePhysicalMemory());
    if(groups.size()>1){
     workers=unsigned(groups.size());
-    return sevenWin::parallelStreams(a,root,testing,groups.size(),unsigned(groups.size()),in,
+    return sevenWin::parallelStreams(a,root,testing,groups.size(),unsigned(groups.size()),in,disk.get(),
      [&](ifstream& input,size_t i,StreamOutput& sink,const auto& poll){
       rarWin::extract(input,a,groups[i],ref(sink),poll);
      });
@@ -155,12 +249,16 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
   rarWin::extract(in,a,selected,ref(out));
  }else{
   vector<const sevenWin::sz::Folder*> groups;
-  unsigned count=preview||a.seven->folders.size()<2?1:sevenWin::groupWorkers(*a.seven,selected,groups,availablePhysicalMemory());
+  unsigned count=!parallel||a.seven->folders.size()<2?1:sevenWin::groupWorkers(*a.seven,selected,groups,availablePhysicalMemory());
   if(count>1){
    workers=count;
-   return sevenWin::parallelGroups(a,root,testing,selected,groups,count,in);
+   return sevenWin::parallelGroups(a,root,testing,selected,groups,count,in,disk.get());
   }
-  fengzip::seven::extract(in,*a.seven,selected,ref(out),checkpoint,preview?fengzip::seven::Pipeline{}:sevenWin::pipeline);
+  sevenWin::sz::Pipeline pipeline;
+  if(!preview)pipeline=[&](const auto& produce,const auto& consume){
+   streamPipeline<256u<<10>(produce,consume,bool(disk));
+  };
+  fengzip::seven::extract(in,*a.seven,selected,ref(out),checkpoint,pipeline);
  }
  out.close();
 }

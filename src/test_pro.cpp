@@ -28,8 +28,85 @@ void testRarGroups(){
  f.solid=true;check(serial(),L"solid RAR");f.solid=false;
  f.crypt.enabled=true;check(serial(),L"encrypted RAR");f.crypt.enabled=false;
  a.volumes=2;check(serial(),L"split RAR");a.volumes=1;
- a.total=2ull<<30;check(serial(),L"large RAR");
+ // 达到 2 GiB 后仍按字典预算判断，不能让整个包大小决定线程数。
+ a.total=4ull<<30;
+ for(auto& file:a.files)if(file.size)file.size=1ull<<30;
+ check(rarWin::groups(a,selected,16ull<<30)==groups,L"large RAR partition");
+ check(rarWin::groups(a,selected,32u<<20).empty(),L"large RAR memory cap");
+ a.files[0].size=a.files[3].size=a.files[4].size=UINT64_MAX/3;
+ a.files[2].size=0;a.total=UINT64_MAX;
+ check(rarWin::groups(a,selected,16ull<<30)==groups,L"RAR partition overflow");
  cout<<"RAR independent workers, selection and serial fallbacks PASS"<<endl;
+}
+void testStreamDisk(const P& dir){
+ auto path=dir/L"bulk-stream";fs::create_directories(path);
+ constexpr size_t chunk=ZipWritePacer::chunk;
+ Archive a;
+ auto rar=make_shared<fengzip::rar::Archive>();a.rar=rar;
+ string bytes(2*chunk+19,0);
+ for(size_t i=0;i<bytes.size();++i)bytes[i]=char(i*17+i/19);
+ for(auto n:{0u,17u,4095u,4096u,unsigned(chunk-1),unsigned(chunk),unsigned(chunk+1),unsigned(bytes.size())}){
+  Entry e;e.size=n;e.name=to_wstring(n);a.files.push_back(e);rar->files.emplace_back();
+ }
+ for(int mode:{0,1,2}){
+  StreamDisk disk(path);
+  disk.pacer.fast=mode==1;
+  if(mode==2)disk.pacer.volume.close();
+  StreamOutput sink{a,path,false,nullptr,&disk};
+  doneBytes=0;U total=0;
+  sink.open(0);sink.close();
+  auto sendFiles=[&](const auto& send){
+   for(size_t i=1;i<a.files.size();++i){
+    size_t n=size_t(a.files[i].size);total+=n;
+    for(size_t pos=0;pos<n;){
+     auto take=min<size_t>(n-pos,65537);
+     send(i,reinterpret_cast<const unsigned char*>(bytes.data()+pos),take);pos+=take;
+    }
+   }
+  };
+  if(disk.pacer.fast)sendFiles(ref(sink));
+  else streamFilePipeline<chunk>(sendFiles,ref(sink),true,[&]{disk.queue.checkRun();},
+                                  [&](exception_ptr e){disk.queue.fail(e);});
+  sink.close();check(doneBytes==total,L"stream progress counted once");
+  for(auto& e:a.files){
+   auto file=path/e.name;
+   check(fs::file_size(file)==e.size&&read(file)==bytes.substr(0,e.size),L"stream exact tail");
+   fs::remove(file);
+  }
+ }
+ StreamDisk disk(path);
+ auto& model=disk.pacer;
+ model.memory(4ull<<30);model.bandwidth=0;
+ check(disk.window()==model.memoryCap,L"stream cold start uses free memory");
+ model.bandwidth=40*model.MiB;model.resize();
+ check(disk.window()==100*model.MiB,L"stream window follows physical bandwidth");
+ model.busy=true;check(disk.window()==75*model.MiB,L"shrink stream window on queue growth");
+ model.busy=false;model.memory(8u<<20);
+ check(disk.window()==chunk,L"one block on very low memory");
+ bool cancelled=false;
+ cancelTask=true;
+ try{disk.admit(1);}catch(const S& reason){cancelled=reason==L"操作已取消";}
+ cancelTask=false;check(cancelled,L"stream stops before sending another chunk");
+ bool stopped=false;
+ disk.queue.fail(make_exception_ptr(S(L"first worker failed")));
+ try{disk.admit(1);}catch(const S& reason){stopped=reason==L"first worker failed";}
+ check(stopped,L"stream carries the original failure to other workers");
+ // 写端报错时，解码端即使正处于暂停，也必须收到首个错误。
+ ZipWriteQueue shared;
+ stopped=false;
+ auto poll=[&]{shared.checkRun();};
+ try{
+  streamFilePipeline<chunk>([&](const auto& send){
+   send(1,reinterpret_cast<const unsigned char*>(bytes.data()),chunk);
+   auto until=chrono::steady_clock::now()+chrono::seconds(3);
+   while(!shared.failed&&chrono::steady_clock::now()<until)this_thread::yield();
+   check(shared.failed,L"writer did not signal");poll();
+  },[](size_t,const unsigned char*,size_t){pausedTask=true;throw S(L"disk full");},
+  true,poll,[&](exception_ptr e){shared.fail(e);});
+ }catch(const S& reason){stopped=reason==L"disk full";}
+ pausedTask=false;
+ check(stopped&&shared.failed,L"paused decoder sees disk failure");
+ cout<<"RAR and 7Z shared writer, empty items, boundaries and exact progress PASS"<<endl;
 }
 void testRarLimits(){
  namespace rr=fengzip::rar;
@@ -203,6 +280,11 @@ void testSevenGroups(const P& dir){
  vector<const sz::Folder*> groups;
  auto plan=[&](U ram){return sevenWin::groupWorkers(archive,selected,groups,ram);};
  check(plan(16ull<<30)==min(3u,max(1u,thread::hardware_concurrency()))&&groups.size()==3,L"7Z concurrency");
+ auto large=archive;
+ large.total=3ull<<30;
+ for(auto& folder:large.folders)folder.raw=1ull<<30;
+ check(sevenWin::groupWorkers(large,selected,groups,16ull<<30)==min(3u,max(1u,thread::hardware_concurrency())),
+       L"large 7Z keeps independent groups");
  check(plan(16u<<20)==1&&groups.size()==3,L"limited memory, no duplicate groups");
  bool rejected=false;
  selected.pop_back();
@@ -848,10 +930,10 @@ int wmain(int argc,wchar_t** argv){
   }
   bool stoppedWriter=false;
   try{
-   sevenWin::pipeline([](const auto& send){
+   streamPipeline<256u<<10>([](const auto& send){
     vector<unsigned char> data(1u<<20);
     for(int i=0;i<8;i++)send(data.data(),data.size());
-   },[](const auto*,size_t){throw S(L"write failure");});
+   },[](const auto*,size_t){throw S(L"write failure");},true);
   }catch(const S& msg){stoppedWriter=msg==L"write failure";}
   check(stoppedWriter,L"writer error propagation");
   cout<<"7z pipeline stops on writer failure PASS"<<endl;
@@ -868,6 +950,7 @@ int wmain(int argc,wchar_t** argv){
   try{unpack(solid,dir/L"cancelled");}catch(const S& msg){cancelled=msg==L"操作已取消";}
   cancelTask=false;check(cancelled&&fs::is_empty(dir/L"cancelled"),L"7z cancel");
   testRarGroups();
+  testStreamDisk(dir);
   testRarLimits();
   testRarPassword(dir);
   auto early=inspect(home/L"build/v11/rar14-solid.rar");

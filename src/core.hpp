@@ -282,9 +282,15 @@ inline U availablePhysicalMemory(){
  return query&&query(&st)?st.ullAvailPhys:512ull<<20;
 }
 #include "native_read.hpp"
+// 独立 RAR 文件和 7Z 压缩组共用内存预算，串行解码保留给单组和明显不均衡的任务。
+inline unsigned streamWorkers(size_t groups,U total,U longest,U largest,U available){
+ if(groups<2||!largest||total<(4u<<20)||longest>total||total-longest<longest/8)return 1;
+ auto count=min(4u,fengzip::workerCount(groups,largest));
+ return unsigned(clamp<U>(available/16/largest,1,count));
+}
 #include "rar_win.hpp"
 #include "stream_pipeline.hpp"
-#include "seven_win.hpp"
+namespace sevenWin {Archive inspect(const P&);}
 #include "zip_directory.hpp"
 #include "lha_writer.hpp"
 #include "volumes.hpp"
@@ -476,6 +482,7 @@ void setZipStamp(HANDLE dest,const Entry& e){
  if(!e.stamp.empty()&&swscanf(e.stamp.c_str(),L"%hu-%hu-%hu %hu:%hu:%hu",&st.wYear,&st.wMonth,&st.wDay,&st.wHour,&st.wMinute,&st.wSecond)==6&&SystemTimeToFileTime(&st,&ft)&&LocalFileTimeToFileTime(&ft,&utc))SetFileTime(dest,nullptr,nullptr,&utc);
 }
 #include "zip_bulk.hpp"
+#include "seven_win.hpp"
 void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,bool forceBulk=false){
  vector<const Entry*> todo;set<P> dirs;U maxIn=0,maxOut=0,outputBytes=0;
  P lastDir;

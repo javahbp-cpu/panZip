@@ -1,5 +1,51 @@
 # panZip 压缩与解压实测
 
+<a id="streams"></a>
+
+## 3.2.0 解压大 RAR5 和 7Z
+
+两份包解压后都是 2.25 GiB，共 144 个文件。RAR5 里的文件独立压缩，7Z 分成 9 个 LZMA2 固实组。表中顺序为 **3.1.1 → 3.2.0**，每种组合各测一次。
+
+| 写入目标 | 完整解压 | 读盘等待 P95 | 最长读盘等待 |
+| --- | ---: | ---: | ---: |
+| SSD · RAR5 | 3.38 s → 2.08 s | 5.1 ms → 5.8 ms | 10.8 ms → 8.1 ms |
+| SSD · 7Z | 1.80 s → 2.56 s | 4.0 ms → 8.4 ms | 4.0 ms → 12.5 ms |
+| HDD · RAR5 | 9.27 s → 16.33 s | 195.1 ms → 26.8 ms | 516.6 ms → 37.7 ms |
+| HDD · 7Z | 10.29 s → 16.21 s | 180.7 ms → 19.0 ms | 618.0 ms → 38.3 ms |
+
+**退出后 20 秒内**
+
+| 写入目标 | 最长读盘等待 | 卷写入量 |
+| --- | ---: | ---: |
+| SSD · RAR5 | 7.3 ms → 2.8 ms | 459.5 MiB → 228.5 MiB |
+| SSD · 7Z | 6.4 ms → 5.9 ms | 663.4 MiB → 219.1 MiB |
+| HDD · RAR5 | 490.4 ms → 17.6 ms | 702.6 MiB → 0.3 MiB |
+| HDD · 7Z | 331.0 ms → 26.0 ms | 327.7 MiB → 0.4 MiB |
+
+SSD 为固态盘，HDD 为机械盘。解压时间从启动算到进程退出。每隔约 100 毫秒，另一个线程从目标盘随机读 4 KiB。P95 表示 95% 的读取在这个时间内完成。退出后再观察 20 秒，卷写入量也包括其他程序的写入。以上结果只代表这台电脑和这组文件。
+
+单独运行 `--test`，只读取、解码和校验，不写出文件。预热后交替测 3 轮，RAR5 用时中位数为 2.53 秒 → 0.67 秒，多组 7Z 为 1.75 秒 → 0.56 秒。另用 128 MiB 单组 7Z 在系统固态盘完整解压，预热后交替测 6 轮，中位数为 392 毫秒 → 375 毫秒。
+
+<details>
+<summary>复测方法与校验值</summary>
+
+Windows 11 x64，Core Ultra 7 270K Plus，32 GiB 内存。从一块三星 NVMe 读取，分别写入另一块三星 NVMe 和希捷机械盘。用 Python 3.13、RAR 7.30 和 7-Zip 26.06 生成测试包。
+
+```text
+python -B benchmarks/stream_sample.py data
+cd data
+Rar.exe a -cfg- -ma5 -idq -md8m -mt4 -m2 -s- -r normal.rar sample
+7z.exe a -t7z -mx=3 -m0=LZMA2:d=8m -mmt=4 -ms=16f -mf=off -bsp0 groups.7z sample
+```
+
+每次用目标盘上的新空目录执行 `panZip.exe --extract 压缩包 空目录`。[response.py](./response.py) 的 `measure` 记录解压前 10 秒、解压中和退出后两段各 10 秒的读写情况。待采样结束后，用 [extract.py](./extract.py) 的 `manifest` 比对每个文件的路径、长度和 SHA-256。每轮均与输入一致。
+
+单组样本用 `extract.py` 的 `generate` 生成 256 个文件，修改时间设为 Unix 时间 1700000000。用 `7z.exe a -t7z -m0=LZMA2:d=16m -ms=on -mf=off -mmt=2 single.7z sample` 打包，确认只有一个压缩组。
+
+[原始计时、读盘采样和 SHA-256](./streams-3.2.0.json)
+
+</details>
+
 <a id="rar"></a>
 
 ## 3.1.1 解压 RAR5

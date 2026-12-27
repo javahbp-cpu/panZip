@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
-  Windows x64 · 3.88 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.1.1 说明与校验值</a> · <a href="./benchmarks/README.md#rar">RAR 解压实测</a>
+  Windows x64 · 3.90 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.2.0 说明与校验值</a> · <a href="./benchmarks/README.md#streams">RAR5 和 7Z 实测</a>
 </p>
 
 <p align="center">
@@ -169,7 +169,11 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 ## 压缩和解压实测
 
-3.1.1 加快了 RAR 解压。普通 RAR5 包里的多个文件可以同时解压，固实包里的文件仍按顺序解码。[查看普通、固实和仅存储 RAR5 的实测用时](./benchmarks/README.md#rar)
+### panZip 3.2.0 解压大 RAR5 和 7Z
+
+同一份解压后 2.25 GiB 的 RAR5，在两块固态盘之间解压，用时从 3.38 秒降到 2.08 秒。写入机械盘时，panZip 按顺序写，测试中其他程序读盘的最长等待从 517 毫秒降到 38 毫秒。
+
+[查看 RAR5 和 7Z 大包实测](./benchmarks/README.md#streams) · [3.1.1 的 RAR5 实测](./benchmarks/README.md#rar)
 
 ### panZip 3.1.0 的 ZIP 和 7Z 实测
 
@@ -193,8 +197,9 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 - **ZIP / ZIP64**　常规 ZIP 的独立文件可并行解压，最多设置 64 个解码线程。单个大文件按块处理。文件数量、大小或偏移超出经典 ZIP 的范围时，创建压缩包会自动使用 ZIP64。
 - **大 ZIP**　压缩包或解压内容达到 2 GiB 时，自动模式最多用 4 个线程解码，1 个线程顺序写盘。程序根据可用内存和磁盘负载调整写入速度。
-- **RAR5**　未加密的单卷包解压后总大小达到 4 MiB 且不足 2 GiB 时，最多可同时解压 4 个独立压缩的文件。实际数量取决于文件大小和可用内存。固实包仍按顺序解码。
+- **RAR5**　未加密的单卷包最多可同时解压 4 个独立压缩的文件。固实包仍按顺序解码。
 - **7Z**　panZip 可以直接创建和提取普通 7Z。独立的 LZMA 或 LZMA2 压缩组最多可同时解压 4 组。同一固实组里的文件仍需按顺序解码。
+- **RAR5 和 7Z 的并行条件**　整个包解压后不足 4 MiB 时顺序解码。要提取的内容达到 2 GiB 时，只有源盘和目标盘都支持快速随机读写，程序才会并行解码。实际线程数还取决于各文件或压缩组的大小和可用内存。
 - **TAR 和 GZIP**　直接按流读写。处理 TAR.GZ、TAR.XZ 和 TAR.BZ2 时，无需在临时目录放一份完整 TAR。
 
 加密压缩、分卷、部分编码和编辑操作会用到内置兼容组件，正常退出后清理。电脑上无需另装 7-Zip 或 Java。[完整使用说明](./使用说明.txt) · [格式与测试记录](./功能对照与实测.txt)
