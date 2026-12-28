@@ -19,9 +19,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
-  Windows x64 · 3.92 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.3.0 说明与校验值</a> · <a href="./benchmarks/README.md#scheduling">打开与解压实测</a>
-  <br><a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.0/panZip-3.3.0-x64-Setup.exe">下载安装版（Windows x64）</a> · <a href="#windows-setup">安装和卸载说明</a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.0/panZip-3.3.0-x64-Setup.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 安装包"></a><br>
+  Windows x64 · 2.82 MiB · <a href="#windows-setup">安装和卸载说明</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.0">安装包校验值</a>
+  <br><a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">下载便携版 panZip.exe</a> · <a href="./benchmarks/README.md#scheduling">打开与解压实测</a>
 </p>
 
 <p align="center">

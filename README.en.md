@@ -19,9 +19,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
-  Windows x64 · 3.92 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.3.0 release notes and SHA-256</a> · <a href="./benchmarks/README.md#scheduling">Browsing and extraction benchmarks</a>
-  <br><a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.0/panZip-3.3.0-x64-Setup.exe">Windows x64 installer</a> · <a href="#windows-setup">Installation and removal</a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.0/panZip-3.3.0-x64-Setup.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download the Windows x64 installer"></a><br>
+  Windows x64 · 2.82 MiB · Chinese UI · <a href="#windows-setup">Installation and removal</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.0">Installer SHA-256</a>
+  <br><a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">Download portable panZip.exe</a> · <a href="./benchmarks/README.md#scheduling">Browsing and extraction benchmarks</a>
 </p>
 
 <p align="center">
