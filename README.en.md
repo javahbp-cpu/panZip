@@ -9,7 +9,7 @@
 
 <p align="center">
   Extract ZIP, RAR and 7Z files, compare two archives or find a file across many of them.<br>
-  Free and open source. Run one EXE with no installation or admin rights.
+  Free and open source. Portable EXE and per-user installer available.
 </p>
 
 <p align="center">
@@ -21,6 +21,7 @@
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download panZip.exe for Windows x64"></a><br>
   Windows x64 · 3.92 MiB · Chinese UI · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.3.0 release notes and SHA-256</a> · <a href="./benchmarks/README.md#scheduling">Browsing and extraction benchmarks</a>
+  <br><a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.0/panZip-3.3.0-x64-Setup.exe">Windows x64 installer</a> · <a href="#windows-setup">Installation and removal</a>
 </p>
 
 <p align="center">
@@ -51,11 +52,19 @@ It compares paths, file sizes and CRCs. It ignores timestamps, comments and empt
 
 </details>
 
+<a id="windows-setup"></a>
+
+## Install and uninstall on Windows
+
+Double-click [panZip-3.3.0-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.0/panZip-3.3.0-x64-Setup.exe) to run the Chinese-language setup wizard. It installs for the current user under `%LOCALAPPDATA%\Programs\panZip` by default, with no admin rights required. Launch panZip from the Start menu and uninstall it from Windows **Installed apps**.
+
+The installer was tested on Windows 11 x64. It has no Authenticode signature, so Windows may show an unknown publisher. Run `Get-FileHash .\panZip-3.3.0-x64-Setup.exe -Algorithm SHA256` and compare with the checksum on the [installer release page](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.0) before running it.
+
 <a id="quick-start"></a>
 
 ## Open ZIP, RAR and 7Z files
 
-Download [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe), run it and drop an archive into the window. Press `Ctrl + F` to find a file or `F4` to preview an image or text. To extract a few files, drag them into File Explorer.
+Launch panZip from the Start menu or run the portable [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe), then drop an archive into the window. Press `Ctrl + F` to find a file or `F4` to preview an image or text. To extract a few files, drag them into File Explorer.
 
 For large ZIP, 7Z and RAR archives, scroll and search the first entries while the rest load. Once the full list is ready, search results update automatically and you can preview or extract files.
 
@@ -355,6 +364,14 @@ python src/test_seven.py
 python src/test_rar.py
 ./src/test_pro.ps1
 ```
+
+To build the installer after building `panZip.exe`, pass the [NSIS 3.13](https://nsis.sourceforge.io/Download) compiler to the packaging script:
+
+```powershell
+./installer/build.ps1 -MakeNsis 'C:\path\to\makensis.exe'
+```
+
+The setup EXE is written to `build/installer/`.
 
 </details>
 

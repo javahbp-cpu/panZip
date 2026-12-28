@@ -9,7 +9,7 @@
 
 <p align="center">
   右键批量解压 ZIP、RAR 和 7Z，对比两个包的变化，跨压缩包找文件。<br>
-  开源、免安装，下载一个 EXE 就能用，无需管理员权限。
+  开源，提供便携版和安装版，无需管理员权限。
 </p>
 
 <p align="center">
@@ -21,6 +21,7 @@
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 版 panZip.exe"></a><br>
   Windows x64 · 3.92 MiB · <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">panZip.exe</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/latest">3.3.0 说明与校验值</a> · <a href="./benchmarks/README.md#scheduling">打开与解压实测</a>
+  <br><a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.0/panZip-3.3.0-x64-Setup.exe">下载安装版（Windows x64）</a> · <a href="#windows-setup">安装和卸载说明</a>
 </p>
 
 <p align="center">
@@ -51,11 +52,19 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 </details>
 
+<a id="windows-setup"></a>
+
+## Windows 安装和卸载
+
+双击 [panZip-3.3.0-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.0/panZip-3.3.0-x64-Setup.exe) 打开中文安装向导。默认安装到 `%LOCALAPPDATA%\Programs\panZip`，只为当前用户安装，无需管理员权限。安装完成后可从开始菜单启动，在 Windows「已安装的应用」中卸载。
+
+安装版已在 Windows 11 x64 上验证。安装包未做 Authenticode 签名，Windows 可能显示「未知发布者」。运行前可用 `Get-FileHash .\panZip-3.3.0-x64-Setup.exe -Algorithm SHA256` 与[安装版发布页](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.0)上的 SHA-256 对照。
+
 <a id="quick-start"></a>
 
 ## 用 panZip 打开 ZIP、RAR 和 7Z
 
-下载 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe)，双击运行，拖入压缩包。按 `Ctrl + F` 找文件，按 `F4` 预览图片或文本。只想取几个文件，选中后直接拖到资源管理器。
+从开始菜单启动 panZip，或直接运行便携版 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe)，然后拖入压缩包。按 `Ctrl + F` 找文件，按 `F4` 预览图片或文本。只想取几个文件，选中后直接拖到资源管理器。
 
 ZIP、7Z 或 RAR 的目录还没读完时，可以先滚动浏览和搜索已列出的文件。等目录读完，搜索结果会自动补齐，这时就能预览和解压。
 
@@ -362,6 +371,14 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 ```
 
 脚本会下载并校验 LLVM-MinGW、7-Zip 和所需的 C 库。编译完成后，`panZip.exe` 就在仓库根目录。[构建脚本](./src/build_7zip.ps1) 用 `DISABLE_RAR=1` 从源码编译 `7z.dll`，不解包受限的 RAR 解码源码。打包时会核对 DLL 的 SHA-256，不能直接换成官方完整版。
+
+如需制作安装版，先完成以上构建，然后用 [NSIS 3.13](https://nsis.sourceforge.io/Download) 的 `makensis.exe` 运行：
+
+```powershell
+./installer/build.ps1 -MakeNsis 'C:\path\to\makensis.exe'
+```
+
+安装包写到 `build/installer/`。
 
 </details>
 
