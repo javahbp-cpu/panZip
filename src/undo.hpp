@@ -1,5 +1,6 @@
 #pragma once
 #include "local_data.hpp"
+#include "file_batch.hpp"
 
 namespace undo {
 using localData::valid;
@@ -66,25 +67,7 @@ struct Session{
 // 先分配好本批记录，再由各线程填入各自的文件标识。撤销依赖原有的目录遍历顺序。
 struct Capture{size_t index;P path;};
 inline void captureFiles(vector<Item>& items,const vector<Capture>& files,unsigned count){
- auto capture=[&](const Capture& f){checkpoint();items[f.index].stamp=snapshot(f.path);};
- if(count<2||files.size()<256){
-  for(const auto& file:files)capture(file);
-  return;
- }
- atomic_size_t next=0;atomic_bool failed=false;exception_ptr failure;
- auto worker=[&]{
-  try{
-   ZipBackground background(true);
-   while(!failed){
-    auto i=next++;if(i>=files.size())break;
-    capture(files[i]);
-   }
-  }catch(...){if(!failed.exchange(true))failure=current_exception();}
- };
- vector<jthread> threads;
- for(unsigned i=1;i<count;++i)threads.emplace_back(worker);
- worker();threads.clear();
- if(failure)rethrow_exception(failure);
+ fileBatch(files,count,[&](const Capture& f){checkpoint();items[f.index].stamp=snapshot(f.path);});
 }
 struct Pending{
  Session* session=current;
@@ -105,8 +88,9 @@ struct Pending{
     vector<Capture> files;
     unsigned count=0;
     auto flush=[&]{
+     // 固定磁盘且无寻道开销时，每 128 个文件允许一个线程，保留手工上限。
      if(!count)count=files.size()>=256&&zipFastSeek(from)?
-      clamp(thread::hardware_concurrency(),1u,4u):1u;
+      min(12u,fengzip::workerCount((files.size()+127)/128,512u<<10,requestedThreads)):1u;
      captureFiles(items,files,count);files.clear();
     };
     for(auto& entry:fs::recursive_directory_iterator(from)){

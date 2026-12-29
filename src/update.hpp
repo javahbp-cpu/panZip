@@ -7,7 +7,7 @@
 #include "choice.hpp"
 
 namespace updates {
-constexpr char version[]="3.3.1";
+constexpr char version[]="3.3.2";
 constexpr size_t limit=64u<<20;
 constexpr wchar_t settings[]=L"Software\\FengZip";
 constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/panZip/releases/download/";
@@ -125,20 +125,49 @@ Url split(const S& url){
  if(c.dwExtraInfoLength)path.append(c.lpszExtraInfo,c.dwExtraInfoLength);
  return {host,path};
 }
+// 只重试清单 GET 的瞬时传输错误。HTTP 状态、跳转限制和内容校验仍由原逻辑处理。
+struct RequestFailure{DWORD code;const wchar_t* step;};
+inline void transferred(BOOL ok,const wchar_t* step){
+ if(!ok)throw RequestFailure{GetLastError(),step};
+}
+template<class Send> string requestWithRetry(const S& url,stop_token stop,Send send){
+ const bool manifest=url==manifestUrl||url==legacyManifestUrl;
+ for(int attempt=0;;++attempt){
+  check(!stop.stop_requested(),L"更新已取消或超时。");
+  try{return send(attempt!=0);}
+  catch(const RequestFailure& e){
+   check(!stop.stop_requested(),L"更新已取消或超时。");
+   bool transient=e.code==ERROR_WINHTTP_TIMEOUT||e.code==ERROR_WINHTTP_CANNOT_CONNECT||
+    e.code==ERROR_WINHTTP_CONNECTION_ERROR||e.code==ERROR_WINHTTP_NAME_NOT_RESOLVED||e.code==ERROR_WINHTTP_RESEND_REQUEST;
+   if(attempt||!manifest||!transient)
+    throw S(L"更新请求失败（")+e.step+L"，WinHTTP "+to_wstring(e.code)+L"）。请稍后重试。";
+   for(int i=0;i<6&&!stop.stop_requested();++i)Sleep(50);
+  }
+ }
+}
 // 一轮检查和确认后的下载共用连接。每次跳转仍独立校验 URL 并创建请求。
 struct DownloadSession{
  Http session{nullptr,WinHttpCloseHandle};
  map<S,Http> servers;
  static constexpr auto error=L"无法连接 GitHub，请检查网络和系统 TLS 支持。";
  string download(S url,size_t cap,stop_token stop,atomic<unsigned>* received=nullptr);
+ private:
+ string request(S url,size_t cap,stop_token stop,atomic<unsigned>* received,ULONGLONG started);
 };
 string DownloadSession::download(S url,size_t cap,stop_token stop,atomic<unsigned>* received){
+ auto started=GetTickCount64();
+ return requestWithRetry(url,stop,[&](bool retry){
+  if(retry){servers.clear();session.reset();}
+  return request(url,cap,stop,received,started);
+ });
+}
+string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned>* received,ULONGLONG started){
  check(!stop.stop_requested(),L"更新已取消或超时。");
  if(!session){
   // WinHTTP 的默认代理可能是直连。优先采用当前用户已启用的手动代理及例外列表。
   WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg{};
   bool manual=WinHttpGetIEProxyConfigForCurrentUser(&cfg)&&cfg.lpszProxy&&*cfg.lpszProxy;
-  Http opened(WinHttpOpen(L"panZip/3.3.1",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+  Http opened(WinHttpOpen(L"panZip/3.3.2",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                            manual?cfg.lpszProxy:nullptr,manual?cfg.lpszProxyBypass:nullptr,0),WinHttpCloseHandle);
   GlobalFree(cfg.lpszProxy);GlobalFree(cfg.lpszProxyBypass);GlobalFree(cfg.lpszAutoConfigUrl);
   check(opened&&WinHttpSetTimeouts(opened.get(),3500,4000,5000,5000),error);
@@ -147,18 +176,17 @@ string DownloadSession::download(S url,size_t cap,stop_token stop,atomic<unsigne
   session=std::move(opened);
  }
  const bool requestNotes=url==manifestUrl;
- auto started=GetTickCount64();
  auto active=[&]{check(!stop.stop_requested()&&GetTickCount64()-started<120000,L"更新已取消或超时。");};
  for(int redirect=0;redirect<5;redirect++){
   active();auto u=split(url);
   auto& server=servers.try_emplace(u.host,nullptr,WinHttpCloseHandle).first->second;
   if(!server)server.reset(WinHttpConnect(session.get(),u.host.c_str(),443,0));
-  check(bool(server),error);
+  transferred(bool(server),L"连接服务器");
   Http req(WinHttpOpenRequest(server.get(),L"GET",u.path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE|WINHTTP_FLAG_REFRESH),WinHttpCloseHandle);
   DWORD disable=WINHTTP_DISABLE_REDIRECTS|WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;
   check(req&&WinHttpSetOption(req.get(),WINHTTP_OPTION_DISABLE_FEATURE,&disable,sizeof(disable)),error);
-  check(WinHttpSendRequest(req.get(),nullptr,0,nullptr,0,0,0),error);active();
-  check(WinHttpReceiveResponse(req.get(),nullptr),error);active();
+  transferred(WinHttpSendRequest(req.get(),nullptr,0,nullptr,0,0,0),L"发送请求");active();
+  transferred(WinHttpReceiveResponse(req.get(),nullptr),L"接收响应");active();
   DWORD code=0,n=sizeof(code);
   check(WinHttpQueryHeaders(req.get(),WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&code,&n,nullptr),error);
   if(code==301||code==302||code==303||code==307||code==308){
@@ -170,7 +198,7 @@ string DownloadSession::download(S url,size_t cap,stop_token stop,atomic<unsigne
   check(code==200,L"GitHub 暂未提供可用更新，请稍后重试。");
   string data;char buf[65536];
   for(;;){
-   active();DWORD got=0;check(WinHttpReadData(req.get(),buf,sizeof(buf),&got),error);
+   active();DWORD got=0;transferred(WinHttpReadData(req.get(),buf,sizeof(buf),&got),L"接收数据");
    if(!got)return data;
    check(data.size()+got<=cap,L"更新文件超过预期大小。");data.append(buf,got);
    if(received)received->store(unsigned(data.size()));
@@ -201,13 +229,14 @@ struct Package{
   check(data.size()==release.size&&digest(data)==release.sha,L"更新文件校验失败，已保留当前版本。");
  }
 };
-template<class Get> Release latest(Version installed,Get get){
+template<class Get> Release latest(Version installed,Get get,string* channel=nullptr){
  // 仅在发布页缺少 v2 附件时兼容旧版清单。验签失败或网络错误不会触发回退。
  Release rel;
  try{
   rel=verify(get(manifestUrl,manifestLimit));
   check(!rel.notes.empty(),L"更新清单缺少版本说明。");
  }catch(const MissingManifest&){rel=verify(get(legacyManifestUrl,512));}
+ if(channel)*channel=rel.tag;
  return parse(rel.tag)>installed?rel:Release{};
 }
 template<class Get> Package fetch(const Release& rel,Get get){
@@ -394,7 +423,8 @@ struct DownloadProgress{
 struct Checker{
  Package pkg;
  Release offer{};
- string dismissed;
+ string dismissed,channel;
+ Version local{};
  S error;
  bool manual=false,discard=false,ready=false,asking=false,approved=false;
  DownloadProgress progress;
@@ -412,7 +442,7 @@ struct Checker{
    try{
     auto read=[&](const S& url,size_t cap){return get(url,cap,stop,approved?&progress.received:nullptr);};
     if(approved)pkg=fetch(offer,read);
-    else offer=latest(installed,read);
+    else{local=installed;offer=latest(installed,read,&channel);}
    }catch(...){error=failure();}
    if(window)PostMessageW(window,resultMessage,0,0);
   });
@@ -421,7 +451,7 @@ struct Checker{
   if(ready||asking)return;
   if(worker.joinable()){manual|=user;return;}
   if(!user&&!enabled())return;
-  manual=user;discard=approved=false;pkg={};offer={};network.reset();
+  manual=user;discard=approved=false;pkg={};offer={};channel.clear();network.reset();
   run(window,installed);
  }
  void cancel(){
@@ -439,7 +469,11 @@ struct Checker{
    ready=!pkg.data.empty();
    return ready?L"已验证 panZip "+decode(pkg.release.tag)+L"，关闭所有 panZip 窗口后自动更新":S{};
   }
-  if(offer.tag.empty())return manual?L"已是最新正式版":S{};
+  if(offer.tag.empty()){
+   if(!manual)return {};
+   auto installed=to_wstring(local[0])+L"."+to_wstring(local[1])+L"."+to_wstring(local[2]);
+   return L"已安装 "+installed+L"    自动更新通道 "+decode(channel)+L"    此通道暂无更新";
+  }
   Handle lock(CreateMutexW(nullptr,FALSE,L"Local\\panZip.UpdatePrompt.2A103E05"));
   if(!lock.h||GetLastError()==ERROR_ALREADY_EXISTS)return manual?L"请在另一个窗口确认更新":S{};
   if(!manual&&(dismissed==offer.tag||skipped(offer.tag)))return {};

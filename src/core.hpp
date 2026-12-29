@@ -278,11 +278,18 @@ P uniqueName(const P& p,bool folder){
  }
  throw S(L"目标目录重名文件太多");
 }
+// 只给内部工作区使用扩展路径，避免临时目录的额外长度导致本来能放下的条目失败。
+inline P stagingPath(P path,size_t childLength=0){
+ if(path.native().size()+childLength+1<MAX_PATH-12||path.native().starts_with(L"\\\\?\\")||
+    path.native().starts_with(L"\\\\.\\"))return path;
+ S full=(path.is_absolute()?path:fs::absolute(path)).lexically_normal().native();
+ return full.starts_with(L"\\\\")?L"\\\\?\\UNC\\"+full.substr(2):L"\\\\?\\"+full;
+}
 struct Stage{
  P path;
- Stage(P parent){
+ Stage(P parent,size_t childLength=0){
   GUID id;check(SUCCEEDED(CoCreateGuid(&id)),L"无法分配临时目录");wchar_t key[48];StringFromGUID2(id,key,48);
-  path=parent/(S(L".fz-")+key);check(fs::create_directory(path),L"无法创建临时目录");
+  path=stagingPath(parent/(S(L".fz-")+key),childLength);check(fs::create_directory(path),L"无法创建临时目录");
  }
  ~Stage(){
   if(path.empty())return;
@@ -643,7 +650,8 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  vector<const Entry*> list;U sum=0;
  if(subset.empty()){for(auto& e:a.files)list.push_back(&e);}
  else for(int i:subset)list.push_back(&a.files.at(i));
- for(auto e:list)sum+=e->size;
+ size_t longest=0;
+ for(auto e:list){sum+=e->size;longest=max(longest,e->name.size());}
  totalBytes=sum;doneBytes=0;workers=0;
  auto prompt=[&]{return gui&&!a.key&&(a.locked||any_of(list.begin(),list.end(),[](auto e){return e->enc;}));};
  unique_ptr<Stage> stage;P temp;string mark;
@@ -656,7 +664,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
    check(fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,
          L"压缩包已被其他程序改动，请重新打开。");
   }
-  outputFiles::space(sum,fs::space(parent).available);stage=make_unique<Stage>(parent);temp=stage->path;
+  outputFiles::space(sum,fs::space(parent).available);stage=make_unique<Stage>(parent,longest);temp=stage->path;
   mark=motw::source(a,parts);
  }
  bool useEngine=false;

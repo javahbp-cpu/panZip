@@ -32,7 +32,7 @@ void testLogo(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.3.1"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.3.2"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -80,7 +80,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"3.3.0",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"3.3.1",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -275,11 +275,77 @@ void testAssociations(const P& root){
   check(args&&n==3&&args[0]==moved&&menu::parse(args[1])==menu::Open&&args[2]==path,L"double click command");LocalFree(args);
  }
  check(get(choice,L"ProgId")==L"Other.App"&&get(classes+L".zip")==L"Other.Zip"&&get(classes+L".rar").empty(),L"defaults unchanged");
+ // 只在安装路径和卸载命令都匹配时同步版本。另一份程序保留自己的打开方式。
+ check(!installedAt(app)&&!pointsElsewhere(app),L"no installation");
+ fs::create_directories(app.parent_path());
+ wchar_t self[32768];GetModuleFileNameW(nullptr,self,32768);
+ fs::copy_file(self,app);
+ put(uninstallKey,L"InstallLocation",app.parent_path().native());
+ put(uninstallKey,L"DisplayName",L"panZip");
+ put(uninstallKey,L"UninstallString",L"other.exe");
+ put(uninstallKey,L"DisplayVersion",L"old");
+ associations::updated(app);
+ check(!installedAt(app)&&get(uninstallKey,L"DisplayVersion")==L"old",L"foreign uninstall command");
+ put(uninstallKey,L"UninstallString",quote((app.parent_path()/L"Uninstall.exe").native()));
+ check(installedAt(app)&&pointsElsewhere(app)&&!installedAt(moved),L"installed app detects portable association");
+ associations::updated(moved);
+ check(get(uninstallKey,L"DisplayVersion")==L"old",L"portable upgrade leaves installed record");
+ associations::updated(app);
+ check(get(uninstallKey,L"DisplayVersion")==decode(updates::version)&&get(capabilities,L"Executable")==moved.wstring()
+       &&get(choice,L"ProgId")==L"Other.App",L"installed version only");
  auto other=classes+L"panZip.Archive.7z\\shell\\open\\command";
  put(other,nullptr,L"other.exe");
  bool rejected=false;try{registerApp(app);}catch(const S&){rejected=true;}
  check(rejected&&get(other)==L"other.exe"&&get(capabilities,L"Executable")==moved.wstring(),L"foreign command");
  cout<<"File associations: ZIP RAR 7Z, quoted paths, repeat, move, defaults and conflict PASS"<<endl;
+}
+void testDragOut(HWND w,const P& root){
+ auto file=root/L"拖出 test.txt",zip=root/L"拖出测试.zip";
+ ofstream(file)<<"test";
+ const string mark="[ZoneTransfer]\r\nZoneId=3\r\n";
+ pack({file},zip);
+ ofstream(root/L"拖出测试.zip:Zone.Identifier",ios::binary)<<mark;
+ auto a=inspect(zip);
+ cancelTask=false;
+ P copy;
+ bool valid=dragOut::prepare(a,{0},{0},[&](dragOut::Items& items){
+  if(!items.parent||items.owned.size()!=1||items.children.size()!=1)return false;
+  wchar_t temp[MAX_PATH]{};
+  IDataObject* object=nullptr;
+  if(FAILED(items.dataObject(&object))||!object)return false;
+  FORMATETC format{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};
+  STGMEDIUM medium{};
+  auto hr=object->GetData(&format,&medium);object->Release();
+  if(FAILED(hr))return false;
+  auto files=reinterpret_cast<HDROP>(medium.hGlobal);
+  bool matches=DragQueryFileW(files,UINT_MAX,nullptr,0)==1&&DragQueryFileW(files,0,temp,MAX_PATH)>0;
+  ReleaseStgMedium(&medium);
+  if(!matches)return false;
+  copy=temp;
+  ifstream data(copy,ios::binary),zone(P(copy.native()+L":Zone.Identifier"),ios::binary);
+  return copy.filename()==file.filename()&&string(istreambuf_iterator<char>(data),{})=="test"&&
+         string(istreambuf_iterator<char>(zone),{})==mark;
+ });
+ check(valid&&copy!=file&&!fs::exists(copy)&&fs::exists(file),L"drag data, origin and temporary cleanup");
+ displayArchive(make_shared<Archive>(std::move(a)));
+ ListView_SetItemState(listBox,0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+ for(int i=0;i<2;++i){
+  dragSelection();
+  check(busy&&task.joinable()&&dragOut::state==dragOut::State::Preparing,L"drag preparation is asynchronous");
+  if(i)command(CANCELJOB);else SendMessageW(w,WM_LBUTTONUP,0,0);
+  check(cancelTask&&GetCapture()!=w,L"release capture on cancel");
+  U end=GetTickCount64()+10000;
+  while(busy){
+   MSG msg;
+   if(PeekMessageW(&msg,w,FINISHED,FINISHED,PM_REMOVE))DispatchMessageW(&msg);
+   else Sleep(1);
+   check(GetTickCount64()<end,L"drag cancellation timeout");
+  }
+  check(!task.joinable()&&!dragOut::pending.load()&&dragOut::state==dragOut::State::Idle&&
+        status.find(L"已取消拖出")!=S::npos,L"cancel before drag and return to idle");
+ }
+ cancelTask=false;command(CLEAR);
+ cout<<"Drag out: shell CF_HDROP, origin, async preparation, release, cancel and cleanup PASS"<<endl;
 }
 void testFirstPage(HWND w,const vector<P>& files){
  auto root=files.front().parent_path();
@@ -415,6 +481,7 @@ void testLazyList(const vector<P>& files){
   SetWindowTextW(query,L"no-such-file");check(!ListView_GetItemCount(listBox),L"filter");
   command(CLEAR);check(!current&&visible.empty()&&visible.capacity()==0&&iconCache.empty()&&GetWindowTextLengthW(query)==0,L"home again");
  }
+ testDragOut(w,files.front().parent_path());
  testFirstPage(w,files);
  cout<<"DPI 100/125/150/200, dark/light, hidden home, ZIP/7Z/RAR lazy file list, filter, close and reopen PASS"<<endl;
 }
@@ -722,6 +789,48 @@ void testUndo(const P& root){
  fs::remove(journal());
  cout<<"Undo, changed files, hardlinks, restore, stale and corrupt records PASS"<<endl;
 }
+void testSelectedDirectories(){
+ auto saved=current;
+ current=make_shared<Archive>();
+ for(const auto* name:{L"dir\\a",L"dir2\\a",L"dir",L"dir\\b",L"dir\\b\\c",L"dir\\b-1",L"other",L"目录",L"目录\\图",L"DIR\\d"}){
+  Entry e;e.name=name;e.dir=e.name==L"dir"||e.name==L"dir\\b"||e.name==L"目录";current->files.push_back(std::move(e));
+ }
+ check(expanded({7,3,6,2,7})==vector<int>({0,2,3,4,5,6,7,8}),L"selected roots, nested, prefix and order");
+ check(expanded({3})==vector<int>({3,4})&&expanded({1,0,0})==vector<int>({0,1})&&expanded({}).empty(),L"selected single and files");
+ current=saved;
+ cout<<"Selected directory expansion PASS"<<endl;
+}
+void testManyOrigins(const P& root){
+ auto group=root/L"many",out=root/L"many-out";
+ fs::create_directories(group);fs::create_directories(out);
+ for(int i=0;i<2320;++i)ofstream(group/to_wstring(i))<<i;
+ auto zip=pack({group},root/L"many.zip");
+ const string mark="[ZoneTransfer]\r\nZoneId=3\r\n";
+ ofstream(root/L"many.zip:Zone.Identifier",ios::binary)<<mark;
+ auto a=inspect(zip);
+ auto before=requestedThreads;requestedThreads=4;
+ auto path=unpack(a,out,false,{},false,false,[&](P stage){
+  ofstream(stage/L"many/10:Zone.Identifier",ios::binary)<<string(128,'X');
+  check(SetFileAttributesW((stage/L"many/40").c_str(),FILE_ATTRIBUTE_READONLY),L"set batch readonly");
+ });
+ check(!outputFiles::phase.load(),L"clear completed phase");
+ check((GetFileAttributesW((path/L"40").c_str())&FILE_ATTRIBUTE_READONLY)!=0,L"preserve batch readonly");
+ check(SetFileAttributesW((path/L"40").c_str(),FILE_ATTRIBUTE_NORMAL),L"reset batch readonly");
+ for(int i=0;i<2320;++i){
+  ifstream stream(path/(to_wstring(i)+L":Zone.Identifier"),ios::binary);
+  check(string(istreambuf_iterator<char>(stream),{})==mark,L"exact mark in every batch");
+ }
+ Handle blocked;bool failed=false;
+ try{unpack(a,out,false,{},false,false,[&](P stage){
+  blocked.h=CreateFileW((stage/L"many/99:Zone.Identifier").c_str(),GENERIC_WRITE,FILE_SHARE_DELETE,
+                        nullptr,CREATE_NEW,0,nullptr);
+  check(blocked.h!=INVALID_HANDLE_VALUE,L"lock batch mark");
+ });}catch(const S& msg){failed=msg.find(L"来源标记")!=S::npos;}
+ blocked.close();
+ check(failed&&!fs::exists(out/L"many (2)")&&!outputFiles::phase.load(),L"no output on worker failure, clear failed phase");
+ requestedThreads=before;
+ cout<<"Multiple batches: exact marks, read-only, truncation and blocked stream PASS"<<endl;
+}
 void testOrigin(const P& root){
  auto dir=root/L"来源标记",out=dir/L"out";
  fs::create_directory(dir);
@@ -922,7 +1031,9 @@ int wmain(int argc,wchar_t** argv){
   }
   testExplorerJobs(stage.path);
   testPacking(stage.path);
+  testSelectedDirectories();
   testOrigin(stage.path);
+  {Stage independent(stage.path);testManyOrigins(independent.path);}
   testExtraction(stage.path);
   testUndo(stage.path);
   testComparison(stage.path);

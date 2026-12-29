@@ -79,6 +79,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
    int code=updates::apply(args,updated);
    if(!code&&!updated.empty()){
     updates::rememberInstall(updated);
+    associations::updated(updated);
     integration::syncShell(updated,integration::ShellEvent::AfterUpdate);
    }
    return code;

@@ -21,8 +21,8 @@ $build = Join-Path $root 'build/installer'
 $cleanup = Join-Path $build 'cleanup.exe'
 $output = Join-Path $build "panZip-$version-x64-Setup.exe"
 
-& $compiler -std=c++20 -O2 -static -municode -mwindows -D_WIN32_WINNT=0x0601 "-DPANZIP_VERSION=$version" `
-    (Join-Path $PSScriptRoot 'cleanup.cpp') -o $cleanup -ladvapi32 -lshell32 -lole32 -luuid '-Wl,--strip-all'
+& $compiler -std=c++20 -O2 -static -municode -mwindows -D_WIN32_WINNT=0x0601 `
+    (Join-Path $PSScriptRoot 'cleanup.cpp') -o $cleanup -ladvapi32 -lshell32 -lole32 -luuid -lversion '-Wl,--strip-all'
 if ($LASTEXITCODE) { throw 'Cannot build the panZip uninstaller helper.' }
 
 & $nsis /V2 /INPUTCHARSET UTF8 "/DPANZIP_REPO=$root" "/DAPP_VERSION=$version" "/DCLEANUP_EXE=$cleanup" `

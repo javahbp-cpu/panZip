@@ -222,7 +222,11 @@ void begin(S name,function<void(Result&)> fn){
 }
 void command(int id);
 void load(P p,int cp=0);
+vector<int> selection();
+vector<int> expanded(vector<int> ids);
+#include "drag_out.hpp"
 void finish(Result* item){
+ dragOut::release(dragOut::State::Idle);
  unique_ptr<Result> r(item);task.join();KillTimer(win,1);SendMessageW(progress,PBM_SETMARQUEE,FALSE,0);
  SetWindowLongPtrW(progress,GWL_STYLE,GetWindowLongPtrW(progress,GWL_STYLE)&~PBS_MARQUEE);busy=false;
  if(shellTask){
@@ -365,12 +369,37 @@ void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::
 vector<int> selection(){
  vector<int> ids;if(!listBox)return ids;int i=-1;while((i=ListView_GetNextItem(listBox,i,LVNI_SELECTED))>=0)ids.push_back(visible.at(i));return ids;
 }
-vector<int> expanded(){
- set<int> ids;for(int i:selection()){
-  auto& e=current->files[i];ids.insert(i);
-  if(e.dir){S prefix=e.name+L"\\";for(int j=0;j<(int)current->files.size();j++)if(current->files[j].name.starts_with(prefix))ids.insert(j);}
+// 先合并已选目录的子目录。只需找每一项之前最近的目录前缀，保留原始条目顺序。
+vector<int> expanded(vector<int> ids){
+ sort(ids.begin(),ids.end());
+ ids.erase(unique(ids.begin(),ids.end()),ids.end());
+ if(ids.empty()||ids.size()==current->files.size())return ids;
+ vector<S> dirs;
+ for(int i:ids)if(current->files[i].dir)dirs.push_back(current->files[i].name+L"\\");
+ if(dirs.empty())return ids;
+ sort(dirs.begin(),dirs.end());
+ size_t roots=0;
+ for(size_t i=0;i<dirs.size();++i){
+  if(roots&&dirs[i].starts_with(dirs[roots-1]))continue;
+  if(roots!=i)dirs[roots]=std::move(dirs[i]);
+  ++roots;
  }
- return {ids.begin(),ids.end()};
+ dirs.resize(roots);
+ vector<int> result;result.reserve(ids.size());
+ auto chosen=ids.begin();auto root=dirs.begin();
+ for(int i=0;i<(int)current->files.size();++i){
+  if(chosen!=ids.end()&&*chosen==i){result.push_back(i);++chosen;continue;}
+  const auto& name=current->files[i].name;
+  if(!name.starts_with(*root)){
+   if(dirs.size()==1)continue;
+   auto next=upper_bound(dirs.begin(),dirs.end(),name);
+   if(next==dirs.begin())continue;
+   root=prev(next);
+   if(!name.starts_with(*root))continue;
+  }
+  result.push_back(i);
+ }
+ return result;
 }
 void recoverDialog(){
  auto v=choose(true,false);if(v.empty())return;P p=v[0];check(lower(p.extension().wstring())==L".zip",L"仅支持 ZIP。");
@@ -426,33 +455,6 @@ void dropped(vector<P> files){
  if(archives)files=volumes::group(files);
  if(archives&&files.size()==1)load(files[0]);else if(archives)batch(files,false);else compressFiles(files,false);
 }
-void dragSelection(){
- if(busy||!current)return;
- auto a=current;auto selectionIds=selection(),ids=expanded();if(ids.empty())return;
- if(a->locked||any_of(ids.begin(),ids.end(),[&](int i){return a->files[i].enc&&!a->key;})){warning(L"请先在工具菜单选择“使用密码打开”。");return;}
- // 只有鼠标拖拽期间才保留临时副本，只允许目标接收复制。
- Stage stage(fs::temp_directory_path());cancelTask=false;setStatus(L"正在准备拖出的文件…");
- P root=unpack(*a,stage.path,false,ids,false,false);
- vector<P> candidates;
- for(int i:selectionIds){
-  P name=a->files[i].name;P p=fs::exists(root/name)?root/name:stage.path/name;
-  if(fs::exists(p))candidates.push_back(p);
- }
- if(candidates.empty())candidates.push_back(root);
- P folder=candidates.front().parent_path();
- if(any_of(candidates.begin(),candidates.end(),[&](P p){return p.parent_path()!=folder;})){folder=stage.path;candidates={root};}
- check(SUCCEEDED(OleInitialize(nullptr)),L"无法初始化文件拖放。");
- struct OleScope{~OleScope(){OleUninitialize();}} oleScope;
- PIDLIST_ABSOLUTE parent=ILCreateFromPathW(folder.c_str());check(parent!=nullptr,L"临时文件夹不可用。");
- vector<PIDLIST_ABSOLUTE> owned;vector<PCUITEMID_CHILD> children;
- for(auto& p:candidates)if(auto full=ILCreateFromPathW(p.c_str())){owned.push_back(full);children.push_back(ILFindLastID(full));}
- IDataObject* data=nullptr;auto hr=SHCreateDataObject(parent,(UINT)children.size(),children.data(),nullptr,IID_PPV_ARGS(&data));
- for(auto p:owned)ILFree(p);ILFree(parent);
- check(SUCCEEDED(hr)&&data,L"无法初始化文件拖放。");
- DWORD effect=0;DragAcceptFiles(win,FALSE);
- hr=SHDoDragDrop(win,data,nullptr,DROPEFFECT_COPY,&effect);
- DragAcceptFiles(win,TRUE);data->Release();setStatus(hr==DRAGDROP_S_DROP&&effect?L"拖出完成":L"已取消拖出");
-}
 void editArchive(int id){
  auto a=current;editable(*a);
  auto ids=selection();Edit op;vector<S> paths;P dir;
@@ -499,7 +501,11 @@ void showUpdateProgress(){
  SendMessageW(progress,PBM_SETPOS,percent,0);
 }
 void command(int id){
- if(id==CANCELJOB&&busy){cancelTask=true;setStatus(L"正在取消…");return;}
+ if(id==CANCELJOB&&busy){
+  cancelTask=true;
+  if(dragOut::state==dragOut::State::Preparing)dragOut::release(dragOut::State::Cleaning);
+  setStatus(L"正在取消…");return;
+ }
  if(busy){
   if(reading&&id==CLEAR&&reading->after!=DirectoryRead::Exit){reading->after=DirectoryRead::Home;command(CANCELJOB);}
   if(!(reading&&id==OPEN&&!cancelTask)&&!(browsing()&&id==FINDITEM))return;
@@ -652,7 +658,7 @@ void command(int id){
   begin(L"读取预览",[a,i,id](Result& r){r.view=make_shared<Preview>();r.view->editing=id==ARCHIVE_EDIT;preview(*a,a->files[i],*r.view);});return;
  }
  if(id==TEST||id==EXTRACT||id==QUICK||id==CHOSEN||id==COMPAT||id==SCANNED){
-  vector<int> selected;if(id==CHOSEN){selected=expanded();if(selected.empty()){warning(L"请先选中要提取的项目。");return;}}
+  vector<int> selected;if(id==CHOSEN){selected=expanded(selection());if(selected.empty()){warning(L"请先选中要提取的项目。");return;}}
   P parent=a->file.parent_path();
   if(id!=TEST&&id!=QUICK){
    P alternate;
@@ -860,6 +866,10 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(h->code==NM_RCLICK&&current){POINT p;GetCursorPos(&p);popup({{VIEW,L"预览"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑文本…"},{ARCHIVE_RENAME,L"重命名…"},{ARCHIVE_DELETE,L"从包中删除…"},{COMMENT,L"查看注释"},{0,L""},{CHOSEN,L"解压选中项…"},{EXTRACT,L"全部解压到…"},{TEST,L"测试完整性"}},p);}
   return 0;
  }
+ case dragOut::readyMessage:return dragOut::drop();
+ case WM_LBUTTONUP:case WM_CAPTURECHANGED:case WM_CANCELMODE:
+  if(dragOut::state==dragOut::State::Preparing)command(CANCELJOB);
+  break;
  case WM_DROPFILES:{
   HDROP d=(HDROP)a;vector<P> paths;UINT count=DragQueryFileW(d,UINT_MAX,nullptr,0);
   for(UINT i=0;i<count;i++){wchar_t p[32768];DragQueryFileW(d,i,p,32768);paths.emplace_back(p);}
@@ -890,6 +900,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   updates::checker.start(w,false);return 0;
  }
  if(busy){
+  if(dragOut::state==dragOut::State::Preparing&&!dragOut::held())command(CANCELJOB);
   U n=doneBytes,t=totalBytes,now=GetTickCount64();double sec=(now-started)/1000.;int pc=t?int(n*100.0/t):0;
   bool queued=diskTasks::waiting,canResume=resumable,checking=canResume&&savedProgress.checking;
   U written=n-(canResume?min(n,savedProgress.reusedBytes.load()):0);
@@ -907,14 +918,15 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    if(checking)msg=L"正在校验已有文件    已复用 "+to_wstring(savedProgress.reused.load())+L" 个";
    else msg+=L"    可续解";
   }
+  auto phase=outputFiles::phase.load();
+  if(dragOut::state==dragOut::State::Dragging)phase=L"正在拖出文件…";
+  if(dragOut::state==dragOut::State::Cleaning)phase=L"正在清理临时文件…";
+  if(phase)msg=S(phase)+buf;
   if(browsing())msg=browseStatus();
   if(queued)msg=diskTasks::message;
   setStatus(cancelTask?L"正在取消…":msg);
-  auto style=GetWindowLongPtrW(progress,GWL_STYLE);bool rolling=!workers||!t;
-  if(bool(style&PBS_MARQUEE)!=rolling){
-   SetWindowLongPtrW(progress,GWL_STYLE,rolling?style|PBS_MARQUEE:style&~PBS_MARQUEE);
-   SendMessageW(progress,PBM_SETMARQUEE,rolling,24);
-  }
+  bool rolling=phase||!workers||!t;
+  extraction::marquee(progress,rolling);
   if(!rolling)SendMessageW(progress,PBM_SETPOS,pc,0);
   if(shellTask&&!cancelTask&&sec>=0.5&&IsWindowEnabled(w)&&!IsWindowVisible(w))ShowWindow(w,SW_SHOWNOACTIVATE);
  }return 0;
@@ -994,6 +1006,8 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
   if(args.empty())setStatus(synced?message:L"已更新到 panZip "+decode(updates::version)+L"    菜单未同步，请打开「工具 → 右键菜单诊断」");
   else{updateNotice=message;SetWindowTextW(win,message.c_str());}
  }else if(!synced)setStatus(L"菜单未同步，请打开「工具 → 右键菜单诊断」");
+ if(args.empty()&&synced&&associations::pointsElsewhere(executable))
+  setStatus(L"打开方式仍指向另一份 panZip。要改用安装版，请选择“工具 → 文件关联”。");
  if(action==menu::Customize){menuEditor::show();DestroyWindow(win);}
  else if(action!=menu::Root){
   try{

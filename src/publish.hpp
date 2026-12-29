@@ -2,6 +2,12 @@
 #include "undo.hpp"
 #include "motw.hpp"
 namespace outputFiles {
+// 解码字节数不包含写入来源标记、记录撤销信息和移动结果的时间。
+inline atomic<const wchar_t*> phase=nullptr;
+struct PhaseGuard{
+ const wchar_t* previous=phase.load();
+ ~PhaseGuard(){phase=previous;}
+};
 enum Decision{Cancel,Keep,Skip,Replace};
 struct Conflict{
  P path;bool directory,canReplace;
@@ -78,7 +84,10 @@ inline P save(const Archive& a,const P& from,P dest,const Ask& ask){
 inline P publishTree(const Archive& a,const P& parent,const P& temp,string_view mark,menu::Action output,
                      const outputFiles::Ask& ask={},bool full=true){
  // 整棵暂存树（包括续解时复用的文件）先写入来源标记，再记录撤销信息或移动任一结果。
+ outputFiles::PhaseGuard publishing;
+ if(!mark.empty())outputFiles::phase=L"正在写入 Windows 来源标记…";
  motw::apply(temp,mark);
+ outputFiles::phase=L"正在保存解压结果…";
  checkpoint();
  auto it=fs::directory_iterator(temp);check(it!=fs::directory_iterator{},L"压缩包中没有能提取的内容。");
  P from=it->path();bool single=++it==fs::directory_iterator{};

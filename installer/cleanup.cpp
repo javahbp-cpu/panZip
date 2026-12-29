@@ -6,9 +6,7 @@
 #include <fstream>
 #include <string>
 #include <string_view>
-
-#define PANZIP_TEXT_IMPL(value) #value
-#define PANZIP_TEXT(value) PANZIP_TEXT_IMPL(value)
+#include <vector>
 
 namespace fs = std::filesystem;
 using namespace std::string_literals;
@@ -80,6 +78,28 @@ void removeAssociations(const fs::path& app) {
     RegDeleteTreeW(HKEY_CURRENT_USER, capabilities.c_str());
 }
 
+// 应用内更新只替换主程序，卸载助手可能仍来自较早的安装包。
+// 只接受主程序资源中的数字版本，不能沿注册表给出的任意路径删除文件。
+std::wstring installedVersion(const fs::path& app) {
+    if (!regular(app)) return {};
+    DWORD ignored = 0;
+    auto bytes = GetFileVersionInfoSizeW(app.c_str(), &ignored);
+    if (!bytes || bytes > 1024 * 1024) return {};
+    std::vector<char> data(bytes);
+    void* value = nullptr;
+    UINT size = 0;
+    if (!GetFileVersionInfoW(app.c_str(), 0, bytes, data.data()) ||
+        !VerQueryValueW(data.data(), L"\\", &value, &size) ||
+        !value || size < sizeof(VS_FIXEDFILEINFO)) {
+        return {};
+    }
+    auto info = static_cast<const VS_FIXEDFILEINFO*>(value);
+    if (info->dwSignature != VS_FFI_SIGNATURE) return {};
+    return std::to_wstring(HIWORD(info->dwFileVersionMS)) + L"." +
+           std::to_wstring(LOWORD(info->dwFileVersionMS)) + L"." +
+           std::to_wstring(HIWORD(info->dwFileVersionLS));
+}
+
 void removeMenu(const fs::path& app) {
     PWSTR local = nullptr;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) {
@@ -89,7 +109,9 @@ void removeMenu(const fs::path& app) {
     CoTaskMemFree(local);
     auto data = base / L"panZip";
     auto shell = data / L"Shell";
-    auto folder = shell / PANZIP_TEXT(PANZIP_VERSION);
+    auto version = installedVersion(app);
+    if (version.empty()) return;
+    auto folder = shell / version;
     auto copy = folder / L"panZip.exe";
     auto dll = folder / L"panZipShell.dll";
     if (!realDirectory(data) || !realDirectory(shell) || !realDirectory(folder) ||
@@ -130,4 +152,5 @@ int wmain(int argc, wchar_t** argv) {
         removeMenu(app);
     }
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    return 0;
 }

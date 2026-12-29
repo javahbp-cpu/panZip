@@ -37,6 +37,34 @@ void registerApp(const P& app){
  put(capabilities,L"Executable",app.wstring());
  put(registeredApps,L"panZip",capabilities);
 }
+const S uninstallKey=L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\panZip.Setup";
+// 便携版和 Explorer 副本也能自动更新，只同步安装程序登记的那个目录。
+bool installedAt(const P& app){
+ P dir=get(uninstallKey,L"InstallLocation");
+ return !dir.empty()&&get(uninstallKey,L"DisplayName")==L"panZip"&&
+  lower((dir/L"panZip.exe").lexically_normal().native())==lower(app.lexically_normal().native())&&
+  lower(get(uninstallKey,L"UninstallString"))==lower(quote((dir/L"Uninstall.exe").native()));
+}
+void updated(const P& app) noexcept{
+ try{
+  if(installedAt(app)&&updates::fileVersion(app)==updates::parse(updates::version))
+   put(uninstallKey,L"DisplayVersion",decode(updates::version));
+ }catch(...){} // 更新已经完成，注册表不可写不影响程序本身。
+}
+// 只提醒用户自行切换，保留 Windows 默认应用和仍在使用的便携版。
+bool pointsElsewhere(const P& app) noexcept{
+ try{
+  if(!installedAt(app)||get(registeredApps,L"panZip")!=capabilities)return false;
+  auto old=get(capabilities,L"Executable");
+  if(old.empty()||lower(P(old).lexically_normal().native())==lower(app.lexically_normal().native()))return false;
+  for(auto ext:extensions){
+   S id=S(L"panZip.Archive")+ext;
+   if(get(capabilities+L"\\FileAssociations",ext)==id&&
+      get(classes+id+L"\\shell\\open\\command")==openCommand(old))return true;
+  }
+ }catch(...){}
+ return false;
+}
 void show(HWND parent){
  // 菜单副本会随升级或移除而清理，不能用作长期关联目标。
  auto shell=integration::folder().parent_path();

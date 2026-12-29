@@ -11,7 +11,7 @@ inline bool supported(const Archive& a){
 }
 inline P workspace(const P& file,const P& parent){
  auto key=updates::hex(updates::digest(utf8(lower(file.lexically_normal().wstring()))));
- return parent/(L".panZip-"+key.substr(0,24)+L".partial");
+ return stagingPath(parent/(L".panZip-"+key.substr(0,24)+L".partial"),4);
 }
 inline bool automatic(const Archive& a,const P& parent){
  if(!supported(a))return false;
@@ -126,7 +126,9 @@ inline P run(const Archive& a,const P& parent,Progress& progress,menu::Action ou
        L"压缩包不可用或已变化，请重新打开。");
  auto mark=motw::source(a);
  fs::create_directories(parent);directory(parent);
- P root=workspace(a.file,parent),data=root/L"data",marker=root/L"task";
+ size_t longest=0;
+ for(const auto& entry:a.files)longest=max(longest,entry.name.size());
+ P root=workspace(a.file,parent),data=stagingPath(root/L"data",longest),marker=root/L"task";
  string stamp=fingerprint(a);
  totalBytes=a.bytes;doneBytes=0;workers=0;
  progress.reused=0;progress.reusedBytes=0;progress.checking=false;

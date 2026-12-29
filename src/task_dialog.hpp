@@ -1,5 +1,11 @@
 #pragma once
 namespace extraction {
+inline void marquee(HWND bar,bool rolling){
+ auto style=GetWindowLongPtrW(bar,GWL_STYLE);
+ if(bool(style&PBS_MARQUEE)==rolling)return;
+ SetWindowLongPtrW(bar,GWL_STYLE,rolling?style|PBS_MARQUEE:style&~PBS_MARQUEE);
+ SendMessageW(bar,PBM_SETMARQUEE,rolling,24);
+}
 enum {Add=1300,Remove,Resume,Rows,Label,Folder,Browse,Bar,Status,Pause,Stop,Retry};
 constexpr UINT Finished=WM_APP+62;
 enum State{Waiting,Running,Stopped,Failed,Complete};
@@ -98,6 +104,9 @@ struct Dialog{
    row(active,queued?L"等待磁盘":control.paused?L"暂停中":L"正在解压");
   }
   if(queued){since=0;status(diskTasks::message);return;}
+  auto phase=outputFiles::phase.load();
+  marquee(GetDlgItem(w,Bar),phase&&!control.paused);
+  if(phase){status(control.paused?S(L"暂停中    ")+phase:S(phase));return;}
   if(m<Direct){status(m==Reading?L"正在读取压缩包…":L"正在解压，当前格式不支持暂停或续解。");return;}
   U total=totalBytes,done=min(doneBytes.load(),total);
   int percent=total?int(done*100.0/total):0;
@@ -152,7 +161,7 @@ struct Dialog{
  }
  void finish(){
   if(active<0)return;
-  worker.join();KillTimer(w,1);
+  worker.join();KillTimer(w,1);marquee(GetDlgItem(w,Bar),false);
   bool stopped=cancelTask.exchange(false);control.pause(false);
   int i=exchange(active,-1);auto& job=jobs[i];
   if(!saved.empty()){

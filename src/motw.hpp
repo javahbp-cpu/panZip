@@ -1,4 +1,5 @@
 #pragma once
+#include "file_batch.hpp"
 namespace motw {
 // 文件本身可能不足 MAX_PATH，追加流名后却超过限制。无需用户开启系统长路径策略。
 inline S streamPath(const P& file){
@@ -74,11 +75,23 @@ inline void apply(const P& root,string_view mark){
  DWORD flags=0;
  // FAT/exFAT 等不支持命名流。支持命名流的卷上，写入失败不能发布无标记的文件。
  if(GetVolumeInformationByHandleW(folder,nullptr,0,nullptr,nullptr,&flags,nullptr,0)&&!(flags&FILE_NAMED_STREAMS))return;
+ // 本地低寻道开销的磁盘才并行写入，保留小目录和未知设备的串行路径。
+ vector<P> files;
+ unsigned count=0;
+ auto flush=[&]{
+  if(!count)count=files.size()>=256&&zipFastSeek(root)?
+    min(4u,fengzip::workerCount(files.size(),1,requestedThreads)):1u;
+  fileBatch(files,count,[&](const P& file){checkpoint();write(file,mark);});
+  files.clear();
+ };
  for(auto& entry:fs::recursive_directory_iterator(root)){
   checkpoint();
   auto attr=GetFileAttributesW(entry.path().c_str());
   check(attr!=INVALID_FILE_ATTRIBUTES&&!(attr&FILE_ATTRIBUTE_REPARSE_POINT),L"无法标记文件或发现链接。");
-  if(!(attr&FILE_ATTRIBUTE_DIRECTORY))write(entry.path(),mark);
+  if(attr&FILE_ATTRIBUTE_DIRECTORY)continue;
+  files.push_back(entry.path());
+  if(files.size()==2048)flush();
  }
+ if(!files.empty())flush();
 }
 } // namespace motw

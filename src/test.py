@@ -70,6 +70,21 @@ with TemporaryDirectory(dir=base/'build') as tmp:
         Path('\\\\?\\'+str(zone(long_zip))).write_bytes(internet)
         call('--extract',long_zip,root/'long-source')
         assert zone(root/'long-source/one.txt').read_bytes()==internet
+    # The published file fits, while the temporary extraction/resume directory adds over 40 characters.
+    if len(str(root))<195 and root.drive.endswith(':'):
+        deep=root/'deep.zip'
+        name='x'*(236-len(str(root/'output'/'dir')))+'.txt'
+        with zipfile.ZipFile(deep,'w') as f:
+            f.writestr('dir/'+name,b'keep')
+        zone(deep).write_bytes(internet)
+        for mode,folder in [('--extract','output'),('--resume','resumed')]:
+            target=root/folder
+            run_path=target/'dir'/name
+            assert len(str(run_path))<244 and len(str(run_path))+40>=260
+            call(mode,deep,target)
+            assert run_path.read_bytes()==b'keep' and zone(run_path).read_bytes()==internet
+            assert list(target.iterdir())==[target/'dir']
+        print('Long staging and resume paths with Mark of the Web PASS')
     call('--pack',root/'duplicate.zip',src,src,ok=False)
     assert not (root/'duplicate.zip').exists()
     batch=root/'batch';batch.mkdir()

@@ -87,6 +87,29 @@ int wmain(int argc,wchar_t** argv){
   reject([]{split(L"http://github.com/x");});
   reject([]{split(L"https://github.com.invalid/x");});
   reject([]{split(L"https://github.com:8443/x");});
+  {
+   int count=0;
+   auto retry=[&](bool again)->string{
+    ++count;if(!again)throw RequestFailure{ERROR_WINHTTP_TIMEOUT,L"接收响应"};
+    return "ok";
+   };
+   check(requestWithRetry(manifestUrl,{},retry)=="ok"&&count==2,L"manifest retry");
+   auto denied=[&](S url,DWORD code,int expected){
+    count=0;
+    try{requestWithRetry(url,{},[&](bool)->string{++count;throw RequestFailure{code,L"发送请求"};});}
+    catch(const S& msg){check(count==expected&&msg.find(to_wstring(code))!=S::npos,L"bounded retry and error code");return;}
+    throw S(L"failure not reported");
+   };
+   denied(legacyManifestUrl,ERROR_WINHTTP_CONNECTION_ERROR,2);
+   denied(manifestUrl,ERROR_WINHTTP_SECURE_FAILURE,1);
+   denied(S(releases)+L"v3.3.0/panZip.exe",ERROR_WINHTTP_TIMEOUT,1);
+   stop_source cancel;count=0;
+   reject([&]{requestWithRetry(manifestUrl,cancel.get_token(),[&](bool)->string{
+    ++count;cancel.request_stop();throw RequestFailure{ERROR_WINHTTP_CANNOT_CONNECT,L"连接服务器"};
+   });});
+   check(count==1,L"no retry on cancel");
+   cout<<"Manifest network retry, limit, diagnostic code, TLS failure, EXE exclusion and cancel PASS"<<endl;
+  }
   Checker offline;stop_source stopped;stopped.request_stop();
   reject([&]{offline.get(manifestUrl,manifestLimit,stopped.get_token(),nullptr);});
   check(offline.network&&!offline.network->session&&offline.network->servers.empty(),L"cancel before opening WinHTTP");
@@ -143,6 +166,16 @@ int wmain(int argc,wchar_t** argv){
   auto yes=[](HWND,const Release&){return IDYES;};
   auto never=[](HWND,const Release&)->int{throw S(L"unexpected prompt");};
   calls=0;
+  Checker channel;channel.get=transport;
+  channel.start(nullptr,true,parse(rel.tag));
+  auto same=channel.finish(nullptr,never);
+  check(same.find(L"已安装 "+decode(rel.tag))!=S::npos&&same.find(L"自动更新通道 "+decode(rel.tag))!=S::npos,L"same-channel status");
+  channel.start(nullptr,true,{99,0,0});
+  auto ahead=channel.finish(nullptr,never);
+  check(ahead.find(L"已安装 99.0.0")!=S::npos&&ahead.find(L"自动更新通道 "+decode(rel.tag))!=S::npos,L"ahead of channel");
+  channel.start(nullptr,false,{99,0,0});
+  check(channel.finish(nullptr,never).empty()&&calls==3&&!channel.ready,L"silent background checks");
+  channel.close();calls=0;
   Checker first;first.get=transport;
   first.start(nullptr,false,installed);
   first.finish(nullptr,[](HWND,const Release& offer){
