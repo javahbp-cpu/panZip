@@ -186,7 +186,7 @@ inline Archive inspect(const P& file,int cp){
  return a;
 }
 inline void extract(const Archive& a,const vector<const Entry*>& list,const P& root,bool test,string* preview=nullptr,
-                    const function<void(size_t,const Byte*,size_t)>& visit={}){
+                    const function<void(size_t,const Byte*,size_t)>& visit={},outputFiles::SpaceGuard* space=nullptr){
  vector<bool> selected(a.files.size());
  for(auto entry:list)selected[size_t(entry-a.files.data())]=true;
  Handle dest;U stamp=0,remaining=0;size_t index=0;bool active=false;
@@ -200,6 +200,7 @@ inline void extract(const Archive& a,const vector<const Entry*>& list,const P& r
  auto open=[&](const Entry& entry){
   remaining=entry.size;
   if(test)return;
+  if(space)space->admit();
   auto path=root/entry.name;fs::create_directories(entry.dir?path:path.parent_path());
   if(entry.dir)return;
   dest.h=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
@@ -220,7 +221,7 @@ inline void extract(const Archive& a,const vector<const Entry*>& list,const P& r
   if(visit)visit(single?0:index-1,data,n);
   else if(preview)preview->append(reinterpret_cast<const char*>(data),n);
   else{
-   if(!test){DWORD wrote;check(WriteFile(dest,data,n,&wrote,nullptr)&&wrote==n,L"写入文件失败，请检查剩余空间。");}
+   if(!test){if(space)space->admit(n);DWORD wrote;check(WriteFile(dest,data,n,&wrote,nullptr)&&wrote==n,L"写入文件失败，请检查剩余空间。");}
    doneBytes+=n;
   }
  });

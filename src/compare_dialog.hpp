@@ -67,7 +67,7 @@ struct Dialog{
   auto& r=result->rows[item.iItem];S value;
   switch(item.iSubItem){
    case 0:value=labels[r.kind];break;
-   case 1:value=result->file(r).name;break;
+   case 1:value=nameSafety::label(result->file(r).name,false,true);break;
    case 2:if(r.oldId>=0)value=sizeText(result->before.archive.files[r.oldId].size);break;
    case 3:if(r.newId>=0)value=sizeText(result->after.archive.files[r.newId].size);break;
   }
@@ -128,6 +128,7 @@ struct Dialog{
   }else if(id==Changes)showRows();
   else if(id==IDOK)start(id);
   else if(id==Extract&&result&&!result->delta.empty()){
+   if(!nameSafety::confirm(w,result->after.archive,result->delta))return;
    auto dest=pickFolder(L"在此处新建文件夹，只提取新版中新增和修改的文件",result->after.archive.file.parent_path(),w);
    if(!dest.empty())start(id,dest);
   }

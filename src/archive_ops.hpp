@@ -72,7 +72,7 @@ P modify(const Archive& a,Edit op,vector<S> paths,P cwd={}){
  return backup;
 }
 P replaceText(const Archive& a,S name,const string& data){
- check(safePath(name),L"文件名非法");Stage edit(fs::temp_directory_path());auto file=edit.path/name;
+ editable(a);check(safePath(name),L"文件名非法");Stage edit(fs::temp_directory_path(),0,true);auto file=edit.path/name;
  fs::create_directories(file.parent_path());ofstream out(file,ios::binary);out.write(data.data(),data.size());out.close();
  check(out.good(),L"无法保存临时文本。");return modify(a,Edit::Replace,{name},edit.path);
 }

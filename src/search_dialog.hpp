@@ -82,9 +82,9 @@ struct Dialog{
   if(size_t(item.iItem)>=rows.size()||!(item.mask&LVIF_TEXT)||!item.pszText)return;
   const auto& h=rows[item.iItem];S text;
   switch(item.iSubItem){
-   case 0:text=P(h.name).filename().wstring()+(h.encrypted?L"（加密）":L"");break;
-   case 1:text=h.source->file.lexically_relative(base).wstring();break;
-   case 2:text=P(h.name).parent_path().wstring();break;
+   case 0:text=nameSafety::label(h.name)+(h.encrypted?L"（加密）":L"");break;
+   case 1:text=nameSafety::visible(h.source->file.lexically_relative(base).wstring());break;
+   case 2:text=nameSafety::visible(P(h.name).parent_path().wstring());break;
    case 3:text=sizeText(h.size);break;
   }
   lstrcpynW(item.pszText,text.c_str(),item.cchTextMax);
@@ -138,7 +138,10 @@ struct Dialog{
     if(op==Show){
      check(!h.encrypted,L"请打开原包，在工具菜单中选择“使用密码打开”。");
      view=make_shared<Preview>();preview(a,a.files[h.index],*view);
-    }else{undo::Session session(a.file.filename().native());saved=unpack(a,dest,false,{h.index});}
+    }else{
+     if(!nameSafety::confirm(w,a,{h.index})){cancelTask=true;checkpoint();}
+     undo::Session session(a.file.filename().native());saved=unpack(a,dest,false,{h.index});
+    }
    };
    status(op==Extract?L"正在提取…":L"正在读取…");
   }

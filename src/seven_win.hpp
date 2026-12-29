@@ -93,8 +93,9 @@ struct StreamOutput {
  bool testing;
  string* preview=nullptr;
  StreamDisk* disk=nullptr;
+ outputFiles::SpaceGuard* space=nullptr;
  Handle dest;size_t active=SIZE_MAX;
- bool direct=false;
+ bool direct=false,allocated=false;
  U offset=0;
  void close(){
   if(dest.h&&dest.h!=INVALID_HANDLE_VALUE){
@@ -106,7 +107,8 @@ struct StreamOutput {
   }
  }
  void open(size_t i){
-  close();active=i;
+  close();active=i;allocated=false;
+  if(space)space->admit();
   U size=a.files[i].size;
   DWORD flags=size>=(1u<<20)?FILE_FLAG_SEQUENTIAL_SCAN:FILE_ATTRIBUTE_NORMAL;
   offset=0;direct=disk&&disk->direct(size);
@@ -126,7 +128,8 @@ struct StreamOutput {
     auto sector=disk->pacer.sector;
     FILE_ALLOCATION_INFO allocation{};
     allocation.AllocationSize.QuadPart=direct?((size+sector-1)/sector)*sector:size;
-    SetFileInformationByHandle(dest,FileAllocationInfo,&allocation,sizeof(allocation));
+    if(space)space->admit(size);
+    allocated=SetFileInformationByHandle(dest,FileAllocationInfo,&allocation,sizeof(allocation));
    }
   }
  }
@@ -139,8 +142,9 @@ struct StreamOutput {
     auto size=a.files[i].size;
     check(n<=size-offset&&n<=ZipWritePacer::streamBlock&&(n==ZipWritePacer::streamBlock||n==size-offset),L"解压文件分块长度不符。");
     offset+=n;
-    return writeZipBlock(disk->queue,disk->pacer,dest,data,DWORD(n),true,offset==size?size:0,true);
+    return writeZipBlock(disk->queue,disk->pacer,dest,data,DWORD(n),true,offset==size?size:0,true,allocated);
    }
+   if(space)space->admit(n,allocated);
    if(disk)return disk->write(dest,data,n);
    DWORD count=0;
    check(WriteFile(dest,data,DWORD(n),&count,nullptr)&&count==n,L"无法写入解压文件，请检查剩余空间。");
@@ -171,14 +175,14 @@ unsigned groupWorkers(const sz::Archive& archive,const vector<bool>& selected,
  return streamWorkers(groups.size(),total,longest,largest,available);
 }
 template<class Extract>
-void parallelStreams(const Archive& a,const P& root,bool testing,size_t tasks,unsigned count,ifstream& first,StreamDisk* disk,Extract extract){
+void parallelStreams(const Archive& a,const P& root,bool testing,size_t tasks,unsigned count,ifstream& first,StreamDisk* disk,outputFiles::SpaceGuard* space,Extract extract){
  atomic_size_t next=0;atomic_bool failed=false;exception_ptr error;
  auto run=[&](ifstream* input){
   try{
    ifstream local;
    if(!input){local.open(a.file,ios::binary);check(bool(local),L"无法打开压缩包。");input=&local;}
    ZipBackground priority(disk!=nullptr);
-   StreamOutput out{a,root,testing,nullptr,disk};
+   StreamOutput out{a,root,testing,nullptr,disk,space};
    auto poll=[&]{
     while(pausedTask&&!cancelTask&&!failed)Sleep(40);
     check(!cancelTask,L"操作已取消");check(!failed,L"解码已停止。");
@@ -205,15 +209,15 @@ void parallelStreams(const Archive& a,const P& root,bool testing,size_t tasks,un
  if(error)rethrow_exception(error);
 }
 void parallelGroups(const Archive& a,const P& root,bool testing,const vector<bool>& selected,
-                    const vector<const sz::Folder*>& groups,unsigned count,ifstream& first,StreamDisk* disk=nullptr){
- parallelStreams(a,root,testing,groups.size(),count,first,disk,[&](ifstream& input,size_t i,StreamOutput& out,const auto& poll){
+                    const vector<const sz::Folder*>& groups,unsigned count,ifstream& first,StreamDisk* disk=nullptr,outputFiles::SpaceGuard* space=nullptr){
+ parallelStreams(a,root,testing,groups.size(),count,first,disk,space,[&](ifstream& input,size_t i,StreamOutput& out,const auto& poll){
   sz::extractFolder(input,*a.seven,*groups[i],selected,ref(out),poll);
  });
 }
 } // namespace sevenWin
 
 // 两种流式解码器共享文件创建、时间戳、选中提取及内存预览。
-void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,string* preview=nullptr){
+void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,string* preview=nullptr,outputFiles::SpaceGuard* space=nullptr){
  ifstream in(a.file,ios::binary);check(bool(in),L"无法打开压缩包。");
  vector<bool> selected(a.files.size());
  U bytes=0;
@@ -225,13 +229,13 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
    if(dir!=lastDir){dirs.insert(dir);lastDir=std::move(dir);}
   }
  }
- for(const auto& dir:dirs){checkpoint();fs::create_directories(dir);}
+ for(const auto& dir:dirs){checkpoint();if(space)space->admit();fs::create_directories(dir);}
  bool bulk=bytes>=bulkZipBytes&&!preview;
  unique_ptr<StreamDisk> disk;
- if(bulk&&!testing)disk=make_unique<StreamDisk>(root);
+ if(bulk&&!testing){disk=make_unique<StreamDisk>(root);disk->pacer.space=space;}
  bool parallel=!preview&&entries.size()>1&&(!bulk||((!disk||disk->pacer.fast)&&zipFastSeek(a.file)));
  ZipBackground priority{bool(disk)};
- StreamOutput out{a,root,testing,preview,disk.get()};
+ StreamOutput out{a,root,testing,preview,disk.get(),space};
  workers=1;
  if(!testing)for(auto e:entries)if(!e->dir&&!e->size){checkpoint();out.open(size_t(e-a.files.data()));out.close();}
  if(disk&&!disk->pacer.fast){
@@ -247,7 +251,7 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
    auto groups=rarWin::groups(*a.rar,selected,availablePhysicalMemory());
    if(groups.size()>1){
     workers=unsigned(groups.size());
-    return sevenWin::parallelStreams(a,root,testing,groups.size(),unsigned(groups.size()),in,disk.get(),
+    return sevenWin::parallelStreams(a,root,testing,groups.size(),unsigned(groups.size()),in,disk.get(),space,
      [&](ifstream& input,size_t i,StreamOutput& sink,const auto& poll){
       rarWin::extract(input,a,groups[i],ref(sink),poll);
      });
@@ -259,7 +263,7 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
   unsigned count=!parallel||a.seven->folders.size()<2?1:sevenWin::groupWorkers(*a.seven,selected,groups,availablePhysicalMemory());
   if(count>1){
    workers=count;
-   return sevenWin::parallelGroups(a,root,testing,selected,groups,count,in,disk.get());
+   return sevenWin::parallelGroups(a,root,testing,selected,groups,count,in,disk.get(),space);
   }
   sevenWin::sz::Pipeline pipeline;
   if(!preview)pipeline=[&](const auto& produce,const auto& consume){

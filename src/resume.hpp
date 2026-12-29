@@ -158,19 +158,20 @@ inline P run(const Archive& a,const P& parent,Progress& progress,menu::Action ou
  if(a.bytes>=bulkZipBytes){
   // 排队时由清单锁保护同一续解任务，轮到本任务后重新检查目录和剩余空间。
   directory(parent);directory(root);
-  if(fresh)outputFiles::space(a.bytes,fs::space(parent).available);
  }
  bool created=fs::create_directory(data);directory(data);
  check(!fresh||created,L"续解目录已变化，请更换保存位置。");
- ZipPartial partial;partial.reused=&progress.reusedBytes;
+ ZipPartial partial;partial.reused=&progress.reusedBytes;partial.marker=lock;
  if(!fresh){
   progress.checking=true;
   try{pending=remaining(a,data,progress,partial);}
   catch(...){progress.checking=false;throw;}
   progress.checking=false;
-  outputFiles::space(a.bytes-doneBytes.load()-partial.total,fs::space(parent).available);
  }
- fastExtract(a,pending,data,false,&partial);
+ outputFiles::SpaceGuard space;
+ outputFiles::space(a.bytes-doneBytes.load()-partial.total,space.start(parent));
+ decodeJob::run(a,pending,data,false,&partial,&space);
+ space.admit(0,false,true);
  lease.release();
  checkpoint();
  bool skipped=false;

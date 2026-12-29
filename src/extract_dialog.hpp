@@ -15,7 +15,7 @@ inline S description(const WIN32_FILE_ATTRIBUTE_DATA& info){
 inline INT_PTR CALLBACK conflictProc(HWND w,UINT msg,WPARAM a,LPARAM b){
  if(msg==WM_INITDIALOG){appearance::dialog(w);
   auto& c=*(const Conflict*)b;
-  SetDlgItemTextW(w,Name,c.path.c_str());
+  SetDlgItemTextW(w,Name,nameSafety::label(c.path.native(),c.directory,true).c_str());
   if(c.canReplace){
    SetDlgItemTextW(w,Title,L"如选替换，原件会留在同一目录，后缀为 .panZip.bak");
    SetDlgItemTextW(w,OldInfo,description(c.existing).c_str());
@@ -93,6 +93,6 @@ inline S summary(const Archive& a,const vector<int>& selected,P* alternate=nullp
  if(many)top=volumes::stem(a);
  if(alternate)*alternate=alternateDisk(a.file,total);
  if(top.size()>40)top=top.substr(0,26)+L"…"+top.substr(top.size()-10);
- return L"解压后   "+top+((folder||many)?L"\\":L"")+L"       "+to_wstring(count)+L" 个文件    "+sizeText(total);
+ return L"解压后   "+nameSafety::visible(top)+((folder||many)?L"\\":L"")+L"       "+to_wstring(count)+L" 个文件    "+sizeText(total);
 }
 } // namespace extractionUI

@@ -69,7 +69,19 @@ with TemporaryDirectory(dir=base/'build', prefix='zip-stream-') as tmp:
     # prefix if the process was killed before the first WriteFile.
     with zipfile.ZipFile(sample) as z, z.open('video.bin') as original:
         prefix = original.read(3*MiB + 83)
-    with path.open('wb') as part:
+    # 主进程退出后，系统仍可能正在回收解码进程。限时验证清单锁和文件都已释放。
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            with (path.parents[1]/'task').open('rb'):
+                part = path.open('r+b')
+            break
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(.01)
+    with part:
+        part.truncate(0)
         part.write(prefix)
         part.seek(2*MiB + 73)
         part.write(b'corrupted')

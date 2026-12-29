@@ -2,6 +2,9 @@
 #include "main.cpp"
 #include <iostream>
 #include "test_registry.hpp"
+#include "test_names.hpp"
+#include "test_space.hpp"
+#include <lz4.h>
 void testArchiveLimits(const P& seven){
  fengzip::DirectoryBudget budget{2,4};
  check(!budget.take(UINT64_MAX)&&budget.take(4)&&!budget.take(1)&&budget.take(0)&&!budget.take(0),L"directory quota");
@@ -59,7 +62,7 @@ void testLogo(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.3.3"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.4.0"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -107,7 +110,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"3.3.2",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"3.3.3",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -1111,6 +1114,10 @@ int wmain(int argc,wchar_t** argv){
   Stage stage(home);localData::storage()=stage.path/L"state";
   check(leafLess(L"目录\\a.txt",L"b.txt")&&!leafLess(L"目录\\A.txt",L"a.txt")&&
         !leafLess(L"z.txt",L"子目录\\c.txt"),L"file leaf sort");
+  testNames(stage.path);testSpaceGuard();
+  check(decodeJob::budget(512ull<<20)==(512ull<<20)&&decodeJob::budget(48ull<<30)==(4ull<<30),L"job memory bounds");
+  check(yyjson_version()==0x000D00&&LZ4_versionNumber()==11200,L"unexpected linked decoder");
+  cout<<"Linked yyjson 0.13.0 and LZ4 1.12.0 PASS"<<endl;
   testLogo();
   testAssociations(stage.path);
   testPopup();

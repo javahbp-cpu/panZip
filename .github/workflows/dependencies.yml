@@ -1,0 +1,27 @@
+name: Upstream dependency review
+on:
+  schedule:
+    - cron: '37 2 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - src/prepare.ps1
+      - src/check_dependencies.py
+      - .github/workflows/dependencies.yml
+
+permissions:
+  contents: read
+
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare pinned versions with releases and published repository advisories
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B src/check_dependencies.py

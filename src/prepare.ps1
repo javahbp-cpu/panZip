@@ -28,15 +28,15 @@ $compiler = Get-PanZipDependency 'compiler-msvcrt.zip' 'https://github.com/mstor
 $library = Get-PanZipDependency 'libdeflate.tar.gz' 'https://codeload.github.com/ebiggers/libdeflate/tar.gz/refs/tags/v1.25' 'd11473c1ad4c57d874695e8026865e38b47116bbcb872bfc622ec8f37a86017d'
 $runtime = Get-PanZipDependency '7zip.exe' 'https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe' '9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec'
 $brotli = Get-PanZipDependency 'brotli-1.2.1.tar.gz' 'https://codeload.github.com/google/brotli/tar.gz/refs/tags/v1.2.1' '98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f'
-$lz4 = Get-PanZipDependency 'lz4.tar.gz' 'https://codeload.github.com/lz4/lz4/tar.gz/refs/tags/v1.10.0' '537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b'
-$json = Get-PanZipDependency 'yyjson.tar.gz' 'https://codeload.github.com/ibireme/yyjson/tar.gz/refs/tags/0.12.0' 'b16246f617b2a136c78d73e5e2647c6f1de1313e46678062985bdcf1f40bb75d'
+$lz4 = Get-PanZipDependency 'lz4-1.12.0.tar.gz' 'https://codeload.github.com/lz4/lz4/tar.gz/refs/tags/v1.12.0' '90da509d3f0e5d4c6457ab1046a32c986a8e0785ab899086df1cffbcc2220954'
+$json = Get-PanZipDependency 'yyjson-0.13.0.tar.gz' 'https://codeload.github.com/ibireme/yyjson/tar.gz/refs/tags/0.13.0' '34e0f62a2bc11ab20d601e8ca1cc2b2079503aa45119a19133d89d19b94a0fae'
 # 只解出 x64 所需工具和库，避免给 Win7 引入额外的 UCRT 安装要求。
 foreach ($part in 'bin','include','lib','x86_64-w64-mingw32','LICENSE.TXT') {
     Expand-PanZipDependency $compiler $build "llvm-mingw-20261215-msvcrt-x86_64/$part"
 }
 Expand-PanZipDependency $library $build 'libdeflate-1.25'
 Expand-PanZipDependency $brotli $build 'brotli-1.2.1'
-Expand-PanZipDependency $lz4 $build 'lz4-1.10.0'
-Expand-PanZipDependency $json $build 'yyjson-0.12.0'
+Expand-PanZipDependency $lz4 $build 'lz4-1.12.0'
+Expand-PanZipDependency $json $build 'yyjson-0.13.0'
 $source = Get-PanZipDependency '7z2606-src.tar.xz' 'https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz' 'a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4'
 & "$PSScriptRoot/build_7zip.ps1" -Source $source -Runtime $runtime

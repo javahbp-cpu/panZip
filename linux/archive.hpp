@@ -23,6 +23,15 @@ struct Task {
     std::atomic<U> done{0}, total{0};
     unsigned threads=0;
     QByteArray password;
+    fengzip::SpaceBudget space;
+    bool monitor=false;
+    void checkSpace(const QString &root,U bytes=0,bool force=false){
+        if(monitor&&!space.allow(bytes,[&]{
+            auto available=QStorageInfo(root).bytesAvailable();
+            if(available<0)throw QStringLiteral("无法读取磁盘剩余空间。");
+            return U(available);
+        },false,force))throw QStringLiteral("解压过程中磁盘剩余空间不足，已停止写入。");
+    }
     void check() const { if(stop) throw QStringLiteral("已取消"); }
 };
 inline void require(bool ok,const QString &message){ if(!ok)throw message; }
@@ -149,6 +158,7 @@ inline List inspect(const QString &file,Task &task){
 template<class Read> void stream(Task &task,const Member &item,const QString &root,Read read){
     QFile out;
     if(!root.isEmpty()){
+        task.checkSpace(root);
         out.setFileName(root+'/'+item.path);
         require(out.open(QIODevice::WriteOnly|QIODevice::NewOnly),"无法新建文件："+item.path);
     }
@@ -159,7 +169,10 @@ template<class Read> void stream(Task &task,const Member &item,const QString &ro
         auto n=read(buf.data(),buf.size());
         if(n==0)break;
         require(n>0&&U(n)<=item.size-count,"解压或校验失败，请检查密码和文件："+item.path);
-        if(out.isOpen())require(out.write(buf.constData(),n)==n,"写入失败，请检查剩余空间。");
+        if(out.isOpen()){
+            task.checkSpace(root,U(n));
+            require(out.write(buf.constData(),n)==n,"写入失败，请检查剩余空间。");
+        }
         count+=n;task.done+=n;
     }
     require(count==item.size,"文件长度不符："+item.path);
@@ -199,7 +212,7 @@ inline void readZip(const QString &file,const List &items,const vector<size_t> &
     if(error)std::rethrow_exception(error);
 }
 inline QString unpack(const QString &file,const QString &parent,bool test,Task &task,const QSet<QString> &selected={}){
-    task.workers=0;task.done=0;task.total=0;
+    task.workers=0;task.done=0;task.total=0;task.monitor=false;
     auto items=inspect(file,task);
     vector<size_t> files;QSet<QString> dirs;
     U bytes=0;
@@ -225,9 +238,13 @@ inline QString unpack(const QString &file,const QString &parent,bool test,Task &
         require(QDir().mkpath(parent),"无法创建目标目录。");
         QStorageInfo disk(parent);
         require(disk.bytesAvailable()<0||bytes<=fengzip::writableBytes(disk.bytesAvailable()),"磁盘空间不足，请清理空间或换一个目录。");
+        if(disk.bytesAvailable()>=0){task.space.start(U(disk.bytesAvailable()));task.monitor=true;}
         temp.reset(new QTemporaryDir(parent+"/.panzip-XXXXXX"));
         require(temp->isValid(),"无法创建暂存目录。");root=temp->path();
-        for(const auto &dir:dirs)require(QDir(root).mkpath(dir),"无法创建目录："+dir);
+        for(const auto &dir:dirs){
+            task.checkSpace(root);
+            require(QDir(root).mkpath(dir),"无法创建目录："+dir);
+        }
     }
     if(isZip(file))readZip(file,items,files,root,task);
     else{
@@ -245,6 +262,7 @@ inline QString unpack(const QString &file,const QString &parent,bool test,Task &
         }
     }
     task.check();if(test)return {};
+    task.checkSpace(root,0,true);
     auto names=QDir(root).entryList(QDir::AllEntries|QDir::Hidden|QDir::System|QDir::NoDotAndDotDot);
     require(!names.empty(),"未找到可提取的项目。");
     if(names.size()==1)return publish(root+'/'+names.first(),parent+'/'+names.first());

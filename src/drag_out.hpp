@@ -62,7 +62,7 @@ bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids
  bool together=all_of(selected.begin(),selected.end(),[&](int i){
   checkpoint();return P(a.files.at(i).name).parent_path()==parent;
  });
- Stage stage(fs::temp_directory_path());
+ Stage stage(fs::temp_directory_path(),0,true);
  P root=unpack(a,stage.path,false,ids,false,false,{},together?menu::Here:menu::Smart);
  workers=0;
  P folder;
@@ -92,6 +92,9 @@ void dragSelection(){
  if(busy||!current)return;
  auto a=current;auto selected=selection(),ids=expanded(selected);if(ids.empty())return;
  if(a->locked||any_of(ids.begin(),ids.end(),[&](int i){return a->files[i].enc&&!a->key;})){warning(L"请先在工具菜单选择“使用密码打开”。");return;}
+ if(any_of(ids.begin(),ids.end(),[&](int i){auto& e=a->files.at(i);return nameSafety::suspicious(e.name,e.dir);})){
+  warning(L"所选文件含有易混淆的名称，请核对实际后缀后使用“解压选中项”。");return;
+ }
  begin(L"正在准备拖出的文件",[a,selected=std::move(selected),ids=std::move(ids)](Result& r){
   try{
    bool copied=dragOut::prepare(*a,selected,ids,[](dragOut::Items& items){

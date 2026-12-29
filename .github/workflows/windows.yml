@@ -29,6 +29,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify source pins
+        run: python -B src/check_dependencies.py --pins
       - name: Verify dependencies and rebuild 7-Zip without RAR
         run: ./src/prepare.ps1
       - name: Build panZip
@@ -40,7 +42,19 @@ jobs:
           if ($info.ProductName -cne 'panZip' -or $info.FileVersion -notmatch '^\d+\.\d+\.\d+$' -or $info.ProductVersion -ne $info.FileVersion) { throw 'Unexpected version information' }
           "version=$($info.FileVersion)" >> $env:GITHUB_OUTPUT
           Get-FileHash ./panZip.exe
-      - name: Verify imports, codecs and extraction
+      - name: Test quota boundaries and concurrent ZIP memory and integrity
+        timeout-minutes: 4
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $env:CXX = (Get-Item 'build/llvm-mingw-20261215-msvcrt-x86_64/bin/clang++.exe').FullName
+          $env:PATH = (Split-Path $env:CXX) + ';' + $env:PATH
+          python -B src/test_formats.py --asar-quota
+          if ($LASTEXITCODE) { throw 'Quota regression failed' }
+          python -B src/test_stability.py
+          if ($LASTEXITCODE) { throw 'Stability regression failed' }
+      - name: Verify imports, codecs, interrupt recovery and extraction
+        timeout-minutes: 15
         env:
           PYTHONUTF8: '1'
         run: |
@@ -48,10 +62,17 @@ jobs:
             python -B "src/$script.py"
             if ($LASTEXITCODE) { throw "$script failed" }
           }
-      - name: Test Windows dialogs, Explorer integration and undo
+      - name: Test cancellation, Windows dialogs, Explorer integration and undo
+        timeout-minutes: 8
         run: ./src/test_tasks.ps1
       - name: Test Windows setup, upgrade, downgrade protection and uninstall
         run: ./installer/ci.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: panZip-windows-x64-setup-unsigned
+          path: build/installer/panZip-*-x64-Setup.exe
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:

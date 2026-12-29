@@ -88,6 +88,8 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
   // 只有操作确实需要兼容引擎时才释放组件，纯 7Z 读取不依赖临时目录。
   EngineFiles runtime;
   ensureEngine=[&](int component){runtime.prepare(component);};
+  if(!args.empty()&&args[0]==L"--decode-worker")return decodeJob::child(args,failure);
+  decodeJob::enabled=true;
   if(!args.empty()&&args[0].starts_with(L"--threads=")){
    auto value=args[0].substr(10);
    if(value.empty()||value.size()>2||value.find_first_not_of(L"0123456789")!=S::npos)return 2;

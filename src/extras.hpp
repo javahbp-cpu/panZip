@@ -1,5 +1,6 @@
 #pragma once
 #include "appearance.hpp"
+#include "name_safety.hpp"
 #include <wincred.h>
 #include <shlwapi.h>
 HWND win,listBox,query,progress;
@@ -179,9 +180,12 @@ INT_PTR CALLBACK vaultDlg(HWND w,UINT m,WPARAM a,LPARAM){
  }
  SecureZeroMemory(pwd.data(),pwd.size()*2);return TRUE;
 }
-struct Preview{S title,text,entry;string data;double zoom=1.0;bool editing=false,lf=false,bom=false;IStream* stream=nullptr;unique_ptr<Gdiplus::Image> image;
+template<class T> void wipePreview(T& data){
+ if(!data.empty())SecureZeroMemory(data.data(),data.size()*sizeof(typename T::value_type));
+}
+struct Preview{bool sensitive=false;S title,text,entry;string data;double zoom=1.0;bool editing=false,lf=false,bom=false;IStream* stream=nullptr;unique_ptr<Gdiplus::Image> image;
  ULONG_PTR graphics=0;
- ~Preview(){image.reset();if(stream)stream->Release();if(graphics)Gdiplus::GdiplusShutdown(graphics);}
+ ~Preview(){if(sensitive){wipePreview(text);wipePreview(data);}image.reset();if(stream)stream->Release();if(graphics)Gdiplus::GdiplusShutdown(graphics);}
 };
 INT_PTR CALLBACK viewDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  auto p=(Preview*)GetWindowLongPtrW(w,GWLP_USERDATA);
@@ -241,7 +245,10 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  bool pic=images.contains(ext);
  check(!e.dir&&(!e.enc||ar.key)&&(pic||textFile(ext)),L"请选择图片或文本。加密内容请先通过工具菜单输入密码。");
  check(e.size<=(pic?32ull:2ull)*1024*1024,L"文件过大，请解压后查看。");
+ // 加密内容只在内存中预览，正常关闭、取消及解码异常时释放明文缓冲。
+ p.sensitive=e.enc||bool(ar.key);
  Reply r{};
+ struct ClearBytes{string& bytes;bool active;~ClearBytes(){if(active)wipePreview(bytes);}} cleanup{r.data,p.sensitive};
  if(ar.fast){
   ZipReader reader(ar.file);r.data=reader.value(e);
  }else if(ar.tar){
@@ -259,7 +266,7 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
   }
  }
  check(!r.code&&r.data.size()==e.size,L"预览读取失败。");
- p.title=L"预览 · "+e.name;
+ p.title=L"预览 · "+nameSafety::label(e.name,false,true);
  if(pic){
   check(!p.editing,L"仅可编辑文本。");p.stream=SHCreateMemStream((BYTE*)r.data.data(),(UINT)r.data.size());check(p.stream,L"图像加载失败");
   Gdiplus::GdiplusStartupInput input;
@@ -272,6 +279,8 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
   auto& data=r.data;p.entry=e.name;p.lf=data.find("\r\n")==string::npos;p.bom=data.starts_with("\xef\xbb\xbf");
   if(p.editing)check(data.empty()||(data.find('\0')==string::npos&&MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,data.data(),int(data.size()),nullptr,0)>0),L"仅支持编辑 UTF-8 文本。");
   auto text=decodeText(data);
+  struct ClearText{S& text;bool active;~ClearText(){if(active)wipePreview(text);}} clear{text,p.sensitive};
+  p.text.reserve(text.size()+count(text.begin(),text.end(),L'\n'));
   for(wchar_t c:text){if(c=='\n'&&!p.text.ends_with(L"\r"))p.text+=L'\r';p.text+=c;}
  }
 }

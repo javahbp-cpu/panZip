@@ -354,6 +354,7 @@ void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::
    try{
     resumable=false;auto a=inspect(p);
     // 单包由用户决定重名处理，批量任务不等待弹窗。
+    if(!test&&!nameSafety::confirm(win,a)){cancelTask=true;checkpoint();}
     if(test)unpack(a,{},true);
     else r.path=extractWhole(a,quick?p.parent_path():parent,output,files.size()==1?outputFiles::Ask(extractionUI::ask):outputFiles::Ask{});
     if(!test&&r.path.empty()){r.msg=L"已跳过";return;}
@@ -643,9 +644,10 @@ void command(int id){
   editable(*a);auto v=selection();check(v.size()==1,L"请选择一个 DOCX、XLSX 或 PPTX 文件。");
   int i=v.front();auto& e=a->files[i];auto ext=lower(P(e.name).extension().wstring());
   check(!e.dir&&(ext==L".docx"||ext==L".xlsx"||ext==L".pptx"),L"仅支持 DOCX、XLSX 和 PPTX。");
-  if(MessageBoxW(win,L"将在系统关联的应用中打开文档副本。请确认来源可信，保存并关闭文档后再写回。",L"编辑 Office 文档",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)!=IDOK)return;
+  auto notice=nameSafety::label(e.name)+L"\n\n将在系统关联的应用中打开文档副本。请确认来源可信，保存并关闭文档后再写回。";
+  if(MessageBoxW(win,notice.c_str(),L"编辑 Office 文档",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)!=IDOK)return;
   begin(L"提取文档",[a,i](Result& r){
-   auto d=make_shared<DocumentEdit>();d->stage=make_shared<Stage>(fs::temp_directory_path());d->name=a->files[i].name;
+   auto d=make_shared<DocumentEdit>();d->stage=make_shared<Stage>(fs::temp_directory_path(),0,true);d->name=a->files[i].name;
    unpack(*a,d->stage->path,false,{i},false,false);d->path=d->stage->path/d->name;
    check(fs::is_regular_file(d->path)&&fs::file_size(d->path)==a->files[i].size,L"未能提取文档。");
    d->modified=fs::last_write_time(d->path);d->size=fs::file_size(d->path);r.document=d;
@@ -660,6 +662,7 @@ void command(int id){
  if(id==TEST||id==EXTRACT||id==QUICK||id==CHOSEN||id==COMPAT||id==SCANNED){
   vector<int> selected;if(id==CHOSEN){selected=expanded(selection());if(selected.empty()){warning(L"请先选中要提取的项目。");return;}}
   P parent=a->file.parent_path();
+  if(id!=TEST&&!nameSafety::confirm(win,*a,selected))return;
   if(id!=TEST&&id!=QUICK){
    P alternate;
    auto summary=extractionUI::summary(*a,selected,&alternate);
@@ -815,11 +818,11 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    if(item.iItem<0||item.iItem>=(int)visible.size()||size_t(visible[item.iItem])>=current->files.size())return 0;
    auto& e=current->files[visible[item.iItem]];S s;
    switch(item.iSubItem){
-    case 0:if(e.enc)s=L"◆  ";s+=entryLeaf(e.name);break;
+    case 0:if(e.enc)s=L"◆  ";s+=nameSafety::label(e.name,e.dir);break;
     case 1:if(!e.dir)s=sizeText(e.size);break;
     case 2:if(!e.dir&&!browsing())s=e.sharedPacked?L"整组压缩":sizeText(e.packed);break;
     case 3:s=e.stamp;break;case 4:s=e.dir?L"文件夹":e.method;break;
-    case 5:s=P(e.name).parent_path().wstring();break;
+    case 5:s=nameSafety::visible(P(e.name).parent_path().wstring());break;
    }
    if(item.mask&LVIF_IMAGE){
     auto& cache=iconCache;

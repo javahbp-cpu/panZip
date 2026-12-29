@@ -125,6 +125,7 @@ struct ZipWaiter {
  }
 };
 struct ZipWritePacer:ZipDiskModel {
+ outputFiles::SpaceGuard* space=nullptr;
  static constexpr DWORD pageAlignment=4096;
  ZipWaiter waiter;
  Handle volume;
@@ -362,7 +363,7 @@ struct ZipDiskPriority {
 };
 // 可用于完整的小条目或流式大文件。只有最后一块允许补零并截回精确长度。
 inline void writeZipBlock(ZipWriteQueue& queue,ZipWritePacer& pacer,HANDLE dest,const unsigned char* data,
-                          DWORD bytes,bool direct,U totalSize,bool stream=false){
+                          DWORD bytes,bool direct,U totalSize,bool stream=false,bool allocated=false){
   auto roundUp=[&](DWORD n){return ((n+pacer.sector-1)/pacer.sector)*pacer.sector;};
   ZipDiskPriority priority;
   for(DWORD offset=0;offset<bytes;){
@@ -378,6 +379,7 @@ inline void writeZipBlock(ZipWriteQueue& queue,ZipWritePacer& pacer,HANDLE dest,
      n=pacer.streamBlock;
     // 尾块填零到扇区边界，写完后恢复 ZIP 的精确长度。
     DWORD count=roundUp(n);
+    if(pacer.space)pacer.space->admit(count,allocated);
     // 同步写入期间队列仍持有原缓冲，只有尾块补零或地址未对齐时才中转。
     auto source=data+offset;
     if(count!=n||reinterpret_cast<uintptr_t>(source)%ZipWritePacer::pageAlignment){
@@ -396,6 +398,7 @@ inline void writeZipBlock(ZipWriteQueue& queue,ZipWritePacer& pacer,HANDLE dest,
     else pacer.yieldDisk(count,elapsed,wait);
    }else{
     pacer.admit(n,wait);
+    if(pacer.space)pacer.space->admit(n,allocated);
     check(WriteFile(dest,data+offset,n,&written,nullptr)&&written==n,L"文件写入失败，请检查磁盘空间。");
    }
    offset+=n;doneBytes+=n;
@@ -408,7 +411,8 @@ inline void writeZipBlock(ZipWriteQueue& queue,ZipWritePacer& pacer,HANDLE dest,
 void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const ZipWriteQueue::Job& job){
  const auto& e=*job.entry;
  pacer.refresh();
- bool direct=pacer.direct(DWORD(e.size));
+ bool direct=pacer.direct(DWORD(e.size)),allocated=false;
+ if(pacer.space)pacer.space->admit(e.size);
  auto create=[&](DWORD access){return CreateFileW(path.c_str(),access,0,nullptr,CREATE_NEW,FILE_FLAG_SEQUENTIAL_SCAN|(direct?FILE_FLAG_NO_BUFFERING:0),nullptr);};
  Handle dest(create(GENERIC_WRITE|DELETE));
  if(dest.h==INVALID_HANDLE_VALUE&&direct&&(GetLastError()==ERROR_INVALID_PARAMETER||GetLastError()==ERROR_NOT_SUPPORTED)){
@@ -426,9 +430,9 @@ void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const 
   if(e.size>=(256u<<10)){
    // 只预留空间，不修改有效长度。文件系统不支持时由 WriteFile 正常扩展。
    FILE_ALLOCATION_INFO allocation{};allocation.AllocationSize.QuadPart=direct?roundUp(DWORD(e.size)):e.size;
-   SetFileInformationByHandle(dest,FileAllocationInfo,&allocation,sizeof(allocation));
+   allocated=SetFileInformationByHandle(dest,FileAllocationInfo,&allocation,sizeof(allocation));
   }
-  writeZipBlock(queue,pacer,dest,job.data(),DWORD(e.size),direct,e.size);
+  writeZipBlock(queue,pacer,dest,job.data(),DWORD(e.size),direct,e.size,false,allocated);
   setZipStamp(dest,e);
  }catch(...){
   if(discard){
@@ -438,7 +442,7 @@ void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const 
   throw;
  }
 }
-void bulkExtract(const P& file,const vector<const Entry*>& todo,const P& root,unsigned count){
+void bulkExtract(const P& file,const vector<const Entry*>& todo,const P& root,unsigned count,outputFiles::SpaceGuard* space=nullptr){
  ZipWriteQueue queue;
  auto decode=[&]{
   try{
@@ -473,7 +477,7 @@ void bulkExtract(const P& file,const vector<const Entry*>& todo,const P& root,un
  try{
   // 当前任务线程专职顺序写盘。启动部分线程后若创建失败，也要先唤醒再 join。
   ZipBackground priority(true);
-  pacer.start(root);
+  pacer.space=space;pacer.start(root);
   queue.direct=bool(pacer.page);
   for(unsigned i=0;i<count;++i)pool.emplace_back(decode);
   for(size_t i=0;i<todo.size();++i){

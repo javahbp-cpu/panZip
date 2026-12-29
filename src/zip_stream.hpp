@@ -4,10 +4,12 @@ struct ZipPartial {
  map<const Entry*,U> sizes;
  U total=0;
  atomic<U>* reused=nullptr;
+ HANDLE marker=nullptr;
 };
 inline void streamZipEntry(ZipReader& reader,const Entry& e,const P& root,bool test,
                            ZipWriteQueue& queue,ZipWritePacer& pacer,ZipPartial* partial){
  if(test){reader.stream(e,[](const unsigned char*,DWORD n){doneBytes+=n;});return;}
+ if(pacer.space)pacer.space->admit();
  auto file=root/e.name;
  fs::create_directories(file.parent_path());
  U prefix=partial&&partial->sizes.contains(&e)?partial->sizes.at(&e):0;
@@ -30,10 +32,13 @@ inline void streamZipEntry(ZipReader& reader,const Entry& e,const P& root,bool t
        (U(info.nFileSizeHigh)<<32|info.nFileSizeLow)==prefix,L"续解文件已变化或包含链接。");
  FILE_IO_PRIORITY_HINT_INFO hint{IoPriorityHintLow};
  SetFileInformationByHandle(dest,FileIoPriorityHintInfo,&hint,sizeof(hint));
+ bool allocated=false;
  if(e.size>=(256u<<10)&&e.size<=INT64_MAX-4096){
   FILE_ALLOCATION_INFO allocation{};allocation.AllocationSize.QuadPart=direct?
     ((e.size+pacer.sector-1)/pacer.sector)*pacer.sector:e.size;
-  SetFileInformationByHandle(dest,FileAllocationInfo,&allocation,sizeof(allocation));
+  // 大文件预留会一次扣减卷可用空间。续解只需要为尚未保存的后缀申请。
+  if(pacer.space)pacer.space->admit(e.size-prefix);
+  allocated=SetFileInformationByHandle(dest,FileAllocationInfo,&allocation,sizeof(allocation));
  }
  U offset=0;
  // 直写恢复时只复用完整的对齐块。上次没写完的尾块在原位重写。
@@ -52,10 +57,10 @@ inline void streamZipEntry(ZipReader& reader,const Entry& e,const P& root,bool t
     }else{
      LARGE_INTEGER at{};at.QuadPart=offset;
      check(SetFilePointerEx(dest,at,nullptr,FILE_BEGIN)&&SetEndOfFile(dest),L"无法重写损坏的续解文件。");
-     prefix=0;
+     prefix=0;allocated=false;
     }
    }
-   if(bytes)writeZipBlock(queue,pacer,dest,data,bytes,direct,offset+bytes==e.size?e.size:0);
+   if(bytes)writeZipBlock(queue,pacer,dest,data,bytes,direct,offset+bytes==e.size?e.size:0,false,allocated);
    offset+=bytes;
   };
   // 普通大条目可在上一个块写盘时读入并校验下一块。保留原有的逐块续解和清理流程。
@@ -76,7 +81,7 @@ inline void streamZipEntry(ZipReader& reader,const Entry& e,const P& root,bool t
  }
 }
 inline void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,
-                        ZipPartial* partial=nullptr){
+                        ZipPartial* partial=nullptr,outputFiles::SpaceGuard* space=nullptr){
  bool largeArchive=!testing&&max(a.diskSize,a.bytes)>=bulkZipBytes;
  vector<const Entry*> small,streams;
  U bytes=0;
@@ -85,15 +90,15 @@ inline void fastExtract(const Archive& a,const vector<const Entry*>& entries,con
   else small.push_back(e);
   bytes+=e->size;
  }
- if(streams.empty()){bufferedZipExtract(a,entries,root,testing);return;}
+ if(streams.empty()){bufferedZipExtract(a,entries,root,testing,false,space);return;}
  bool bulk=!testing&&(bytes>=bulkZipBytes||a.diskSize>=bulkZipBytes);
- if(!small.empty())bufferedZipExtract(a,small,root,testing,bulk);
+ if(!small.empty())bufferedZipExtract(a,small,root,testing,bulk,space);
  workers=1;
  ZipBackground priority(!testing);
  ZipReader reader(a.file);
  ZipWriteQueue queue;ZipWritePacer pacer;
  if(!testing){
-  fs::create_directories(root);pacer.start(root);
+  fs::create_directories(root);pacer.space=space;pacer.start(root);
   FILE_IO_PRIORITY_HINT_INFO hint{IoPriorityHintLow};
   SetFileInformationByHandle(reader.f,FileIoPriorityHintInfo,&hint,sizeof(hint));
  }

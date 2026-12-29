@@ -993,7 +993,11 @@ int wmain(int argc,wchar_t** argv){
   testRarGroups();
   testStreamDisk(dir);
   testRarLimits();
+  if(auto app=_wgetenv(L"FENGZIP_TEST_BIN")){
+   executable=fs::absolute(home/app);decodeJob::enabled=true;
+  }
   testRarPassword(dir);
+  decodeJob::enabled=false;
   auto early=inspect(home/L"build/v11/rar14-solid.rar");
   check(early.files.size()==3&&!early.files.back().hasCrc,L"RAR 1.4 checksum metadata");
   auto tail=unpack(early,dir/L"rar14-tail",false,{2});

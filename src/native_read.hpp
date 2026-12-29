@@ -71,23 +71,36 @@ void parseAsar(Archive& a,ifstream& in){
  visit(yyjson_obj_get(yyjson_doc_get_root(doc.get()),"files"),L"",0);
 }
 struct Sink{
- Archive& a;ofstream out;U limit=maxDecodedBytes,refresh=0;
+ Archive& a;ofstream out;Handle cache;U limit=maxDecodedBytes,refresh=0;
+ Sink(Archive& archive,const P& root):a(archive){
+  a.tarFile=root/L"stream.bin";
+  cache.h=CreateFileW(a.tarFile.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+  check(cache.h!=INVALID_HANDLE_VALUE,L"无法创建解码缓存。");
+ }
  explicit Sink(Archive& archive):a(archive){
-  a.inner=make_shared<Stage>(fs::temp_directory_path());a.tarFile=a.inner->path/L"stream.bin";
+  a.inner=make_shared<Stage>(fs::temp_directory_path(),0,true);a.tarFile=a.inner->path/L"stream.bin";
   out.exceptions(ios::badbit|ios::failbit);out.open(a.tarFile,ios::binary);
  }
  void write(const void* data,size_t n){
   // 缓存可能写很久，定期复核临时盘，避免其他任务用掉最初的剩余空间。
   if(n&&a.bytes>=refresh){
-   U available=fs::space(a.inner->path).available;
+   U available=fs::space(a.tarFile.parent_path()).available;
    U spare=available>512ull<<20?available-(512ull<<20):0;
    limit=min(limit,a.bytes+min(spare,maxDecodedBytes-a.bytes));
    refresh=a.bytes+(64ull<<20);
   }
   check(n<=limit-a.bytes,L"超过临时磁盘可用容量或 32 GiB 限制。");
-  out.write((const char*)data,n);a.bytes+=n;
+  if(cache.h){
+   DWORD written=0;
+   check(WriteFile(cache,data,DWORD(n),&written,nullptr)&&written==n,L"写入解码缓存失败。");
+  }else out.write((const char*)data,n);
+  a.bytes+=n;
  }
 };
+void streamInfo(Archive& a,bool br){
+ Entry e;e.name=a.file.stem().wstring();check(safePath(e.name),L"无效输出名称。");
+ e.method=br?L"Brotli":L"LZ4";e.offset=0;e.size=a.bytes;e.packed=a.diskSize;a.files.push_back(e);
+}
 void readStream(Archive& a,ifstream& in,bool br,Sink& sink){
  // 按上游的主版本 8 位、次版本 12 位、修订号 12 位检查实际链接的解码器。
  if(br)check(BrotliDecoderVersion()>=0x01002001u,L"Brotli 解码器版本过旧，请更新 panZip。");
@@ -117,8 +130,7 @@ void readStream(Archive& a,ifstream& in,bool br,Sink& sink){
   }
   check(left<before||written||(complete&&!left),L"压缩流被截断或解码未前进。");sink.write(dst.data(),written);
  }
- Entry e;e.name=a.file.stem().wstring();check(safePath(e.name),L"无效输出名称。");
- e.method=br?L"Brotli":L"LZ4";e.offset=0;e.size=a.bytes;e.packed=a.diskSize;a.files.push_back(e);
+ streamInfo(a,br);
 }
 unsigned digit(unsigned char ch,bool xx){
  if(xx){
@@ -158,10 +170,12 @@ void readUue(Archive& a,ifstream& in,bool xx,Sink& sink){
  }
  check(!active&&!a.files.empty()&&!in.bad(),L"未发现完整的编码文件。");
 }
+void cacheStream(Archive& a,bool br);
 Archive inspect(const P& file,const S& ext){
  Archive a;a.file=file;a.native=true;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);
  ifstream in(file,ios::binary);check(bool(in),L"无法打开文件。");
  if(ext==L".asar")parseAsar(a,in);
+ else if(decodeJob::enabled&&(ext==L".br"||ext==L".lz4"))cacheStream(a,ext==L".br");
  else{
   Sink sink(a);
   if(ext==L".br"||ext==L".lz4")readStream(a,in,ext==L".br",sink);
@@ -170,11 +184,11 @@ Archive inspect(const P& file,const S& ext){
  }
  return a;
 }
-void extract(const Archive& a,const vector<const Entry*>& files,const P& dest,bool test){
+void extract(const Archive& a,const vector<const Entry*>& files,const P& dest,bool test,outputFiles::SpaceGuard* space=nullptr){
  ifstream in(a.src(),ios::binary);in.exceptions(ios::badbit|ios::failbit);vector<char> buf(256*1024);
  workers=1;
  for(auto e:files){
-  checkpoint();auto path=dest/e->name;
+  checkpoint();if(space)space->admit();auto path=dest/e->name;
   if(!test)fs::create_directories(e->dir?path:path.parent_path());
   if(e->dir)continue;
   ofstream out;
@@ -184,7 +198,7 @@ void extract(const Archive& a,const vector<const Entry*>& files,const P& dest,bo
   in.seekg(streamoff(e->offset));
   for(U left=e->size;left;){
    checkpoint();auto n=min<U>(left,buf.size());in.read(buf.data(),n);
-   if(!test)out.write(buf.data(),n);
+   if(!test){if(space)space->admit(n);out.write(buf.data(),n);}
    doneBytes+=n;left-=n;
   }
   if(!test)out.close();

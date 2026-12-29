@@ -147,6 +147,7 @@ struct Dialog{
   worker=jthread([this,file=job.file,cp=job.cp,resume]{
    try{
     checkpoint();auto a=inspect(file,cp);checkpoint();
+    if(!nameSafety::confirm(w,a)){cancelTask=true;checkpoint();}
     bool durable=resume&&resumeZip::supported(a);
     mode=durable?Durable:(a.fast||a.seven||a.rar||a.tar)?Direct:Regular;
     if(mode>=Direct)diskTasks::task=&control;
