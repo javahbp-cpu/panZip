@@ -21,6 +21,11 @@ struct Limits{
  Size header=32ull<<20;
  size_t entries=250000;
 };
+// 资源超限必须停止。只有编码尚未实现时，才允许上层改用兼容引擎。
+struct LimitExceeded:std::runtime_error{using std::runtime_error::runtime_error;};
+inline void checkDictionary(Size bytes,Size limit){
+ if(bytes>limit||bytes>SIZE_MAX)throw LimitExceeded("7Z 解码内存需求超过限制");
+}
 struct Cursor{
  const Byte* p;
  size_t left;
@@ -44,6 +49,11 @@ struct Cursor{
  }
  size_t count(size_t max){
   auto n=number();support(n<=max);return size_t(n);
+ }
+ size_t entries(size_t max){
+  auto n=number();
+  if(n>max)throw LimitExceeded("7Z 条目过多");
+  return size_t(n);
  }
  std::vector<bool> flags(size_t n,bool optional=false){
   if(optional&&one())return std::vector<bool>(n,true);
@@ -205,7 +215,7 @@ inline void decodeStream(std::istream& file,const Stream& f,const Limits& limits
  if(f.codec.id==Copy)input.copy(sink);
  else{
   Size capacity=std::min(f.raw,dictionarySize(f.codec));
-  support(capacity<=limits.dictionary&&capacity<=SIZE_MAX);
+  checkDictionary(capacity,limits.dictionary);
   Lz(input,f.raw,sink).run(f.codec.id==Lzma2,f.codec.props,capacity);
  }
  verify(f.packedCrc,input.crc);
@@ -266,7 +276,11 @@ inline void decodeFolder(std::istream& file,const Folder& f,const Limits& limits
 class Parser{
  std::istream& source;
  Limits limits;
+ std::function<void()> poll;
  Size dataEnd=0;
+ void checkHeader(Size bytes)const{
+  if(bytes>limits.header||bytes>SIZE_MAX)throw LimitExceeded("7Z 目录超过内存限制");
+ }
  using Groups=std::vector<Folder>;
  Codec codec(Cursor& c){
   unsigned bits=c.one();support((bits&0xc0)==0);
@@ -328,7 +342,7 @@ class Parser{
  void validate(const Stream& s){
   support(s.codec.id==Copy||s.codec.id==Lzma||s.codec.id==Lzma2);
   if(s.codec.id==Copy)require(s.codec.props.empty()&&s.raw==s.packed);
-  support(std::min(s.raw,dictionarySize(s.codec))<=limits.dictionary);
+  checkDictionary(std::min(s.raw,dictionarySize(s.codec)),limits.dictionary);
  }
  void sizes(Cursor& c,Folder& f){
   if(f.branches.empty()){
@@ -345,7 +359,7 @@ class Parser{
    s.raw=s.index==4?s.packed:raw[s.index];validate(s);
    if(j<3){require(s.raw<=rest);rest-=s.raw;}
    if(j==1||j==2)require(s.raw%4==0);
-   if(j){support(s.raw<=budget);budget-=s.raw;}
+   if(j){checkDictionary(s.raw,budget);budget-=s.raw;}
   }
   require(!rest);
  }
@@ -354,7 +368,7 @@ class Parser{
   bool counts=id==13;
   size_t total=0,digests=0;
   for(auto& f:groups){
-   size_t n=counts?c.count(limits.entries-total):1;
+   size_t n=counts?c.entries(limits.entries-total):1;
    require(n||f.raw==0);f.parts.resize(n);total+=n;
    if(n!=1||!f.crc)digests+=n;
   }
@@ -379,7 +393,7 @@ class Parser{
   if(!id)return {};
   require(id==6);
   Size pos=c.number();require(pos<=dataEnd-32);pos+=32;
-  size_t n=c.count(limits.entries);
+  size_t n=c.entries(limits.entries);
   require(n>0&&c.one()==9&&n<=c.left);
   std::vector<Stream> packs(n);
   for(auto& f:packs){
@@ -393,7 +407,7 @@ class Parser{
   size_t num=c.count(n);require(num>0);
   support(c.one()==0);
   Groups groups(num);size_t next=0;
-  for(auto& f:groups)folder(c,f,packs,next);
+  for(auto& f:groups){if(poll)poll();folder(c,f,packs,next);}
   require(next==n&&c.one()==12);
   for(auto& f:groups)sizes(c,f);
   n=num;
@@ -410,6 +424,7 @@ class Parser{
   support(c.one()==0);
   std::set<std::u16string> paths;
   for(auto& item:items){
+   if(poll)poll();
    auto& s=item.name;
    for(;;){
     auto lo=c.one();auto ch=char16_t(lo+(unsigned(c.one())<<8));
@@ -436,7 +451,7 @@ class Parser{
   }
  }
  void files(Cursor& c,Archive& a){
-  size_t n=c.count(limits.entries);
+  size_t n=c.entries(limits.entries);
   a.files.resize(n);
   std::vector<bool> empty(n),regular;
   bool named=false;
@@ -483,7 +498,7 @@ class Parser{
   require(g==a.folders.size());
  }
 public:
- Parser(std::istream& input,Limits budget):source(input),limits(budget){}
+ Parser(std::istream& input,Limits budget,std::function<void()> check={}):source(input),limits(budget),poll(std::move(check)){}
  Archive read(){
   Archive a;a.limits=limits;
   source.seekg(0,std::ios::end);auto len=source.tellg();require(len>=32);
@@ -495,7 +510,7 @@ public:
   auto offset=prefix.wide();Size bytes=prefix.wide();
   require(offset<=Size(len)-32);dataEnd=offset+32;
   require(bytes<=Size(len)-dataEnd);
-  support(bytes<=limits.header&&bytes<=SIZE_MAX);
+  checkHeader(bytes);
   if(!bytes){require(!offset&&prefix.word()==0);return a;}
   Buffer header(static_cast<size_t>(bytes));
   require(bool(source.seekg(std::streamoff(dataEnd)).read(reinterpret_cast<char*>(header.data()),std::streamsize(bytes))));
@@ -505,9 +520,12 @@ public:
   if(id==23){
    auto encoded=streams(c);
    require(!c.left&&encoded.size()==1&&encoded[0].parts.size()==1);
-   auto& f=encoded.front();support(f.raw<=limits.header&&f.raw<=SIZE_MAX);
+   auto& f=encoded.front();checkHeader(f.raw);
    dataEnd=f.offset;header.clear();header.reserve(size_t(f.raw));
-   decodeFolder(source,f,limits,[&](const Byte* p,size_t n){header.insert(header.end(),p,p+n);});
+   decodeFolder(source,f,limits,[&](const Byte* p,size_t n){
+    if(poll)poll();
+    header.insert(header.end(),p,p+n);
+   },poll);
    if(f.parts[0].crc){Crc sum;sum.add(header.data(),header.size());verify(f.parts[0].crc,sum);}
    c={header.data(),header.size()};id=c.one();
   }
@@ -523,8 +541,8 @@ public:
   return a;
  }
 };
-inline Archive inspect(std::istream& source,Limits limits={}){
- return Parser(source,limits).read();
+inline Archive inspect(std::istream& source,Limits limits={},std::function<void()> poll={}){
+ return Parser(source,limits,std::move(poll)).read();
 }
 
 // 每个固实块仅解码一次。write 收到的是单个文件的连续片段，校验通过后才可发布。

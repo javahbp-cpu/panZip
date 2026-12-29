@@ -70,7 +70,7 @@ inline P alternateDisk(const P& file,U total){
   DWORD flags=0;
   if(!GetVolumeInformationW(root,nullptr,0,nullptr,nullptr,&flags,nullptr,0)||(flags&FILE_READ_ONLY_VOLUME))continue;
   error_code ec;auto space=fs::space(root,ec);
-  if(!ec&&space.available>=total)return root;
+  if(!ec&&fengzip::writableBytes(space.available)>=total)return root;
  }
  return {};
 }

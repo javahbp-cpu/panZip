@@ -11,6 +11,13 @@ def contents(root):
     return {p.relative_to(root):p.read_bytes() if p.is_file() else None for p in root.rglob('*')}
 def zone(path):
     return Path(str(path)+':Zone.Identifier')
+def has_stream(path):
+    # 部分 NTFS 环境对空文件的不存在数据流也返回 exists()，以实际打开为准。
+    try:
+        with path.open('rb'):
+            return True
+    except FileNotFoundError:
+        return False
 internet=b'[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.invalid/test\r\n'
 restricted=b'[ZoneTransfer]\r\nZoneId=4\r\n'
 with TemporaryDirectory(dir=base/'build') as tmp:
@@ -47,7 +54,7 @@ with TemporaryDirectory(dir=base/'build') as tmp:
         assert contents(src)==contents(marked)
         for item in (out/src.name).rglob('*'):
             copy=marked/item.relative_to(out/src.name)
-            assert not zone(item).exists() and not Path(str(copy)+':unrelated').exists()
+            assert not has_stream(zone(item)) and not has_stream(Path(str(copy)+':unrelated'))
             if item.is_file():
                 assert zone(copy).read_bytes()==internet
                 assert item.stat().st_mtime_ns==copy.stat().st_mtime_ns

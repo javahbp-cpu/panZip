@@ -5,7 +5,7 @@ Archive inspect(const P& path,BrowsePage* page){
  Archive a;a.file=path;a.diskSize=fs::file_size(path);a.modified=fs::last_write_time(path);
  ifstream in(path,ios::binary);
  check(bool(in),L"无法读取 7Z 文件。");
- a.seven=make_shared<sz::Archive>(sz::inspect(in));
+ a.seven=make_shared<sz::Archive>(sz::inspect(in,{},checkpoint));
  a.bytes=a.seven->total;a.files.reserve(a.seven->files.size());set<S> names;
  for(const auto& file:a.seven->files){
   checkpoint();

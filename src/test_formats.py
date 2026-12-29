@@ -136,6 +136,29 @@ with tempfile.TemporaryDirectory(dir=base/'build') as tmp:
             alphabet=b'+-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
             payload=bytes(alphabet[(v-32)&63] for v in line)
         (root/('demo.'+ext)).write_bytes(b'begin 644 file.txt\n'+payload+b'\nend\n')
+        # 同一个包内逐项识别。GBK 的“乗”含 0x5c 尾字节，不能当路径分隔符。
+        mixed=root/('mixed.'+ext)
+        names=[('报告.txt','utf8'),('乗车.txt','gbk'),('café.txt','latin1')]
+        mixed.write_bytes(b''.join(b'begin 644 '+name.encode(enc)+b'\r\n'+payload+b'\r\nend\r\n'
+                                   for name,enc in names))
+        out=root/('mixed-'+ext)
+        subprocess.run([app,'--extract',mixed,out],check=True,timeout=30)
+        assert {f.name:f.read_bytes() for f in out.rglob('*') if f.is_file()}=={s:data for s,_ in names}
+        for invalid in [b'folder/name',b'folder\\name']:
+            mixed.write_bytes(b'begin 644 '+invalid+b'\n'+payload+b'\nend\n')
+            check(mixed,root/'rejected',False)
+            assert not (root/'rejected').exists()
+    # 只测试目录，不在磁盘上创建 20 万个空文件。
+    many=root/'many.uue'
+    with many.open('wb') as stream:
+        for i in range(200000):
+            stream.write(b'begin 644 %d.txt\n\x60\nend\n'%i)
+    subprocess.run([app,'--test',many],check=True,timeout=90)
+    with many.open('ab') as stream:
+        stream.write(b'begin 644 extra.txt\n\x60\nend\n')
+    result=subprocess.run([app,'--test',many],capture_output=True,timeout=90)
+    assert result.returncode==1 and '编码文件条目过多' in result.stderr.decode('utf-16le')
+    print('UU, UUE, XXE mixed UTF-8, GBK, Latin-1, path and count limits PASS')
     (root/'demo.br').write_bytes(bytes.fromhex('8b0a8046656e675a69702074657374207061796c6f6164212103'))
     (root/'demo.lz4').write_bytes(bytes.fromhex('04224d186070731600008046656e675a69702074657374207061796c6f6164212100000000'))
     for ext in ['asar','br','lz4','uu','uue','xxe']:

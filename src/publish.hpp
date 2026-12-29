@@ -22,7 +22,8 @@ inline bool ordinary(const WIN32_FILE_ATTRIBUTE_DATA& info){
 }
 inline U bytes(const WIN32_FILE_ATTRIBUTE_DATA& info){return (U(info.nFileSizeHigh)<<32)|info.nFileSizeLow;}
 inline void space(U need,U available){
- if(need>available)throw S(L"磁盘空间不足\n需要 ")+sizeText(need)+L"，可用 "+sizeText(available)+L"。";
+ auto usable=fengzip::writableBytes(available);
+ if(need>usable)throw S(L"磁盘空间不足\n需要 ")+sizeText(need)+L"，扣除预留空间后可用 "+sizeText(usable)+L"。";
 }
 // 只折叠顶层连续同名且没有兄弟项的目录。显式指定输出结构或提取选中项时保留原路径。
 inline P collapse(P from){

@@ -52,7 +52,9 @@ inline optional<Archive> read(const P& file,BrowsePage* page=nullptr){
      (offset!=UINT32_MAX&&offset!=qword(record+48)))return {};
   count=qword(record+32);bytes=qword(record+40);offset=qword(record+48);
  }
- if(!count||count>524288||bytes>(64u<<20)||bytes<46*count||bytes>limit||offset!=limit-bytes)return {};
+ if(!count||bytes>limit||offset!=limit-bytes)return {};
+ check(count<=fengzip::zipEntries&&bytes<=fengzip::zipDirectoryBytes,L"ZIP 条目过多或中央目录过大。");
+ if(bytes<46*count)return {};
  auto buf=make_unique_for_overwrite<unsigned char[]>(size_t(bytes));
  if(!in.seekg(streamoff(offset)))return {};
  // 大目录先读一小段，首屏交给窗口后再分块读完。普通解压和测试仍一次读全。

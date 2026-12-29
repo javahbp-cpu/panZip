@@ -22,6 +22,7 @@
 #include "libdeflate.h"
 #include "shell_actions.hpp"
 #include "parallel.hpp"
+#include "archive_limits.hpp"
 // Windows 已链接 ZIP 的 CRC32 实现，给流式解码也复用它的硬件加速。
 #define PANZIP_CRC32 libdeflate_crc32
 #include "seven.hpp"
@@ -219,21 +220,31 @@ Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false,BrowsePage* pag
  if(r.code==2&&menu::part(file).number)
   throw S(L"无法读取整组分卷。请检查末卷是否齐全，文件是否下载完整。\n")+file.filename().wstring();
  if(!salvage||r.code!=2||r.data.find("Path = ")==string::npos)success(r);
- a.fast=lower(file.extension().wstring())==L".zip";
+ auto ext=lower(file.extension().wstring());
+ a.fast=ext==L".zip";
+ // 加密包、手动编码及特殊压缩方法走兼容引擎，也要限制解析后的目录。
+ constexpr fengzip::seven::Limits limits{};
+ fengzip::DirectoryBudget budget{fengzip::zipEntries,fengzip::zipDirectoryBytes};
+ if(ext==L".7z"||(menu::part(file).number&&lower(file.stem().extension().wstring())==L".7z"))
+  budget={limits.entries,limits.header/2};
  string& s=r.data;Entry e;bool active=false;set<S> names;
  auto finish=[&]{
   if(!active)return;
+  checkpoint();
   replace(e.name.begin(),e.name.end(),L'/',L'\\');
-  while(e.name.starts_with(L".\\"))e.name.erase(0,2);
+  size_t prefix=0;
+  while(e.name.compare(prefix,2,L".\\")==0)prefix+=2;
+  if(prefix)e.name.erase(0,prefix);
   if(e.dir&&(e.name==L"."||e.name.empty())){e=Entry{};active=false;return;}
   if(e.dir&&e.name.ends_with(L"\\"))e.name.pop_back();
   check(safePath(e.name)&&!e.link,L"发现不安全的路径或链接，已停止处理。\n"+e.name.substr(0,180));
-  check(e.size<=UINT64_MAX-a.bytes,L"文件大小异常");
+  check(budget.take(e.name.size()),L"归档条目过多或路径总长超出限制。");
+  check(e.size<=INT64_MAX-a.bytes,L"文件大小异常");
   if(e.enc||!names.insert(lower(e.name)).second||(!e.dir&&(!e.hasCrc||e.offset==UINT64_MAX||
-   e.packed>a.diskSize||e.size>INT64_MAX||
+   e.packed>a.diskSize||
    (e.method!=L"Deflate"&&e.method!=L"Store"&&e.method!=L"Deflate64"&&e.method!=L"BZip2"&&e.method!=L"LZMA"&&e.method!=L"LZMA:eos"))))a.fast=false;
   a.bytes+=e.size;a.files.push_back(std::move(e));e=Entry{};active=false;
-  if(page){checkpoint();page->offer(a);}
+  if(page)page->offer(a);
  };
  for(size_t i=0;i<s.size();){
   size_t j=s.find('\n',i);if(j==string::npos)j=s.size();
@@ -306,6 +317,7 @@ inline U availablePhysicalMemory(){
  MEMORYSTATUSEX st{};st.dwLength=sizeof(st);
  return query&&query(&st)?st.ullAvailPhys:512ull<<20;
 }
+#include "zip_directory.hpp"
 #include "native_read.hpp"
 // 独立 RAR 文件和 7Z 压缩组共用内存预算，串行解码保留给单组和明显不均衡的任务。
 inline unsigned streamWorkers(size_t groups,U total,U longest,U largest,U available){
@@ -316,7 +328,6 @@ inline unsigned streamWorkers(size_t groups,U total,U longest,U largest,U availa
 #include "rar_win.hpp"
 #include "stream_pipeline.hpp"
 namespace sevenWin {Archive inspect(const P&,BrowsePage* =nullptr);}
-#include "zip_directory.hpp"
 #include "lha_writer.hpp"
 #include "volumes.hpp"
 bool layered(const P& path){
@@ -651,7 +662,10 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  if(subset.empty()){for(auto& e:a.files)list.push_back(&e);}
  else for(int i:subset)list.push_back(&a.files.at(i));
  size_t longest=0;
- for(auto e:list){sum+=e->size;longest=max(longest,e->name.size());}
+ for(auto e:list){
+  check(e->size<=INT64_MAX-sum,L"解压总长度异常。");
+  sum+=e->size;longest=max(longest,e->name.size());
+ }
  totalBytes=sum;doneBytes=0;workers=0;
  auto prompt=[&]{return gui&&!a.key&&(a.locked||any_of(list.begin(),list.end(),[](auto e){return e->enc;}));};
  unique_ptr<Stage> stage;P temp;string mark;

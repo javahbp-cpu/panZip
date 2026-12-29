@@ -11,7 +11,7 @@ LIBS = $(shell pkg-config --cflags --libs libarchive libzip)
 .PHONY: all check check-menu install clean
 all: panzip
 
-panzip: main.cpp archive.hpp pack.hpp ../src/parallel.hpp
+panzip: main.cpp archive.hpp pack.hpp ../src/parallel.hpp ../src/archive_limits.hpp
 	$(CXX) $(FLAGS) $< $(QT) $(LIBS) -o $@
 
 peony.moc: peony.cpp

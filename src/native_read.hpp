@@ -28,9 +28,13 @@ U number(yyjson_val* v){
  auto result=from_chars(s,end,n);
  check(result.ec==errc{}&&result.ptr==end,L"ASAR 数值无效。");return n;
 }
-S member(string_view text,UINT cp=CP_UTF8){
- check(!text.empty()&&text.size()<1024&&text.find_first_of("/\\")==string_view::npos,L"无效归档名称。");
- S name=decode(string(text),cp);check(safePath(name),L"不安全的归档路径。");return name;
+S member(string_view text,bool encoded=false){
+ check(!text.empty()&&text.size()<1024,L"无效归档名称。");
+ // UU / XX 没有编码标志。先按 ZIP 的规则识别 UTF-8 和 GBK，再兼容旧的 Latin-1 名称。
+ S name=encoded?zipDirectory::fileName(text,false,{}):decode(string(text));
+ if(encoded&&name.empty())name=decode(string(text),28591);
+ // GBK 双字节字符的尾字节可能是 0x5c，必须解码后再检查分隔符。
+ check(name.find(L'\\')==S::npos&&safePath(name),L"不安全的归档路径。");return name;
 }
 void parseAsar(Archive& a,ifstream& in){
  uint32_t h[4]={};in.read((char*)h,sizeof(h));
@@ -67,14 +71,19 @@ void parseAsar(Archive& a,ifstream& in){
  visit(yyjson_obj_get(yyjson_doc_get_root(doc.get()),"files"),L"",0);
 }
 struct Sink{
- Archive& a;ofstream out;U limit;
+ Archive& a;ofstream out;U limit=maxDecodedBytes,refresh=0;
  explicit Sink(Archive& archive):a(archive){
   a.inner=make_shared<Stage>(fs::temp_directory_path());a.tarFile=a.inner->path/L"stream.bin";
-  U available=fs::space(a.inner->path).available;
-  limit=min<U>(maxDecodedBytes,available>512ull<<20?available-(512ull<<20):0);
   out.exceptions(ios::badbit|ios::failbit);out.open(a.tarFile,ios::binary);
  }
  void write(const void* data,size_t n){
+  // 缓存可能写很久，定期复核临时盘，避免其他任务用掉最初的剩余空间。
+  if(n&&a.bytes>=refresh){
+   U available=fs::space(a.inner->path).available;
+   U spare=available>512ull<<20?available-(512ull<<20):0;
+   limit=min(limit,a.bytes+min(spare,maxDecodedBytes-a.bytes));
+   refresh=a.bytes+(64ull<<20);
+  }
   check(n<=limit-a.bytes,L"超过临时磁盘可用容量或 32 GiB 限制。");
   out.write((const char*)data,n);a.bytes+=n;
  }
@@ -106,7 +115,7 @@ void readStream(Archive& a,ifstream& in,bool br,Sink& sink){
    check(!LZ4F_isError(result),L"LZ4 数据或校验值错误。");
    next+=used;left-=used;complete=result==0;
   }
-  check(left!=before||written||complete,L"压缩流被截断。");sink.write(dst.data(),written);
+  check(left<before||written||(complete&&!left),L"压缩流被截断或解码未前进。");sink.write(dst.data(),written);
  }
  Entry e;e.name=a.file.stem().wstring();check(safePath(e.name),L"无效输出名称。");
  e.method=br?L"Brotli":L"LZ4";e.offset=0;e.size=a.bytes;e.packed=a.diskSize;a.files.push_back(e);
@@ -120,11 +129,12 @@ unsigned digit(unsigned char ch,bool xx){
 }
 void readUue(Archive& a,ifstream& in,bool xx,Sink& sink){
  string line;set<S> names;Entry e;bool active=false;
+ fengzip::DirectoryBudget budget{200000,16ull<<20};
  auto nextLine=[&]{
-  line.clear();char ch;
+  line.clear();char ch;size_t bytes=0;
   while(in.get(ch)){
    if(ch=='\n')break;
-   check(line.size()<65536,L"编码行过长。");if(ch!='\r')line+=ch;
+   check(++bytes<=65536,L"编码行过长。");if(ch!='\r')line+=ch;
   }
   return !line.empty()||bool(in);
  };
@@ -133,7 +143,8 @@ void readUue(Archive& a,ifstream& in,bool xx,Sink& sink){
   if(!active){
    if(!line.starts_with("begin "))continue;
    auto i=line.find(' ',6);if((i!=9&&i!=10)||line.find_first_not_of("01234567",6)!=i)continue;
-   e=Entry{};e.name=member(string_view(line).substr(i+1),28591);e.offset=a.bytes;e.method=xx?L"XXE":L"UUE";
+   e=Entry{};e.name=member(string_view(line).substr(i+1),true);e.offset=a.bytes;e.method=xx?L"XXE":L"UUE";
+   check(budget.take(e.name.size()),L"编码文件条目过多或名称总长超出限制。");
    check(names.insert(lower(e.name)).second,L"编码文件重名。");active=true;continue;
   }
   if(line=="end"){e.size=a.bytes-e.offset;e.packed=e.size;a.files.push_back(e);active=false;continue;}

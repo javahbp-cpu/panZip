@@ -2,6 +2,33 @@
 #include "main.cpp"
 #include <iostream>
 #include "test_registry.hpp"
+void testArchiveLimits(const P& seven){
+ fengzip::DirectoryBudget budget{2,4};
+ check(!budget.take(UINT64_MAX)&&budget.take(4)&&!budget.take(1)&&budget.take(0)&&!budget.take(0),L"directory quota");
+ constexpr U mib=1ull<<20;
+ check(fengzip::writableBytes(100*mib)==99*mib&&
+       fengzip::writableBytes(UINT64_MAX)==UINT64_MAX-512*mib,L"disk reserve");
+ outputFiles::space(0,0);outputFiles::space(99*mib,100*mib);
+ bool rejected=false;
+ try{outputFiles::space(99*mib+1,100*mib);}catch(const S&){rejected=true;}
+ check(rejected,L"space limit");
+ namespace sz=fengzip::seven;
+ auto blocked=[&](sz::Limits limits){
+  ifstream input(seven,ios::binary);
+  try{sz::inspect(input,limits);}
+  catch(const sz::LimitExceeded&){return;}
+  throw S(L"7Z quota not enforced");
+ };
+ // 用普通归档和缩小的测试预算，避免真的占满内存或磁盘。
+ sz::Limits limits;limits.header=1;blocked(limits);
+ limits={};limits.entries=1;blocked(limits);
+ limits={};limits.dictionary=1;blocked(limits);
+ bool stopped=false;ifstream input(seven,ios::binary);
+ try{sz::inspect(input,{},[]{throw S(L"stop");});}
+ catch(const S& reason){stopped=reason==L"stop";}
+ check(stopped,L"7Z directory cancellation");
+ cout<<"Directory budgets, disk reserve and 7Z limits/cancellation PASS"<<endl;
+}
 void testLogo(){
  // 在内存画布上比较浅色、深色背景与不同缩放比例，不依赖桌面截图。
  auto dib=decodeResource(212);
@@ -1120,6 +1147,7 @@ int wmain(int argc,wchar_t** argv){
   for(int i=0;i<400;++i)ofstream(src/to_wstring(i))<<string(16384,'a');
   auto zip=pack({src},stage.path/L"任务.zip");
   auto seven=pack({src},stage.path/L"文档.7z");
+  testArchiveLimits(seven);
   requestedThreads=1;
   t::Dialog d;
   struct StopOnError{~StopOnError(){if(uncaught_exceptions()){cancelTask=true;pausedTask=false;}}} guard;

@@ -11,6 +11,7 @@
 #include <mutex>
 #include <vector>
 #include "../src/parallel.hpp"
+#include "../src/archive_limits.hpp"
 
 namespace fz {
 using std::unique_ptr;
@@ -109,8 +110,9 @@ inline List inspect(const QString &file,Task &task){
     task.check();
     List items;
     QSet<QString> seen;
+    fengzip::DirectoryBudget budget{1000000,64ull<<20};
     auto add=[&](Member m){
-        require(items.size()<1000000,"归档条目过多。");
+        require(budget.take(m.path.size()),"归档条目过多或路径总长超出限制。");
         require(!seen.contains(m.path),"归档中有重名项目："+m.path);
         seen.insert(m.path);
         items.push_back(std::move(m));
@@ -118,7 +120,7 @@ inline List inspect(const QString &file,Task &task){
     if(isZip(file)){
         auto z=openZip(file);
         auto n=zip_get_num_entries(z.get(),0);
-        require(n>=0&&n<=1000000,"ZIP 目录异常或条目过多。");
+        require(n>=0&&U(n)<=budget.entries,"ZIP 目录异常或条目过多。");
         for(zip_int64_t i=0;i<n;i++){
             task.check();zip_stat_t st{};
             require(zip_stat_index(z.get(),i,0,&st)==0&&st.name,"ZIP 文件头损坏");
@@ -222,7 +224,7 @@ inline QString unpack(const QString &file,const QString &parent,bool test,Task &
     if(!test){
         require(QDir().mkpath(parent),"无法创建目标目录。");
         QStorageInfo disk(parent);
-        require(disk.bytesAvailable()<0||bytes<=U(disk.bytesAvailable()),"可用磁盘空间不足。");
+        require(disk.bytesAvailable()<0||bytes<=fengzip::writableBytes(disk.bytesAvailable()),"磁盘空间不足，请清理空间或换一个目录。");
         temp.reset(new QTemporaryDir(parent+"/.panzip-XXXXXX"));
         require(temp->isValid(),"无法创建暂存目录。");root=temp->path();
         for(const auto &dir:dirs)require(QDir(root).mkpath(dir),"无法创建目录："+dir);
