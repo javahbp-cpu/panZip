@@ -13,16 +13,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.4.5"><img src="https://img.shields.io/badge/installer-v3.4.5-blue" alt="Windows 安装版 3.4.5"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.4.6"><img src="https://img.shields.io/badge/installer-v3.4.6-blue" alt="Windows 安装版 3.4.6"></a>
   <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="各版本 panZip.exe 下载次数，含自动升级"></a>
   <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.4.5/panZip-3.4.5-x64-Setup.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 安装包"></a><br>
-  Windows x64 · 2.88 MiB · <a href="#windows-setup">安装和卸载说明</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.4.5">两个文件的校验值</a>
-  <br><a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.4.5/panZip.exe">下载便携版 panZip.exe 3.4.5</a> · <a href="./benchmarks/README.md#scheduling">打开与解压实测</a>
-  <br><strong>升级到 3.4.5 请手动下载。</strong> 应用内签名更新通道仍为 <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.4.0">3.4.0</a>。
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.4.6/panZip-3.4.6-x64-Setup.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 安装包"></a><br>
+  Windows x64 · 2.89 MiB · <a href="#windows-setup">安装和卸载说明</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.4.6">两个文件的校验值</a>
+  <br><a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.4.6/panZip.exe">下载便携版 panZip.exe 3.4.6</a> · <a href="./benchmarks/README.md#scheduling">打开与解压实测</a>
+  <br><strong>升级到 3.4.6 请手动下载。</strong> 应用内签名更新通道仍为 <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.4.0">3.4.0</a>。
 </p>
 
 <p align="center">
@@ -57,11 +57,15 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 ## Windows 安装和卸载
 
-双击 [panZip-3.4.5-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.4.5/panZip-3.4.5-x64-Setup.exe) 打开中文安装向导。默认安装到 `%LOCALAPPDATA%\Programs\panZip`，只为当前用户安装，无需管理员权限。安装完成后可从开始菜单启动，在 Windows「已安装的应用」中卸载。
+双击 [panZip-3.4.6-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.4.6/panZip-3.4.6-x64-Setup.exe) 打开中文安装向导。默认安装到 `%LOCALAPPDATA%\Programs\panZip`，只为当前用户安装，无需管理员权限。安装完成后可从开始菜单启动，在 Windows「已安装的应用」中卸载。
 
-安装包未做 Authenticode 签名，Windows 可能显示「未知发布者」。运行前可用 `Get-FileHash .\panZip-3.4.5-x64-Setup.exe -Algorithm SHA256` 与[安装版发布页](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.4.5)上的 SHA-256 对照。
+安装包未做 Authenticode 签名，Windows 可能显示「未知发布者」。运行前可用 `Get-FileHash .\panZip-3.4.6-x64-Setup.exe -Algorithm SHA256` 与[安装版发布页](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.4.6)上的 SHA-256 对照。
 
-**3.4.5 修复了什么？**　7Z、RAR、TAR 和压缩 TAR 包中同时有文件 `docs` 和路径 `docs/a.txt` 时，常规解压会保留两者。`Docs` 和 `docs` 也会分开保存。后遇到的冲突项会自动编号，跳过已有名称。文件名太长时，程序会缩短主文件名，为编号和 `.tar.gz` 等扩展名留出空间。
+**3.4.6 修复了什么？**　在较深的文件夹中打开、解压、续解或创建 ZIP 时，可以直接使用普通 Windows 路径。保留两份长文件名、改名或保存包内文本时，panZip 会给编号和备份后缀留出空间。已有备份会保留。
+
+用“工具 → 修复 ZIP”时，同名文件不再只保留一份。通过 CRC 校验的文件会分别保存，冲突项会自动编号，`Docs` 和 `docs` 也会分开。修复结果另存为 `.recover.zip`，原包不变。
+
+**3.4.5 起的跨格式重名处理**　7Z、RAR、TAR 和压缩 TAR 包中同时有文件 `docs` 和路径 `docs/a.txt` 时，常规解压会保留两者。`Docs` 和 `docs` 也会分开保存。后遇到的冲突项会自动编号，跳过已有名称。文件名太长时，程序会缩短主文件名，为编号和 `.tar.gz` 等扩展名留出空间。
 
 panZip 可以直接读取采用存储或 Deflate 方式的 ZIPX、JAR、APK、XPI 和 CBZ 文件列表。确认下载更新后，如果连接中断或文件没收全，程序会从头重试一次。下载不完整和 SHA-256 校验失败会分别提示。
 
@@ -83,13 +87,13 @@ panZip 可以直接读取采用存储或 Deflate 方式的 ZIPX、JAR、APK、XP
 
 **用安装包升级**　关闭所有 panZip 窗口，将安装包安装到原目录，再从开始菜单打开一次 panZip，刷新已启用的右键菜单。若「打开方式」仍指向另一份 panZip，可在「工具 → 文件关联」里切换。
 
-从 3.3.3 起，安装包会在写入前核对安装记录和主程序的版本，阻止降级，允许同版重装。此前发布的安装包没有这项保护。使用便携版时，请先关闭程序，再用 [3.4.5 便携版](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.4.5/panZip.exe) 替换原来的 `panZip.exe`。
+从 3.3.3 起，安装包会在写入前核对安装记录和主程序的版本，阻止降级，允许同版重装。此前发布的安装包没有这项保护。使用便携版时，请先关闭程序，再用 [3.4.6 便携版](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.4.6/panZip.exe) 替换原来的 `panZip.exe`。
 
 <a id="quick-start"></a>
 
 ## 用 panZip 打开 ZIP、RAR 和 7Z
 
-从开始菜单启动 panZip，或直接运行便携版 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.4.5/panZip.exe)，然后拖入压缩包。按 `Ctrl + F` 找文件，按 `F4` 预览图片或文本。只想取几个文件，选中后拖到资源管理器。后台准备文件时请按住鼠标，松开鼠标或按 `Esc` 即可取消。从 3.3.3 起，拖出外层 `docs` 时，`docs/docs` 和同级文件会一起保留。
+从开始菜单启动 panZip，或直接运行便携版 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.4.6/panZip.exe)，然后拖入压缩包。按 `Ctrl + F` 找文件，按 `F4` 预览图片或文本。只想取几个文件，选中后拖到资源管理器。后台准备文件时请按住鼠标，松开鼠标或按 `Esc` 即可取消。从 3.3.3 起，拖出外层 `docs` 时，`docs/docs` 和同级文件会一起保留。
 
 ZIP、7Z 或 RAR 的目录还没读完时，可以先滚动浏览和搜索已列出的文件。等目录读完，搜索结果会自动补齐，这时就能预览和解压。
 
@@ -272,7 +276,7 @@ ZIP、7Z 或 RAR 的目录还没读完时，可以先滚动浏览和搜索已列
 <details>
 <summary>ZIP 解压失败，怎么检查和修复？</summary>
 
-按 `F5` 测试完整性。遇到兼容问题，可以试「工具 → 兼容模式解压」。如果文件已经损坏，优先重新下载。拿不到原包时，再用「工具 → 修复 ZIP」把能通过校验的文件另存为新包。
+按 `F5` 测试完整性。遇到兼容问题，可以试「工具 → 兼容模式解压」。如果文件已经损坏，优先重新下载。拿不到原包时，可用「工具 → 修复 ZIP」另存为新包。程序只能恢复文件头可读、未加密、有 CRC 且采用 Store 或 Deflate 的文件。未通过校验的文件会跳过，已经丢失的数据无法补回。
 
 </details>
 
@@ -281,10 +285,10 @@ ZIP、7Z 或 RAR 的目录还没读完时，可以先滚动浏览和搜索已列
 <details>
 <summary>Windows 提示“未知发布者”，怎么核对文件？</summary>
 
-安装包和便携版都没有 Windows 发布者签名。下载后在文件所在目录打开 PowerShell，运行与下载文件对应的一行命令。在 [Windows 发布页](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.4.5) 找到同名文件的 SHA-256 进行核对。结果不一致时请勿运行。
+安装包和便携版都没有 Windows 发布者签名。下载后在文件所在目录打开 PowerShell，运行与下载文件对应的一行命令。在 [Windows 发布页](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.4.6) 找到同名文件的 SHA-256 进行核对。结果不一致时请勿运行。
 
 ```powershell
-Get-FileHash ./panZip-3.4.5-x64-Setup.exe -Algorithm SHA256
+Get-FileHash ./panZip-3.4.6-x64-Setup.exe -Algorithm SHA256
 Get-FileHash ./panZip.exe -Algorithm SHA256
 ```
 
@@ -312,12 +316,12 @@ panZip 默认在打开主窗口时检查更新，之后每 30 分钟检查一次
 <details>
 <summary>旧版可以直接升到最新版吗？</summary>
 
-可以。安装版可直接运行[新安装包](#windows-setup)覆盖升级。3.4.5 需要手动下载。应用内更新仍提供 3.4.0，已安装 3.4.5 的用户检查更新时不会降级。旧版第一次升级时看到的提示取决于当前版本。
+可以。安装版可直接运行[新安装包](#windows-setup)覆盖升级。3.4.6 需要手动下载。应用内更新仍提供 3.4.0，已安装 3.4.6 的用户检查更新时不会降级。旧版第一次升级时看到的提示取决于当前版本。
 
 - **3.0.1 起**　可以先看更新内容和下载大小，再决定是否下载。
 - **2.4.2 至 3.0.0**　先询问是否下载，旧提示框里没有更新摘要。
 - **1.6.0 至 2.4.1**　开启自动更新后会在后台下载，正常退出时安装。
-- **1.5 及更早版本**　请[下载便携版](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.4.5/panZip.exe)，关闭旧程序后使用新文件。
+- **1.5 及更早版本**　请[下载便携版](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.4.6/panZip.exe)，关闭旧程序后使用新文件。
 
 </details>
 
@@ -406,7 +410,7 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 ./installer/build.ps1 -MakeNsis 'C:\path\to\makensis.exe'
 ```
 
-安装包写到 `build/installer/`。在未安装 panZip 的专用 Windows 测试账户中，可运行 `./installer/ci.ps1` 检查全新安装、覆盖升级、重装、防降级、文件占用、来源标记和卸载。升级测试在本地模拟 3.4.4 的程序版本和安装记录，无需下载旧安装包。
+安装包写到 `build/installer/`。在未安装 panZip 的专用 Windows 测试账户中，可运行 `./installer/ci.ps1` 检查全新安装、覆盖升级、重装、防降级、文件占用、来源标记和卸载。升级测试在本地模拟 3.4.5 的程序版本和安装记录，无需下载旧安装包。
 
 </details>
 
