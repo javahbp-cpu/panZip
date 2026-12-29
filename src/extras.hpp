@@ -239,6 +239,7 @@ inline S decodeText(const string& data){
  return text;
 }
 void preview(const Archive& ar,const Entry& e,Preview& p){
+ ArchiveLock source(ar);
  S ext=lower(P(e.name).extension().wstring());
  static const set<S> images={L".jpg",L".jpeg",L".png",L".bmp",L".gif",L".tif",L".tiff"};
 

@@ -40,6 +40,7 @@ HWND pathBar,statusLine,welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks;
 vector<HWND> buttons;
 shared_ptr<Archive> current;
 vector<int> visible;
+S folderPrefix;
 bool busy=false,ascending=true,shellTask=false;
 int sortKey=-1;
 S status=L"就绪",action,updateNotice;
@@ -60,7 +61,17 @@ struct TransferSpeed{
   return now>since?U((done-baseline)*1000./(now-since)):0;
  }
 } transferSpeed;
-struct DocumentEdit{shared_ptr<Stage> stage; P path;S name;U size=0;fs::file_time_type modified;};
+struct DocumentEdit{
+ shared_ptr<Stage> stage;
+ P path;S name;
+ fileIdentity::Stamp initial;
+ P save(const Archive& archive,HANDLE opened)const{
+  auto now=fileIdentity::info(opened);
+  check(!now.directory(),L"文档已被替换，不能写回。");
+  if(initial.same(now))return {};
+  return modify(archive,Edit::Replace,{name},stage->path);
+ }
+};
 struct Result{shared_ptr<DocumentEdit> document;S msg,error;P path;shared_ptr<Archive> opened;shared_ptr<Preview> view;};
 jthread task;
 struct DirectoryRead{
@@ -70,6 +81,7 @@ struct DirectoryRead{
  shared_ptr<Archive> pending,previous;
  bool shown=false;
  S filter;
+ bool folder=false;
  int order=-1;
  enum {Stay,Home,Exit} after=Stay;
  P next;
@@ -163,23 +175,69 @@ inline bool leafLess(const S& a,const S& b){
  auto left=entryLeaf(a),right=entryLeaf(b);
  return CompareStringOrdinal(left.data(),int(left.size()),right.data(),int(right.size()),TRUE)==CSTR_LESS_THAN;
 }
+void listStatus(){
+ if(busy)return;
+ int count=current&&listBox?ListView_GetSelectedCount(listBox):0;
+ if(count)setStatus(L"选中 "+to_wstring(count)+L" 项    共 "+to_wstring(visible.size())+L" 项");
+ else setStatus(!current?L"就绪":current->locked?L"文件名已加密，点击解压后输入密码":to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes)+(current->seven?L"     panZip 7Z 解码":current->rar?L"     panZip RAR 读取":current->fast?L"     ZIP 并行解压":current->tar?L"     流式解压":current->native?L"     直接读取":L"     兼容模式"));
+}
+void sortVisible(){
+ if(sortKey>=0)stable_sort(visible.begin(),visible.end(),[](int i,int j){
+  if(!ascending)swap(i,j);auto& l=current->files[i];auto& r=current->files[j];
+  switch(sortKey){case 0:return leafLess(l.name,r.name);case 1:return l.size<r.size;
+  case 2:return l.packed<r.packed;case 3:return l.stamp<r.stamp;case 4:return l.method<r.method;default:return l.name<r.name;}
+ });
+}
+// 虚拟列表按行号维护选择。排序只改变显示顺序，焦点和 Shift 选择起点也要跟随原条目。
+bool sortingList=false;
+void sortColumn(int key){
+ if(!current)return;
+ auto id=[](int row){return row>=0&&size_t(row)<visible.size()?visible[row]:-1;};
+ int focus=id(ListView_GetNextItem(listBox,-1,LVNI_FOCUSED)),anchor=id(ListView_GetSelectionMark(listBox));
+ size_t count=ListView_GetSelectedCount(listBox);
+ vector<bool> chosen;
+ if(count&&count<visible.size()){
+  chosen.resize(current->files.size());
+  for(int row=-1;(row=ListView_GetNextItem(listBox,row,LVNI_SELECTED))>=0;)chosen[visible[row]]=true;
+ }
+ ascending=sortKey!=key||!ascending;sortKey=key;sortVisible();
+ sortingList=true;
+ int active=-1,mark=-1;
+ // 接近全选时先全选再取消少量例外，避免逐项重设数万行。
+ bool majority=count>visible.size()/2;
+ if(!chosen.empty())ListView_SetItemState(listBox,-1,majority?LVIS_SELECTED:0,LVIS_SELECTED);
+ for(int i=0;i<int(visible.size());++i){
+  int index=visible[i];
+  if(!chosen.empty()&&chosen[index]!=majority)ListView_SetItemState(listBox,i,majority?0:LVIS_SELECTED,LVIS_SELECTED);
+  if(index==focus)active=i;
+  if(index==anchor)mark=i;
+ }
+ if(active>=0){
+  ListView_SetItemState(listBox,active,LVIS_FOCUSED,LVIS_FOCUSED);
+  ListView_EnsureVisible(listBox,active,FALSE);
+ }
+ ListView_SetSelectionMark(listBox,mark);sortingList=false;
+ InvalidateRect(listBox,nullptr,FALSE);listStatus();
+}
 void refresh(bool keepRows=false){
  if(!current)vector<int>().swap(visible);else visible.clear();
  if(!listBox){if(!current){setStatus(L"就绪");return;}archiveControls();}
- wchar_t search[1024]={};GetWindowTextW(query,search,1024);S key=lower(search);
+ S key=field(query);
+ if(!current||key!=folderPrefix)folderPrefix.clear();
  if(current){
   if(key.empty())visible.reserve(current->files.size());
-  for(size_t i=0;i<current->files.size();i++)if(key.empty()||lower(current->files[i].name).find(key)!=S::npos)visible.push_back((int)i);
-  if(sortKey>=0)stable_sort(visible.begin(),visible.end(),[](int i,int j){
-   if(!ascending)swap(i,j);auto& l=current->files[i];auto& r=current->files[j];
-   switch(sortKey){case 0:return leafLess(l.name,r.name);case 1:return l.size<r.size;
-   case 2:return l.packed<r.packed;case 3:return l.stamp<r.stamp;case 4:return l.method<r.method;default:return l.name<r.name;}
-  });
+  for(size_t i=0;i<current->files.size();i++){
+   const auto& name=current->files[i].name;
+   // 双击目录严格匹配完整前缀。手动输入仍在全包内做不区分大小写的子串搜索。
+   if(folderPrefix.empty()?containsNoCase(name,key):name.starts_with(folderPrefix))
+    visible.push_back(int(i));
+  }
+  sortVisible();
  }
  if(!keepRows)ListView_SetItemState(listBox,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
  ListView_SetItemCountEx(listBox,(int)visible.size(),keepRows?LVSICF_NOSCROLL:0);InvalidateRect(listBox,nullptr,TRUE);
  SetWindowTextW(pathBar,current?current->file.c_str():L"");
- if(!busy)setStatus(!current?L"就绪":current->locked?L"文件名已加密，点击解压后输入密码":to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes)+(current->seven?L"     panZip 7Z 解码":current->rar?L"     panZip RAR 读取":current->fast?L"     ZIP 并行解压":current->tar?L"     流式解压":current->native?L"     直接读取":L"     兼容模式"));
+ listStatus();
 }
 void controls(){
  for(auto b:buttons){
@@ -191,8 +249,9 @@ void controls(){
  if(listBox){EnableWindow(query,(!busy||browsing())&&current);EnableWindow(listBox,!busy||browsing());}
  layout();
 }
-void displayArchive(shared_ptr<Archive> a,int order=-1,const S& filter={}){
+void displayArchive(shared_ptr<Archive> a,int order=-1,const S& filter={},bool folder=false){
  current=std::move(a);sortKey=order;
+ folderPrefix=folder?filter:S{};
  SetWindowTextW(win,current?(current->file.filename().wstring()+L"  -  panZip").c_str():L"panZip");
  if(query&&field(query)!=filter)SetWindowTextW(query,filter.c_str());else refresh();
 }
@@ -203,6 +262,7 @@ void showFirstPage(WPARAM id){
  if(!page)return;
  reading->previous=current;reading->order=sortKey;
  if(query)reading->filter=field(query);
+ reading->folder=!folderPrefix.empty();
  reading->shown=true;
  displayArchive(std::move(page));controls();
  setStatus(browseStatus());
@@ -237,7 +297,7 @@ void finish(Result* item){
  auto scan=std::move(reading);
  if(scan&&(cancelTask||!r->opened||!r->error.empty())){
   // 首屏仅供浏览，取消或后续校验失败必须撤回；先回收旧任务，再打开新的文件。
-  if(scan->shown)displayArchive(std::move(scan->previous),scan->order,scan->filter);
+  if(scan->shown)displayArchive(std::move(scan->previous),scan->order,scan->filter,scan->folder);
   controls();
   bool cancelled=cancelTask.exchange(false);
   if(scan->after==DirectoryRead::Exit){PostMessageW(win,WM_CLOSE,0,0);return;}
@@ -268,19 +328,20 @@ void finish(Result* item){
    if(answer==IDCANCEL){
     auto kept=doc->stage->path;doc->stage->path.clear();lastResult=kept;setStatus(L"原包未变，文档副本保留在 "+kept.wstring());return;
    }
-   Handle lock(CreateFileW(doc->path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
-   if(lock.h==INVALID_HANDLE_VALUE){warning(L"文档仍在使用或已被移走。请确认文件已保存并关闭。");continue;}
-   check(!(GetFileAttributesW(doc->path.c_str())&FILE_ATTRIBUTE_REPARSE_POINT),L"文件已替换为链接，不能写回。");
-   if(doc->modified==fs::last_write_time(doc->path)&&doc->size==fs::file_size(doc->path)){setStatus(L"文档未变动，已保留原包。");return;}
-   begin(L"写回文档",[doc,a](Result& out){
+   auto lock=make_shared<Handle>(fileIdentity::open(doc->path));
+   if(lock->h==INVALID_HANDLE_VALUE){warning(L"文档仍在使用或已被移走。请确认文件已保存并关闭。");continue;}
+   // 临时文档在核对、打包期间保持只读。无修订号时的内容核对也放到工作线程。
+   begin(L"写回文档",[doc,a,lock](Result& out){
     try{
-     out.path=modify(*a,Edit::Replace,{doc->name},doc->stage->path);out.msg=L"文档已写回，原包备份";out.opened=make_shared<Archive>(inspect(a->file));
+     out.path=doc->save(*a,*lock);lock->close();
+     if(out.path.empty()){out.msg=L"文档未变动，已保留原包。";return;}
+     out.msg=L"文档已写回，原包备份";out.opened=make_shared<Archive>(inspect(a->file));
     }catch(...){auto dir=doc->stage->path;doc->stage->path.clear();throw failure()+L"\n文档副本保留在 "+dir.wstring();}
    });return;
   }
  }
  if(r->view){
-  refresh();auto p=r->view;
+  listStatus();auto p=r->view;
   if(DialogBoxParamW(appInst,MAKEINTRESOURCEW(101),win,viewDlg,(LPARAM)p.get())==1&&p->editing){
    auto a=current;
    begin(L"保存文本",[a,p](Result& out){
@@ -650,13 +711,13 @@ void command(int id){
    auto d=make_shared<DocumentEdit>();d->stage=make_shared<Stage>(fs::temp_directory_path(),0,true);d->name=a->files[i].name;
    unpack(*a,d->stage->path,false,{i},false,false);d->path=d->stage->path/d->name;
    check(fs::is_regular_file(d->path)&&fs::file_size(d->path)==a->files[i].size,L"未能提取文档。");
-   d->modified=fs::last_write_time(d->path);d->size=fs::file_size(d->path);r.document=d;
+   d->initial=fileIdentity::snapshot(d->path);r.document=d;
   });return;
  }
  if(id==VIEW||id==ARCHIVE_EDIT){
   if(id==ARCHIVE_EDIT)editable(*a);
   auto v=selection();if(v.size()!=1){warning(L"请选择一张图片或一个文本文件。");return;}
-  int i=v[0];if(a->files[i].dir){SetWindowTextW(query,(a->files[i].name+L"\\").c_str());return;}
+  int i=v[0];if(a->files[i].dir){folderPrefix=a->files[i].name+L"\\";SetWindowTextW(query,folderPrefix.c_str());return;}
   begin(L"读取预览",[a,i,id](Result& r){r.view=make_shared<Preview>();r.view->editing=id==ARCHIVE_EDIT;preview(*a,a->files[i],*r.view);});return;
  }
  if(id==TEST||id==EXTRACT||id==QUICK||id==CHOSEN||id==COMPAT||id==SCANNED){
@@ -841,11 +902,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    }
    if((item.mask&LVIF_TEXT)&&item.pszText&&item.cchTextMax>0)lstrcpynW(item.pszText,s.c_str(),item.cchTextMax);return 0;
   }
-  if(h->code==LVN_ITEMCHANGED&&!busy&&current){
-   int count=ListView_GetSelectedCount(listBox);
-   if(count)setStatus(L"选中 "+to_wstring(count)+L" 项    共 "+to_wstring(visible.size())+L" 项");
-   else setStatus(to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes));
-  }
+  if(h->code==LVN_ITEMCHANGED&&current&&!sortingList)listStatus();
   if(h->code==NM_CUSTOMDRAW){
    auto cd=(NMLVCUSTOMDRAW*)b;
    if(cd->nmcd.dwDrawStage==CDDS_PREPAINT)return CDRF_NOTIFYPOSTPAINT;
@@ -863,7 +920,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    return CDRF_DODEFAULT;
   }
   if(busy)return 0;
-  if(h->code==LVN_COLUMNCLICK){auto key=((NMLISTVIEW*)b)->iSubItem;ascending=sortKey!=key||!ascending;sortKey=key;refresh();}
+  if(h->code==LVN_COLUMNCLICK)sortColumn(((NMLISTVIEW*)b)->iSubItem);
   if(h->code==LVN_BEGINDRAG){dragSelection();return 0;}
   if(h->code==NM_DBLCLK){if(!current)command(OPEN);else if(!selection().empty())command(VIEW);}
   if(h->code==NM_RCLICK&&current){POINT p;GetCursorPos(&p);popup({{VIEW,L"预览"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑文本…"},{ARCHIVE_RENAME,L"重命名…"},{ARCHIVE_DELETE,L"从包中删除…"},{COMMENT,L"查看注释"},{0,L""},{CHOSEN,L"解压选中项…"},{EXTRACT,L"全部解压到…"},{TEST,L"测试完整性"}},p);}

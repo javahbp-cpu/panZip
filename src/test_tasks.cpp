@@ -516,6 +516,43 @@ void testFirstPage(HWND w,const vector<P>& files){
  check(!IsWindow(w),L"window closed after scan cancellation");
  cout<<"ZIP, 7Z and RAR first page, filter, safety, cancellation, switch and close PASS"<<endl;
 }
+void testFolderView(HWND w){
+ auto sample=make_shared<Archive>();
+ auto add=[&](S name,bool folder=false){
+  auto& e=sample->files.emplace_back();e.name=std::move(name);e.dir=folder;
+ };
+ add(L"Docs",true);add(L"Docs\\z.txt");add(L"docs\\extra.txt");add(L"Other\\Docs\\side.txt");
+ add(L"MyDocs\\other.txt");add(L"Docs\\a.txt");add(L"Docs\\目录\\图.png");
+ S deep;
+ for(int i=0;i<6;i++)deep+=S(180,L'深')+L"\\";
+ add(deep+L"甲",true);add(deep+L"甲\\1.txt");add(deep+L"乙\\2.txt");
+ displayArchive(sample);controls();
+ auto selectRow=[](int row){ListView_SetItemState(listBox,row,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);};
+ auto sortByName=[&]{
+  NMLISTVIEW click{};click.hdr.hwndFrom=listBox;click.hdr.code=LVN_COLUMNCLICK;click.iSubItem=0;
+  SendMessageW(w,WM_NOTIFY,0,LPARAM(&click));
+ };
+ selectRow(0);command(VIEW);
+ check(visible==vector<int>({1,5,6})&&selection().empty(),L"exact folder prefix");
+ selectRow(1);sortByName();check(selection()==vector<int>{5},L"single selection after sort");
+ ListView_SetItemState(listBox,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
+ selectRow(0);selectRow(2);ListView_SetSelectionMark(listBox,0);
+ auto anchor=visible.front(),focus=visible.back();
+ for(int i=0;i<2;++i){
+  sortByName();auto chosen=selection();sort(chosen.begin(),chosen.end());
+  check(chosen==vector<int>({anchor,focus})&&visible.at(ListView_GetSelectionMark(listBox))==anchor&&
+        visible.at(ListView_GetNextItem(listBox,-1,LVNI_FOCUSED))==focus,L"selection, anchor and focus follow entries");
+ }
+ ListView_SetItemState(listBox,-1,LVIS_SELECTED,LVIS_SELECTED);sortByName();
+ check(selection().size()==3,L"select all after sort");
+ SetWindowTextW(query,L"oThEr");check(visible.size()==2&&selection().empty(),L"manual substring filter");
+ SetWindowTextW(query,L"目录\\图");check(visible==vector<int>{6},L"Chinese file search");
+ SetWindowTextW(query,(deep+L"乙").c_str());check(visible==vector<int>{9},L"filter longer than 1023");
+ displayArchive(sample);selectRow(7);command(VIEW);
+ check(visible==vector<int>{8}&&field(query)==deep+L"甲\\",L"long folder view");
+ command(CLEAR);check(folderPrefix.empty(),L"folder reset");
+ cout<<"Exact folder view, long filters, full selection, sort focus and anchor PASS"<<endl;
+}
 void testLazyList(const vector<P>& files){
  WNDCLASSW wc{};wc.hInstance=appInst;wc.lpfnWndProc=proc;wc.lpszClassName=L"panZipTest";
  check(RegisterClassW(&wc),L"window class");
@@ -585,6 +622,7 @@ void testLazyList(const vector<P>& files){
   SetWindowTextW(query,L"no-such-file");check(!ListView_GetItemCount(listBox),L"filter");
   command(CLEAR);check(!current&&visible.empty()&&visible.capacity()==0&&iconCache.empty()&&GetWindowTextLengthW(query)==0,L"home again");
  }
+ testFolderView(w);
  testDragOut(w,files.front().parent_path());
  testFirstPage(w,files);
  cout<<"DPI 100/125/150/200, dark/light, hidden home, ZIP/7Z/RAR lazy file list, filter, close and reopen PASS"<<endl;
@@ -934,6 +972,9 @@ void testExactArchiveNames(const P& root){
          !fs::exists(dir/L"left.txt")&&!fs::exists(dir/L"down.txt");
  });
  check(copied,L"dragged other directory");
+ bool merged=false;
+ try{modify(*current,Edit::Rename,{L"Docs",L"docs"});merged=true;}catch(const S&){}
+ check(!merged&&!fs::exists(tmp.path/L"case.zipx.bak"),L"implicit directory collision");
  auto backup=modify(*current,Edit::Rename,{L"Docs",L"Moved"});
  auto renamed=inspect(file);
  auto names=[](const Archive& a){set<S> n;for(auto& e:a.files)n.insert(e.name);return n;};
@@ -945,6 +986,8 @@ void testExactArchiveNames(const P& root){
  modify(source,Edit::Delete,{L"Docs"});
  auto after=inspect(copy);
  check(names(after)==set<S>{L"docs\\left.txt",L"docs\\down.txt",L"Docs2\\out.txt"},L"delete only exact folder");
+ modify(after,Edit::Rename,{L"Docs2\\out.txt",L"Docs2\\OUT.TXT"});
+ check(names(inspect(copy))==set<S>{L"docs\\left.txt",L"docs\\down.txt",L"Docs2\\OUT.TXT"},L"case-only file rename");
  for(bool missing:{false,true}){
   auto changed=after;
   if(missing)changed.files.pop_back();else changed.files.front().crc^=1;
@@ -954,6 +997,68 @@ void testExactArchiveNames(const P& root){
  }
  current=saved;
  cout<<"Case-sensitive ZIPX drag, rename, delete, backup and unrelated entries PASS"<<endl;
+}
+void testArchiveRevision(const P& root){
+ Stage tmp(root);
+ auto write=[](const P& path,string contents){
+  ofstream out(path,ios::binary);zipWriter::Records writer{out};
+  vector<zipWriter::File> items;U pos=0;
+  for(auto name:{"a.txt","b.txt"}){
+   auto& f=items.emplace_back();f.name=name;f.offset=pos;
+   f.data=items.size()==1?contents:"keep";f.size=f.packed=f.data.size();
+   f.crc=libdeflate_crc32(0,f.data.data(),f.data.size());
+   pos+=writer.header(f,false)+f.size;out<<f.data;
+  }
+  writer.finish(items,pos);
+ };
+ auto mustStop=[](auto action){
+  bool rejected=false;
+  try{action();}catch(const S&){rejected=true;}
+  check(rejected,L"stale source accepted");
+ };
+ for(S ext:{L".zip",L".zipx"})for(bool swap:{true,false}){
+  auto file=tmp.path/(S(swap?L"swapped":L"edited")+ext),replacement=tmp.path/L"new.zip";
+  write(file,"old");auto a=inspect(file);
+  if(swap){
+   write(replacement,"new");
+   check(MoveFileExW(replacement.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING),L"swap archive after opening");
+  }else{
+   Sleep(20);write(file,"new");
+  }
+  fs::last_write_time(file,a.modified);
+  check(fs::file_size(file)==a.diskSize&&fs::last_write_time(file)==a.modified,L"equal size and time");
+  auto before=fileIdentity::snapshot(file);
+  mustStop([&]{Preview p;preview(a,a.files[0],p);});
+  mustStop([&]{unpack(a,tmp.path/L"out",false,{0},false,false);});
+  if(a.fast)mustStop([&]{resumeZip::Progress p;resumeZip::run(a,tmp.path/L"resume",p);});
+  mustStop([&]{modify(a,Edit::Delete,{L"a.txt"});});
+  a.sourceStamp.reset(); // 模拟只能取得大小和时间的文件系统
+  mustStop([&]{modify(a,Edit::Delete,{L"a.txt"});});
+  check(before.same(fileIdentity::snapshot(file))&&!fs::exists(file.native()+L".bak")&&
+        !fs::exists(tmp.path/L"out")&&!fs::exists(tmp.path/L"resume"),L"stale action changed files");
+  auto fresh=inspect(file);Preview p;preview(fresh,fresh.files[0],p);
+  check(p.text==L"new",L"freshly opened content");
+ }
+ cout<<"Same-size archive edits and replacements with original time, preview, extract, resume and delete PASS"<<endl;
+}
+void testDocumentRevision(const P& root){
+ Stage tmp(root);
+ DocumentEdit doc;doc.name=L"报告.docx";doc.stage=make_shared<Stage>(tmp.path,0,true);
+ doc.path=doc.stage->path/doc.name;ofstream(doc.path)<<"old";
+ auto path=pack({doc.path},tmp.path/L"report.zip");
+ const string mark="[ZoneTransfer]\r\nZoneId=3\r\n";
+ ofstream(tmp.path/L"report.zip:Zone.Identifier",ios::binary)<<mark;
+ auto a=inspect(path);
+ auto time=fs::last_write_time(doc.path);doc.initial=fileIdentity::snapshot(doc.path);
+ auto save=[&](){Handle read(fileIdentity::open(doc.path));return doc.save(a,read);};
+ check(save().empty()&&!fs::exists(tmp.path/L"report.zip.bak"),L"unchanged document");
+ ofstream(doc.path)<<"new";fs::last_write_time(doc.path,time);
+ auto backup=save();
+ check(fs::exists(backup),L"changed document backup");
+ auto read=[&](const P& path){auto fresh=inspect(path);ZipReader reader(path);return reader.value(fresh.files.at(0));};
+ check(read(a.file)=="new"&&read(backup)=="old",L"equal-size document writeback");
+ check(motw::source(inspect(a.file))==mark&&motw::source(inspect(backup))==mark,L"edited archive and backup origin");
+ cout<<"Temporary document with original size and time, writeback and backup PASS"<<endl;
 }
 void testLongArchiveSelection(const P& root){
  Stage tmp(root);
@@ -1211,6 +1316,8 @@ int wmain(int argc,wchar_t** argv){
   testSelectedDirectories();
   testNestedDrag(stage.path);
   testExactArchiveNames(stage.path);
+  testArchiveRevision(stage.path);
+  testDocumentRevision(stage.path);
   testLongArchiveSelection(stage.path);
   check(BrotliDecoderVersion()==0x01002001u,L"unexpected linked Brotli decoder");
   cout<<"Linked Brotli decoder 1.2.1 PASS"<<endl;

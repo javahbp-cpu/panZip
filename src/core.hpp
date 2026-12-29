@@ -40,6 +40,10 @@ atomic<U> doneBytes=0, totalBytes=0;
 atomic<int> workers=0;
 unsigned requestedThreads=0;
 S lower(S x){CharLowerBuffW(x.data(),(DWORD)x.size());return x;}
+inline bool containsNoCase(wstring_view text,wstring_view term){
+ return term.empty()||(term.size()<=text.size()&&
+        FindStringOrdinal(FIND_FROMSTART,text.data(),int(text.size()),term.data(),int(term.size()),TRUE)>=0);
+}
 S decode(const string& x,UINT cp=CP_UTF8){
  int n=MultiByteToWideChar(cp,0,x.data(),int(x.size()),nullptr,0);
  S s(n,0); if(n)MultiByteToWideChar(cp,0,x.data(),int(x.size()),s.data(),n);return s;
@@ -206,9 +210,11 @@ struct Entry{
  U size=0,packed=0,offset=UINT64_MAX;
  DWORD crc=0;bool dir=false,enc=false,hasCrc=false,link=false,sharedPacked=false;
 };
+namespace fileIdentity{struct Stamp;}
 struct Archive{
  P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false,tar=false;int cp=0;
  U diskSize=0;fs::file_time_type modified;
+ shared_ptr<const fileIdentity::Stamp> sourceStamp;
  shared_ptr<const fengzip::seven::Archive> seven;
  shared_ptr<const fengzip::rar::Archive> rar;
  vector<pair<U,fs::file_time_type>> rarVolumes;
@@ -404,9 +410,25 @@ void readExact(HANDLE h,void* buffer,DWORD count){
 }
 #include "deflate_stream.hpp"
 #include "tar_reader.hpp"
-Archive inspect(P file,int cp=0,Key key={},BrowsePage* page=nullptr){
- unsigned parts=0;
- file=volumes::resolve(file,&parts);
+#include "local_data.hpp"
+// 目录只保存文件身份，窗口空闲时不占用原包。每次读取时重新锁定并核对同一文件。
+struct ArchiveLock{
+ Handle file;
+ explicit ArchiveLock(const P& path):file(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,
+    nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr)){
+  check(file.h!=INVALID_HANDLE_VALUE,L"无法读取压缩包，请检查文件是否存在或正在被写入。");
+ }
+ fileIdentity::Stamp stamp()const{
+  try{return fileIdentity::info(file,false);}
+  catch(const S&){return {};} // 部分文件系统没有稳定的文件编号，保留大小和时间检查。
+ }
+ explicit ArchiveLock(const Archive& a):ArchiveLock(a.file){
+  check((!a.sourceStamp||a.sourceStamp->same(stamp()))&&
+        fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,
+        L"压缩包已被其他程序改动，请重新打开。");
+ }
+};
+Archive readArchiveDirectory(const P& file,unsigned parts,int cp,Key key,BrowsePage* page){
  if(lower(file.extension().wstring())==L".rar")return rarWin::inspect(file,cp,key,parts,page);
  static const set<S> extra={L".asar",L".br",L".lz4",L".uu",L".uue",L".xxe"};
  auto ext=lower(file.extension().wstring());
@@ -420,6 +442,15 @@ Archive inspect(P file,int cp=0,Key key={},BrowsePage* page=nullptr){
  if(extra.contains(ext))return nativeRead::inspect(file,ext);
  if(layered(file)||ext==L".tar"||ext==L".gz")return tarStream::inspect(file,cp);
  return inspectRaw(file,cp,key,false,page);
+}
+Archive inspect(P file,int cp=0,Key key={},BrowsePage* page=nullptr){
+ unsigned parts=0;
+ file=volumes::resolve(file,&parts);
+ ArchiveLock source(file);
+ auto a=readArchiveDirectory(file,parts,cp,std::move(key),page);
+ auto stamp=source.stamp();
+ if(stamp.file)a.sourceStamp=make_shared<const fileIdentity::Stamp>(stamp);
+ return a;
 }
 // 普通文件先校验再写入。只在大包的本地固定磁盘上使用文件映射。
 extern "C" int panZipCopyView(void* view,const void* data,DWORD size);
@@ -713,7 +744,7 @@ void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,con
 #include "decode_worker.hpp"
 function<Key()> requestRarKey;
 P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},bool compat=false,bool gui=true,function<void(P)> scanBeforePublish={},menu::Action output=menu::Smart,const outputFiles::Ask& ask={}){
- check(fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,L"压缩包已被其他程序改动，请重新打开。");
+ ArchiveLock source(a);
  if(!a.key&&(a.rar||a.locked)&&lower(a.file.extension().wstring())==L".rar"){
   bool encrypted=a.locked||(!subset.empty()?any_of(subset.begin(),subset.end(),[&](int i){return a.files.at(i).enc;}):
                      any_of(a.files.begin(),a.files.end(),[](const Entry& e){return e.enc;}));
@@ -743,11 +774,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  if(!test){
   fs::create_directories(parent);
   // 兼容引擎可能停在密码对话框。等待用户输入期间不占住其他任务的写入机会。
-  if(sum>=bulkZipBytes&&!prompt()){
-   lease.acquire(parent,sum);
-   check(fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,
-         L"压缩包已被其他程序改动，请重新打开。");
-  }
+  if(sum>=bulkZipBytes&&!prompt())lease.acquire(parent,sum);
   outputFiles::space(sum,diskSpace.start(parent));stage=make_unique<Stage>(parent,longest);temp=stage->path;
   mark=motw::source(a,parts);
  }
@@ -765,7 +792,8 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
    for(auto e:list)if(e->dir)folders.insert(e->name);
    for(auto e:list){
     bool covered=false;
-    for(P p=P(e->name).parent_path();!p.empty();p=p.parent_path())if(folders.contains(p.wstring())){covered=true;break;}
+    if(!folders.empty())
+     for(P p=P(e->name).parent_path();!p.empty();p=p.parent_path())if(folders.contains(p.wstring())){covered=true;break;}
     if(!covered)args.push_back(e->name);
    }
   }
@@ -775,6 +803,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
    check(!(GetFileAttributesW(file.path().c_str())&FILE_ATTRIBUTE_REPARSE_POINT),L"不能提取重解析点。");
   }
  }
+ source.file.close();
  if(space)space->admit(0,false,true);
  lease.release();
  checkpoint();if(test)return {};

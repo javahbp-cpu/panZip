@@ -27,6 +27,7 @@ Recovery repairZip(P file,P parent){
  check(MoveFileW(result.c_str(),r.path.c_str()),L"无法保存修复结果。");return r;
 }
 S archiveComment(const Archive& a){
+ ArchiveLock source(a);
  if(a.native||a.tar||a.seven||a.rar)return {};
  auto r=engine({L"l",L"-slt",L"-sccUTF-8",L"--",a.src().wstring()},false,{},96ull<<20,a.key);success(r);
  string text=r.data;erase(text,'\r');auto at=text.find("\nComment = ");auto past=text.find("\n----------\n");
@@ -75,20 +76,32 @@ void verifyEdit(const Archive& before,const Archive& after,Edit op,const vector<
  check(remaining.empty(),mismatch);
 }
 P modify(const Archive& a,Edit op,vector<S> paths,P cwd={}){
+ ArchiveLock source(a);
  editable(a);check(!paths.empty(),L"未选择文件。");check(op!=Edit::Rename||paths.size()==2,L"重命名需要源文件和目标名。");
+ const bool rename=op==Edit::Rename;
+ const S oldDir=rename?paths[0]+L"\\":S{},newDir=rename?lower(paths[1])+L"\\":S{};
  set<S> names;
  for(auto& e:a.files){
-  checkpoint();check(names.insert(lower(e.name)).second,L"压缩包中存在重名项，不能安全修改。");
+  checkpoint();auto key=lower(e.name);
+  // 即使没有单独的目录条目，也不能把另一个目录的内容合并到改名后的路径中。
+  if(rename&&key.starts_with(newDir))check(e.name.starts_with(oldDir),L"包中已有同名目录。");
+  check(names.insert(std::move(key)).second,L"压缩包中存在重名项，不能安全修改。");
  }
  for(size_t i=0;i<paths.size();i++){
-  auto& path=paths[i];check(safePath(path),L"无效名称。");bool exists=names.contains(lower(path));
-  if(op==Edit::Add||(op==Edit::Rename&&i==1))check(!exists,L"包中已有同名文件。");
+  auto& path=paths[i];check(safePath(path),L"无效名称。");auto key=lower(path);bool exists=names.contains(key);
+  if(op==Edit::Add){
+   auto prefix=key+L"\\";auto it=names.lower_bound(prefix);
+   check(!exists&&(it==names.end()||!it->starts_with(prefix)),L"包中已有同名文件或目录。");
+  }
+  else if(rename&&i==1)check(!exists||key==lower(paths[0]),L"包中已有同名文件。");
   else check(exists,L"所选文件不存在。");
   if(op==Edit::Add||op==Edit::Replace)check(fs::is_regular_file(cwd/path)&&!fs::equivalent(cwd/path,a.file),L"请选择普通文件。");
  }
  names.clear();
  P parent=a.file.parent_path();
  Stage stage(parent);P copy=stage.path/a.file.filename();check(fs::copy_file(a.file,copy),L"无法创建工作副本。");checkpoint();
+ // 没有文件修订号时，修改前还需核对副本中即将被删除或覆盖的条目。
+ if(!a.sourceStamp||!a.sourceStamp->revision)verifyEdit(a,inspect(copy),Edit::Add,{});
  S command=op==Edit::Rename?L"rn":op==Edit::Delete?L"d":L"a";
  vector<S> args={command,L"-spd",L"-ssc",L"-bso0",L"-bsp0",L"--",copy.wstring()};
  for(auto& s:paths)args.push_back(s);
@@ -99,6 +112,7 @@ P modify(const Archive& a,Edit op,vector<S> paths,P cwd={}){
  // 写回前再次核对版本，原文件以独立备份保留。
  checkpoint();editable(a);
  P backup=uniqueName(parent/(a.file.filename().wstring()+L".bak"),false);
+ source.file.close(); // ReplaceFileW 需要删除原文件的权限。
  check(ReplaceFileW(a.file.c_str(),copy.c_str(),backup.c_str(),0,nullptr,nullptr),L"未能替换原包，请检查文件占用。\n"+backup.wstring());
  return backup;
 }

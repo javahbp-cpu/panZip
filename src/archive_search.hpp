@@ -24,6 +24,7 @@ inline bool candidate(const P& path){
 }
 // 固实 7Z 和 RAR 内的文本一次解码，整组校验成功后再返回命中项。
 inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
+ ArchiveLock lock(a);
  vector<bool> selected(a.files.size()),hits(a.files.size());
  unique_ptr<ZipReader> zip;
  for(size_t i=0;i<a.files.size();++i){
@@ -35,9 +36,9 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
    if(a.fast){
     if(!zip)zip=make_unique<ZipReader>(a.file);
     auto bytes=zip->value(e);
-    hits[i]=lower(decodeText(bytes)).find(term)!=S::npos;
+    hits[i]=containsNoCase(decodeText(bytes),term);
    }else{
-    Preview p;preview(a,e,p);hits[i]=lower(std::move(p.text)).find(term)!=S::npos;
+    Preview p;preview(a,e,p);hits[i]=containsNoCase(p.text,term);
    }
   }catch(const bad_alloc&){throw;}
   catch(...){checkpoint();++stats.skipped;}
@@ -47,7 +48,7 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
   auto match=[&](size_t i,const unsigned char* data,size_t n){
    bytes.append(reinterpret_cast<const char*>(data),n);
    if(bytes.size()==a.files[i].size){
-    hits[i]=lower(decodeText(bytes)).find(term)!=S::npos;
+    hits[i]=containsNoCase(decodeText(bytes),term);
     bytes.clear();
    }
   };
@@ -66,7 +67,7 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
 inline void scan(const P& folder,S term,bool recursive,Stats& stats,const function<void(Hit)>& emit,bool content=false,bool cache=false,IndexSession* session=nullptr){
  auto first=term.find_first_not_of(L" \t");
  check(first!=S::npos,L"请输入文件名或扩展名。");
- term=lower(term.substr(first,term.find_last_not_of(L" \t")-first+1));
+ term=term.substr(first,term.find_last_not_of(L" \t")-first+1);
  check(!folder.empty()&&folder.is_absolute()&&fs::is_directory(folder),L"请选择有效的搜索文件夹。");
  auto attrs=GetFileAttributesW(folder.c_str());
  check(attrs!=INVALID_FILE_ATTRIBUTES&&!(attrs&FILE_ATTRIBUTE_REPARSE_POINT),L"请选择实际文件夹，不要选择目录链接。");
@@ -110,13 +111,15 @@ inline void scan(const P& folder,S term,bool recursive,Stats& stats,const functi
    auto visit=[&](const S& name,U size,int id,bool encrypted){
     if(!content){
      auto pos=name.find_last_of(L"\\/");
-     if(lower(name.substr(pos==S::npos?0:pos+1)).find(term)==S::npos)return true;
+     if(!containsNoCase(wstring_view(name).substr(pos==S::npos?0:pos+1),term))return true;
     }
     chars+=name.size()+(source?0:file.native().size());
     if(count>=10000||chars>8*1024*1024){stats.limited=true;return false;}
     if(!source){
      auto modified=stamp.file?fs::last_write_time(file):a.modified;
-     source=make_shared<Source>(Source{file,stamp.file?stamp.size:a.diskSize,modified,stamp});
+     // 未启用索引的命中也必须绑定读取目录时的原包，防止同名等长替换。
+     auto identity=!stamp.file&&a.sourceStamp&&a.file==file?*a.sourceStamp:stamp;
+     source=make_shared<Source>(Source{file,stamp.file?stamp.size:a.diskSize,modified,identity});
     }
     emit({source,name,size,id,encrypted});++count;
     return true;

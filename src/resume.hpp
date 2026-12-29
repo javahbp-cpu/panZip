@@ -121,9 +121,7 @@ inline void discardSkipped(const Archive& a,const P& data){
 inline P run(const Archive& a,const P& parent,Progress& progress,menu::Action output=menu::Smart,
              const outputFiles::Ask& ask={}){
  check(supported(a),L"断点续解仅适用于内置引擎可处理的普通 ZIP。");
- Handle source(CreateFileW(a.file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
- check(source.h!=INVALID_HANDLE_VALUE&&fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,
-       L"压缩包不可用或已变化，请重新打开。");
+ ArchiveLock source(a);
  auto mark=motw::source(a);
  fs::create_directories(parent);directory(parent);
  size_t longest=0;

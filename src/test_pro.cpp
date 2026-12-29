@@ -470,6 +470,10 @@ void testSearch(const P& dir,const P& source){
  search::scan(root,L"original",true,plainText,collect,true,true);
  check(hits.size()==2&&!plainText.reused&&!plainText.indexed&&read(search::indexFile())==token,L"no body indexing");
  search::clearIndex();
+ auto previous=dir/L"original-search.zip";
+ fs::rename(zip,previous);fs::copy_file(previous,zip);fs::last_write_time(zip,stale.source->modified);
+ bool replaced=false;try{search::reopen(stale);}catch(const S&){replaced=true;}
+ check(replaced,L"uncached search hit changed identity with same size and time");
  write(zip,"replaced");
  bool rejected=false;try{search::reopen(stale);}catch(const S&){rejected=true;}
  check(rejected,L"stale search hit");
@@ -960,7 +964,10 @@ int wmain(int argc,wchar_t** argv){
    auto backup=modify(a,Edit::Add,{L"added.txt"},dir);check(read(backup)==before,L"backup");
    bool stopped=false;try{modify(a,Edit::Delete,{L"added.txt"});}catch(const S&){stopped=true;}check(stopped,L"stale file");
    a=inspect(path);before=read(path);stopped=false;try{modify(a,Edit::Add,{L"added.txt"},dir);}catch(const S&){stopped=true;}check(stopped&&read(path)==before,L"duplicate");
-   modify(a,Edit::Rename,{L"added.txt",L"改名.txt"});
+   modify(a,Edit::Rename,{L"added.txt",L"ADDED.TXT"});
+   a=inspect(path);
+   check(any_of(a.files.begin(),a.files.end(),[](auto& e){return e.name==L"ADDED.TXT";}),L"case-only rename");
+   modify(a,Edit::Rename,{L"ADDED.TXT",L"改名.txt"});
    replaceText(inspect(path),L"素材\\说明.txt","replaced\n");
    auto b=inspect(path);auto it=find_if(b.files.begin(),b.files.end(),[](auto& e){return e.name.ends_with(L"说明.txt");});
    check(it!=b.files.end(),L"nested file");Preview p;preview(b,*it,p);check(p.text==L"replaced\r\n",L"updated text");
