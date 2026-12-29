@@ -20,27 +20,42 @@ struct Source{
   check(h!=INVALID_HANDLE_VALUE&&stamp.same(fileIdentity::info(h,false)),L"压缩包已变动，请重新对比。");
  }
 };
-struct PathOrder{
- bool operator()(const S& a,const S& b)const{
-  return CompareStringOrdinal(a.c_str(),int(a.size()),b.c_str(),int(b.size()),TRUE)==CSTR_LESS_THAN;
- }
-};
-using Names=map<S,int,PathOrder>;
+inline int pathOrder(wstring_view a,wstring_view b){
+ return CompareStringOrdinal(a.data(),int(a.size()),b.data(),int(b.size()),TRUE);
+}
+// 两个 Archive 在对比期间不变。只排序路径视图，不复制每个名称和父目录。
+struct Named{wstring_view path;int id;};
+using Names=vector<Named>;
 inline Names names(const Archive& a){
- Names result;
+ constexpr auto conflict=L"包内有重复、歧义或不安全的路径，无法对比。";
+ Names result;result.reserve(a.files.size());
  for(size_t i=0;i<a.files.size();++i){
   checkpoint();auto& e=a.files[i];
-  check(!e.link&&safePath(e.name)&&result.emplace(e.name,int(i)).second,L"包内有重复、歧义或不安全的路径，无法对比。");
+  check(!e.link&&safePath(e.name),conflict);
+  result.push_back({e.name,int(i)});
  }
+ size_t comparisons=0;
+ auto less=[&](const Named& x,const Named& y){
+  if((++comparisons&4095)==0)checkpoint();
+  return pathOrder(x.path,y.path)==CSTR_LESS_THAN;
+ };
+ if(!is_sorted(result.begin(),result.end(),less))sort(result.begin(),result.end(),less);
  // 仅对比文件，目录结构随文件保留。拒绝把同一路径同时当作文件和目录。
- for(auto& [path,index]:result){
+ wstring_view parent;
+ for(size_t i=0;i<result.size();++i){
   checkpoint();
-  for(size_t at=path.find(L'\\');at!=S::npos;at=path.find(L'\\',at+1)){
-   auto it=result.find(path.substr(0,at));
-   check(it==result.end()||a.files[it->second].dir,L"包内文件和目录重名。");
+  const auto path=result[i].path;
+  check(!i||pathOrder(result[i-1].path,path)==CSTR_LESS_THAN,conflict);
+  // 同一目录下的连续条目复用已检查的前缀，包含末尾分隔符以区分 dir 与 dir2。
+  if(!path.starts_with(parent))parent={};
+  for(size_t at=path.find(L'\\',parent.size());at!=S::npos;at=path.find(L'\\',at+1)){
+   auto prefix=path.substr(0,at);
+   auto it=lower_bound(result.begin(),result.begin()+i,Named{prefix,0},less);
+   check(it==result.begin()+i||pathOrder(it->path,prefix)!=CSTR_EQUAL||a.files[it->id].dir,L"包内文件和目录重名。");
+   parent=path.substr(0,at+1);
   }
  }
- erase_if(result,[&](const auto& item){return a.files[item.second].dir;});
+ erase_if(result,[&](const Named& item){return a.files[item.id].dir;});
  return result;
 }
 inline Change classify(const Entry& a,const Entry& b){
@@ -60,15 +75,19 @@ struct Comparison{
    ++counts[kind];rows.push_back({kind,a,b});
    if(kind==Added||kind==Modified)delta.push_back(b);
   };
-  for(auto& [name,i]:next){
-   checkpoint();auto it=old.find(name);
-   if(it==old.end())add(Added,-1,i);
+  // 两个列表采用相同的排序规则，可以顺序归并。保留原名以识别仅大小写的变化。
+  rows.reserve(max(old.size(),next.size()));
+  auto l=old.begin(),r=next.begin();
+  while(l!=old.end()||r!=next.end()){
+   checkpoint();
+   int order=l==old.end()?CSTR_GREATER_THAN:r==next.end()?CSTR_LESS_THAN:pathOrder(l->path,r->path);
+   if(order==CSTR_LESS_THAN){add(Removed,l->id,-1);++l;}
+   else if(order==CSTR_GREATER_THAN){add(Added,-1,r->id);++r;}
    else{
-    auto j=it->second;old.erase(it);
-    add(classify(before.archive.files[j],after.archive.files[i]),j,i);
+    add(classify(before.archive.files[l->id],after.archive.files[r->id]),l->id,r->id);
+    ++l;++r;
    }
   }
-  for(auto& [name,i]:old){checkpoint();add(Removed,i,-1);}
   stable_sort(rows.begin(),rows.end(),[](auto& a,auto& b){return a.kind<b.kind;});
   sort(delta.begin(),delta.end());
  }

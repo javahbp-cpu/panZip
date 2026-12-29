@@ -259,7 +259,7 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  }else{
   if(ar.seven||ar.rar)streamExtract(ar,{&e},{},true,&r.data);
   else{
-   vector<S> args={L"x",L"-so",L"-spd",L"-bse0",L"-bsp0"};
+   vector<S> args={L"x",L"-so",L"-spd",L"-ssc",L"-bse0",L"-bsp0"};
    if(ar.cp)args.push_back(codePage(ar.cp));
    args.insert(args.end(),{L"--",ar.src().wstring(),e.name});
    r=engine(args,false,{},e.size+1,ar.key);

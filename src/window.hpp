@@ -625,7 +625,7 @@ void command(int id){
    check((arch->rar&&arch->rar->headerEncrypted)||arch->locked||any_of(arch->files.begin(),arch->files.end(),[](auto& e){return e.enc;}),L"压缩包没有加密项目。");
    auto it=find_if(arch->files.begin(),arch->files.end(),[](auto& e){return e.enc&&!e.dir;});
    if(it!=arch->files.end()&&arch->rar)unpack(*arch,{},true,{int(it-arch->files.begin())},false,false);
-   else if(it!=arch->files.end())success(engine({L"t",L"-spd",L"-bso0",L"--",arch->file.wstring(),it->name},false,{},4096,key));
+   else if(it!=arch->files.end())success(engine({L"t",L"-spd",L"-ssc",L"-bso0",L"--",arch->file.wstring(),it->name},false,{},4096,key));
    r.opened=arch;r.msg=L"已使用密码打开";
   });return;
  }

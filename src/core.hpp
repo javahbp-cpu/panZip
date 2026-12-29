@@ -95,6 +95,8 @@ struct SpaceGuard {
 }
 #include "decode_job.hpp"
 struct Reply{DWORD code;string data;};
+struct Stage;
+shared_ptr<Stage> engineListFile(vector<S>& args);
 // 参数直接传给引擎，不经过 shell。密码由引擎的图形对话框接收。
 Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key key={},bool tar=false,
              const function<void(const unsigned char*,DWORD)>& sink={},const function<void(HANDLE)>& source={},
@@ -109,8 +111,22 @@ Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key k
   check(!gui&&!tar&&!key->value.empty()&&key->value.size()<=512&&key->value.find_first_of(L"\r\n")==S::npos,L"密码为空或包含不支持的字符。");
   if(find(args.begin(),args.end(),L"-sccUTF-8")==args.end())args.insert(args.begin()+1,L"-sccUTF-8");
  }
- S cmd=quote(app.wstring());for(auto& a:args)cmd+=L" "+quote(a);
- check(cmd.size()<32760,L"路径总长度超出限制，请改为压缩所在文件夹。");
+ constexpr size_t maxCommand=32760;
+ auto command=[&]{
+  S line=quote(app.native());
+  for(auto& a:args){
+   line+=L" "+quote(a);
+   if(line.size()>=maxCommand)break;
+  }
+  return line;
+ };
+ S cmd=command();
+ shared_ptr<Stage> list;
+ if(!tar&&cmd.size()>=maxCommand){
+  list=engineListFile(args);
+  if(list)cmd=command();
+ }
+ check(cmd.size()<maxCommand,L"路径总长度超出限制，请缩短路径或减少选择的项目。");
  STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
  // 子进程创建完成前不让另一个引擎实例继承尚未关闭的管道写端。
  bool decode=!args.empty()&&(args[0]==L"x"||args[0]==L"t"||args[0]==L"l");
@@ -190,7 +206,6 @@ struct Entry{
  U size=0,packed=0,offset=UINT64_MAX;
  DWORD crc=0;bool dir=false,enc=false,hasCrc=false,link=false,sharedPacked=false;
 };
-struct Stage;
 struct Archive{
  P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false,tar=false;int cp=0;
  U diskSize=0;fs::file_time_type modified;
@@ -338,6 +353,28 @@ struct Stage{
   }
  }
 };
+// 兼容引擎的长列表只替换 -- 后的包内路径或源文件，命令和压缩包路径仍作为参数传递。
+// 列表的临时目录由 engine 持有到子进程退出。重命名的源名/目标名不能当作列表。
+shared_ptr<Stage> engineListFile(vector<S>& args){
+ auto marker=find(args.begin(),args.end(),L"--");
+ if(args.end()-marker<=2||
+    (args[0]!=L"x"&&args[0]!=L"t"&&args[0]!=L"a"&&args[0]!=L"d"))return {};
+ auto owner=make_shared<Stage>(fs::temp_directory_path(),0,true);
+ auto file=owner->path/L"names.txt";
+ ofstream out(file,ios::binary);
+ for(auto it=marker+2;it!=args.end();++it){
+  checkpoint();
+  check(!it->empty()&&it->find_first_of(L"\r\n\"")==S::npos&&it->find(L'\0')==S::npos,L"文件名不合法");
+  auto bytes=utf8(*it);
+  check(decode(bytes)==*it,L"文件名无法转换为 UTF-8。");
+  // 引号保留名称开头的空格，避免改选同名的其他文件。
+  out<<'"'<<bytes<<"\"\n";
+ }
+ out.close();check(out.good(),L"无法写入临时文件列表，请检查磁盘空间和权限。");
+ args.erase(marker+2,args.end());
+ args.insert(marker,{L"-scsUTF-8",L"-i@"+file.native()});
+ return owner;
+}
 inline U availablePhysicalMemory(){
  static auto query=reinterpret_cast<decltype(&GlobalMemoryStatusEx)>(
   GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GlobalMemoryStatusEx"));
@@ -471,7 +508,7 @@ struct ZipReader{
  void stream(const Entry& e,const deflateStream::Sink& write,const function<void()>& poll=checkpoint){
   if(special(e)){
    U bytes=0;DWORD crc=0;
-   success(engine({L"x",L"-so",L"-spd",L"-bse0",L"-bsp0",L"--",archive.wstring(),e.name},false,{},0,{},false,
+   success(engine({L"x",L"-so",L"-spd",L"-ssc",L"-bse0",L"-bsp0",L"--",archive.wstring(),e.name},false,{},0,{},false,
     [&](const unsigned char* p,DWORD n){
      poll();check(n<=e.size-bytes,L"ZIP 特殊条目大小异常。");
      crc=libdeflate_crc32(crc,p,n);write(p,n);bytes+=n;
@@ -718,6 +755,8 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
   decodeJob::run(a,list,temp,test,nullptr,space);
  else{
   vector<S> args={test?L"t":L"x",L"-aou",L"-spd"};
+  // 同一包内 Docs 与 docs 可分别存在，兼容引擎的选择规则须与列表一致。
+  if(!subset.empty())args.push_back(L"-ssc");
   if(!test)args.push_back(L"-o"+temp.wstring());
   if(a.cp)args.push_back(codePage(a.cp));
   args.insert(args.end(),{L"--",a.src().wstring()});
@@ -730,7 +769,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
     if(!covered)args.push_back(e->name);
    }
   }
-  success(engine(args,prompt(),{},96ull<<20,a.key,false,{},{},space));doneBytes=sum;
+  success(engine(std::move(args),prompt(),{},96ull<<20,a.key,false,{},{},space));doneBytes=sum;
   if(!test)for(auto& file:fs::recursive_directory_iterator(temp)){
    checkpoint();
    check(!(GetFileAttributesW(file.path().c_str())&FILE_ATTRIBUTE_REPARSE_POINT),L"不能提取重解析点。");
@@ -794,7 +833,7 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions 
    args[1]=ext==L".xz"?L"-txz":L"-tbzip2";
   }else check(ext==L".zip"||ext==L".7z",L"无法创建这种格式。");
  }
- if(!args.empty())success(engine(args,advanced,dir,96ull<<20,key));
+ if(!args.empty())success(engine(std::move(args),advanced,dir,96ull<<20,key));
  if(advanced)return dest.parent_path();
  checkpoint();
  if(options.volumeMiB){

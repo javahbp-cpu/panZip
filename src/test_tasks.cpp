@@ -904,6 +904,75 @@ void testSelectedDirectories(){
  current=saved;
  cout<<"Selected directory expansion PASS"<<endl;
 }
+void testExactArchiveNames(const P& root){
+ Stage tmp(root);
+ auto file=tmp.path/L"case.zipx";
+ {
+  // 同一个 Windows 目录无法直接构造这种大小写组合，按归档原名写入测试包。
+  ofstream out(file,ios::binary);zipWriter::Records writer{out};
+  vector<zipWriter::File> items;U pos=0;
+  for(auto name:{"Docs/","Docs/normal.txt","docs/left.txt","Docs/docs/in.txt","docs/down.txt","Docs2/out.txt"}){
+   auto& f=items.emplace_back();f.name=name;f.offset=pos;
+   if(f.name.ends_with('/'))f.attr=FILE_ATTRIBUTE_DIRECTORY;
+   else{
+    f.data=to_string(items.size());f.packed=f.size=f.data.size();
+    f.crc=libdeflate_crc32(0,f.data.data(),f.data.size());
+   }
+   pos+=writer.header(f,false)+f.size;out<<f.data;
+  }
+  writer.finish(items,pos);
+ }
+ auto saved=current;
+ current=make_shared<Archive>(inspect(file));
+ check(!current->fast&&current->files.size()==6&&current->files[0].dir,L"case archive");
+ auto chosen=expanded({0});check(chosen==vector<int>({0,1,3}),L"case-sensitive selection");
+ bool copied=dragOut::prepare(*current,{0},chosen,[](auto& items){
+  auto paths=shellDropPaths(items);
+  if(paths.size()!=1)return false;
+  const auto& dir=paths.front();
+  return fs::exists(dir/L"normal.txt")&&fs::exists(dir/L"docs/in.txt")&&
+         !fs::exists(dir/L"left.txt")&&!fs::exists(dir/L"down.txt");
+ });
+ check(copied,L"dragged other directory");
+ auto backup=modify(*current,Edit::Rename,{L"Docs",L"Moved"});
+ auto renamed=inspect(file);
+ auto names=[](const Archive& a){set<S> n;for(auto& e:a.files)n.insert(e.name);return n;};
+ check(names(renamed)==set<S>{L"Moved",L"Moved\\normal.txt",L"Moved\\docs\\in.txt",L"docs\\left.txt",
+                               L"docs\\down.txt",L"Docs2\\out.txt"},L"rename only exact folder");
+ auto copy=tmp.path/L"delete.zipx";fs::copy_file(backup,copy);
+ auto source=inspect(copy);
+ check(names(source)==names(*current),L"original names backed up");
+ modify(source,Edit::Delete,{L"Docs"});
+ auto after=inspect(copy);
+ check(names(after)==set<S>{L"docs\\left.txt",L"docs\\down.txt",L"Docs2\\out.txt"},L"delete only exact folder");
+ for(bool missing:{false,true}){
+  auto changed=after;
+  if(missing)changed.files.pop_back();else changed.files.front().crc^=1;
+  bool rejected=false;
+  try{verifyEdit(source,changed,Edit::Delete,{L"Docs"});}catch(const S&){rejected=true;}
+  check(rejected,L"unexpected edit must not be committed");
+ }
+ current=saved;
+ cout<<"Case-sensitive ZIPX drag, rename, delete, backup and unrelated entries PASS"<<endl;
+}
+void testLongArchiveSelection(const P& root){
+ Stage tmp(root);
+ auto dir=tmp.path/L"files";fs::create_directory(dir);
+ vector<P> src;vector<S> remove;
+ for(unsigned i=0;i<480;++i){
+  S name=(i%2?L"-":L" @")+to_wstring(i)+L" 资料 "+S(65,L'x')+L".txt";
+  src.push_back(dir/name);remove.push_back(name);ofstream(src.back())<<i;
+ }
+ src.push_back(dir/L"keep.txt");ofstream(src.back())<<"keep";
+ auto path=pack(src,tmp.path/L"many.zipx",false,{},PackOptions{1,0});
+ auto a=inspect(path);
+ check(a.files.size()==src.size(),L"large compatibility pack");
+ auto backup=modify(a,Edit::Delete,remove);
+ auto after=inspect(path);
+ check(after.files.size()==1&&after.files[0].name==L"keep.txt"&&after.files[0].size==4&&
+       fs::is_regular_file(backup),L"large delete changed unselected item");
+ cout<<"Long compatibility packing and selective deletion PASS"<<endl;
+}
 void testManyOrigins(const P& root){
  auto group=root/L"many",out=root/L"many-out";
  fs::create_directories(group);fs::create_directories(out);
@@ -1141,6 +1210,8 @@ int wmain(int argc,wchar_t** argv){
   testPacking(stage.path);
   testSelectedDirectories();
   testNestedDrag(stage.path);
+  testExactArchiveNames(stage.path);
+  testLongArchiveSelection(stage.path);
   check(BrotliDecoderVersion()==0x01002001u,L"unexpected linked Brotli decoder");
   cout<<"Linked Brotli decoder 1.2.1 PASS"<<endl;
   testOrigin(stage.path);

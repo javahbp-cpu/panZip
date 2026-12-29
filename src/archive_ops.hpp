@@ -43,28 +43,59 @@ void editable(const Archive& a){
  check(a.diskSize==fs::file_size(a.file)&&a.modified==fs::last_write_time(a.file),L"压缩包已变化，请重新打开。");
 }
 enum class Edit{Add,Delete,Rename,Replace};
+// 先逐项核对工作副本，再允许替换原包。不能只看用户点选的名称是否消失。
+void verifyEdit(const Archive& before,const Archive& after,Edit op,const vector<S>& paths){
+ constexpr auto mismatch=L"修改结果与预期不符，原文件未变。";
+ map<wstring_view,const Entry*> remaining;
+ for(auto& e:after.files){
+  checkpoint();check(remaining.emplace(e.name,&e).second,mismatch);
+ }
+ auto consume=[&](wstring_view name,const Entry* original){
+  auto it=remaining.find(name);check(it!=remaining.end(),mismatch);
+  auto& item=*it->second;
+  if(original)check(item.dir==original->dir&&item.size==original->size&&
+    (!item.hasCrc||!original->hasCrc||item.crc==original->crc),mismatch);
+  else check(!item.dir,mismatch);
+  remaining.erase(it);
+ };
+ set<wstring_view> selected(paths.begin(),op==Edit::Rename?paths.begin()+1:paths.end()),folders;
+ if(op==Edit::Delete||op==Edit::Rename)
+  for(auto& e:before.files)if(e.dir&&selected.contains(e.name))folders.insert(e.name);
+ for(auto& e:before.files){
+  checkpoint();
+  wstring_view name=e.name;
+  bool chosen=selected.contains(name);
+  if(!folders.empty())
+   for(size_t i=0;!chosen&&(i=name.find(L'\\',i))!=S::npos;++i)chosen=folders.contains(name.substr(0,i));
+  if(chosen&&op==Edit::Delete)continue;
+  if(chosen&&op==Edit::Rename)consume(paths[1]+e.name.substr(paths[0].size()),&e);
+  else consume(name,chosen&&op==Edit::Replace?nullptr:&e);
+ }
+ if(op==Edit::Add)for(auto& path:paths)consume(path,nullptr);
+ check(remaining.empty(),mismatch);
+}
 P modify(const Archive& a,Edit op,vector<S> paths,P cwd={}){
  editable(a);check(!paths.empty(),L"未选择文件。");check(op!=Edit::Rename||paths.size()==2,L"重命名需要源文件和目标名。");
- set<S> names;for(auto& e:a.files)check(names.insert(lower(e.name)).second,L"压缩包中存在重名项，不能安全修改。");
+ set<S> names;
+ for(auto& e:a.files){
+  checkpoint();check(names.insert(lower(e.name)).second,L"压缩包中存在重名项，不能安全修改。");
+ }
  for(size_t i=0;i<paths.size();i++){
   auto& path=paths[i];check(safePath(path),L"无效名称。");bool exists=names.contains(lower(path));
   if(op==Edit::Add||(op==Edit::Rename&&i==1))check(!exists,L"包中已有同名文件。");
   else check(exists,L"所选文件不存在。");
   if(op==Edit::Add||op==Edit::Replace)check(fs::is_regular_file(cwd/path)&&!fs::equivalent(cwd/path,a.file),L"请选择普通文件。");
  }
+ names.clear();
  P parent=a.file.parent_path();
  Stage stage(parent);P copy=stage.path/a.file.filename();check(fs::copy_file(a.file,copy),L"无法创建工作副本。");checkpoint();
  S command=op==Edit::Rename?L"rn":op==Edit::Delete?L"d":L"a";
- vector<S> args={command,L"-spd",L"-bso0",L"-bsp0",L"--",copy.wstring()};
+ vector<S> args={command,L"-spd",L"-ssc",L"-bso0",L"-bsp0",L"--",copy.wstring()};
  for(auto& s:paths)args.push_back(s);
- success(engine(args,false,cwd));checkpoint();
+ success(engine(std::move(args),false,cwd));checkpoint();
  auto verify=inspect(copy);
  success(engine({L"t",L"-bso0",L"--",copy.wstring()}));
- set<S> resulting;for(auto& e:verify.files)resulting.insert(lower(e.name));
- for(size_t i=0;i<paths.size();i++){
-  bool expect=op!=Edit::Delete&&!(op==Edit::Rename&&i==0);
-  check(resulting.contains(lower(paths[i]))==expect,L"修改结果与预期不符，原文件未变。");
- }
+ verifyEdit(a,verify,op,paths);
  // 写回前再次核对版本，原文件以独立备份保留。
  checkpoint();editable(a);
  P backup=uniqueName(parent/(a.file.filename().wstring()+L".bak"),false);

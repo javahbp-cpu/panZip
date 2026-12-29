@@ -54,10 +54,40 @@ with TemporaryDirectory(dir=base/'build', prefix='archive-diff-') as temp:
     assert run('--compare', old, seven) == expected
     run('--delta', old, seven, root/'seven')
     assert (root/'seven/新版/d/e').read_bytes() == b'new'
-    for names in [('Same', 'same'), ('a', 'a/b'), ('a', '../b'), ('x', 'x')]:
+    # Prefixes may be separated by another file in Windows ordinal order.
+    for names in [('Same', 'same'), ('a', 'a/b'), ('a', '../b'), ('x', 'x'),
+                  ('A', 'a-1', 'a/b'), ('dir/sub', 'dir/sub-1', 'DIR/Sub/member'),
+                  ('dir/one', 'dir/two', 'DIR/TWO'), ('file/', 'FILE')]:
         with warnings.catch_warnings():
             warnings.simplefilter('ignore', UserWarning)
             bad = zip_file(root/'invalid.zip', [(name, b'bad') for name in names])
         run('--delta', new, bad, out/'bad', ok=False)
         assert not (out/'bad').exists()
     print('Archive comparison, cross-format delta, no-op, changed CRC and unsafe names PASS')
+
+    left = zip_file(root/'left.zip', [('gone/z', b'one'), ('folder/a', b'a'),
+                                      ('folder/keep', b'same'), ('name.txt', b'x')])
+    right = zip_file(root/'right.zip', [('name.txt', b'y'), ('z', b'two'),
+                                        ('folder/keep', b'same'), ('Folder/A', b'a'),
+                                        ('folder/', b''), ('alpha', b'zero')])
+    assert run('--compare', left, right) == [
+        'added=2', 'modified=2', 'removed=1', 'unknown=0', 'same=1',
+        'added\talpha', 'added\tz', 'modified\tFolder\\A', 'modified\tname.txt', 'removed\tgone\\z']
+    print('Unsorted entries, shared prefixes, case-only changes and stable order PASS')
+
+    # ZIPX forces the compatibility engine. Only the selected names exceed the
+    # CreateProcess limit, not the command line used to start panZip.
+    unchanged = [('留在包内.txt', b'keep'), ('space.txt', b'not the selection')]
+    selected = [(' space.txt', b'leading space'), ('@中文.txt', b'at'), ('-flag.txt', b'dash')]
+    selected += [(f'批次 {i % 5}/file-{i:04d}-' + '资料 abc' * 9 + '.txt', str(i).encode())
+                 for i in range(500)]
+    assert sum(len(n) for n, _ in selected) > 32768
+    previous = zip_file(root/'base.zip', unchanged)
+    many = zip_file(root/'many.zipx', unchanged + selected)
+    Path(str(many) + ':Zone.Identifier').write_bytes(mark)
+    run('--delta', previous, many, root/'long')
+    target = root/'long/many'
+    assert {p.relative_to(target).as_posix(): p.read_bytes() for p in target.rglob('*')
+            if p.is_file()} == dict(selected)
+    assert Path(str(target/' space.txt') + ':Zone.Identifier').read_bytes() == mark
+    print('Long ZIPX selection, Unicode, literal names, unchanged exclusions and origin PASS')
