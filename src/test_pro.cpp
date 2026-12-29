@@ -86,7 +86,8 @@ void testStreamDisk(const P& dir){
    disk.pacer.serviceRate=200*disk.pacer.MiB;
   }
   if(mode==2)disk.pacer.volume.close();
-  StreamOutput sink{a,path,false,nullptr,&disk};
+  archiveNames::Destinations paths(path,a,{},false);
+  StreamOutput sink{a,paths,false,nullptr,&disk};
   doneBytes=0;U total=0;
   sink.open(0);sink.close();
   auto sendFiles=[&](const auto& send){
@@ -356,7 +357,8 @@ void testSevenGroups(const P& dir){
  bool stopped=false;
  try{
   ifstream in(a.file,ios::binary);
-  sevenWin::parallelGroups(a,root,true,selected,groups,2,in);
+  archiveNames::Destinations paths(root,a,{},true);
+  sevenWin::parallelGroups(a,paths,true,selected,groups,2,in);
  }catch(const S& reason){stopped=reason==L"操作已取消";}
  cancelTask=false;
  check(stopped,L"cancel parallel groups and join");

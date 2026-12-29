@@ -166,6 +166,6 @@ inline optional<Archive> read(const P& file,BrowsePage* page=nullptr){
   if(first&&a.files.size()==BrowsePage::rows){page->offer(a);first=false;}
  }
  if(pos!=bytes)return {};
- a.fast=true;zipNames::inspect(a,true);return a;
+ a.fast=true;archiveNames::inspect(a,true);return a;
 }
 }

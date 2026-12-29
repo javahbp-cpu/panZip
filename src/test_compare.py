@@ -75,7 +75,7 @@ with TemporaryDirectory(dir=base/'build', prefix='archive-diff-') as temp:
         'added\talpha', 'added\tz', 'modified\tFolder\\A', 'modified\tname.txt', 'removed\tgone\\z']
     print('Unsorted entries, shared prefixes, case-only changes and stable order PASS')
 
-    # ZIPX forces the compatibility engine. Only the selected names exceed the
+    # BZip2 in ZIPX forces the compatibility engine. Only the selected names exceed the
     # CreateProcess limit, not the command line used to start panZip.
     unchanged = [('留在包内.txt', b'keep'), ('space.txt', b'not the selection')]
     selected = [(' space.txt', b'leading space'), ('@中文.txt', b'at'), ('-flag.txt', b'dash')]
@@ -83,7 +83,10 @@ with TemporaryDirectory(dir=base/'build', prefix='archive-diff-') as temp:
                  for i in range(500)]
     assert sum(len(n) for n, _ in selected) > 32768
     previous = zip_file(root/'base.zip', unchanged)
-    many = zip_file(root/'many.zipx', unchanged + selected)
+    many = root/'many.zipx'
+    with zipfile.ZipFile(many, 'w', zipfile.ZIP_BZIP2) as z:
+        for name, content in unchanged + selected:
+            z.writestr(name, content)
     Path(str(many) + ':Zone.Identifier').write_bytes(mark)
     run('--delta', previous, many, root/'long')
     target = root/'long/many'

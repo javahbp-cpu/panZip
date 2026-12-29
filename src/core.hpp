@@ -262,7 +262,7 @@ bool safePath(const S& name){
  }
  return true;
 }
-#include "zip_names.hpp"
+#include "archive_names.hpp"
 S codePage(int cp){return L"-mcp="+to_wstring(cp);}
 Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false,BrowsePage* page=nullptr){
  Archive a;a.file=file;a.cp=cp;a.key=key;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);
@@ -321,7 +321,7 @@ Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false,BrowsePage* pag
   else if((k=="Symbolic Link"||k=="Hard Link")&&!val.empty())e.link=true;
  }
  finish();
- zipNames::inspect(a,ext==L".zip"||ext==L".zipx");
+ archiveNames::inspect(a,archiveNames::zipContainer(ext));
  if(cp&&any_of(a.files.begin(),a.files.end(),[](const Entry& e){return !e.dir&&e.method!=L"Deflate"&&e.method!=L"Store";}))a.fast=false;
  return a;
 }
@@ -334,12 +334,20 @@ S archiveSuffix(const P& path){
  }
  return ext;
 }
+// 包内重名和目标目录重名共用编号规则。给编号、扩展名留出空间，避免截断 UTF-16 代理对。
+S numberedName(wstring_view stem,wstring_view suffix,unsigned index){
+ auto number=L" ("+to_wstring(index)+L")";
+ check(number.size()+suffix.size()<255,L"重名文件的扩展名过长，请单独提取。");
+ auto length=min(stem.size(),255-number.size()-suffix.size());
+ if(length&&IS_HIGH_SURROGATE(stem[length-1]))--length;
+ S result(stem.substr(0,length));result+=number;result+=suffix;return result;
+}
 P uniqueName(const P& p,bool folder){
  if(!fs::exists(p))return p;
  S name=p.filename().wstring(),suffix=folder?L"":archiveSuffix(p);
  name.resize(name.size()-suffix.size());
- for(int i=2;i<=9999;i++){
-  P next=p.parent_path()/(name+L" ("+to_wstring(i)+L")"+suffix);
+ for(unsigned i=2;i<=9999;i++){
+  P next=p.parent_path()/numberedName(name,suffix,i);
   if(!fs::exists(next))return next;
  }
  throw S(L"目标目录重名文件太多");
@@ -351,6 +359,7 @@ inline P stagingPath(P path,size_t childLength=0){
  S full=(path.is_absolute()?path:fs::absolute(path)).lexically_normal().native();
  return full.starts_with(L"\\\\")?L"\\\\?\\UNC\\"+full.substr(2):L"\\\\?\\"+full;
 }
+#include "output_names.hpp"
 #include "private_temp.hpp"
 struct Stage{
  P path;
@@ -440,7 +449,7 @@ Archive readArchiveDirectory(const P& file,unsigned parts,int cp,Key key,BrowseP
  if(lower(file.extension().wstring())==L".rar")return rarWin::inspect(file,cp,key,parts,page);
  static const set<S> extra={L".asar",L".br",L".lz4",L".uu",L".uue",L".xxe"};
  auto ext=lower(file.extension().wstring());
- if(ext==L".zip"&&!key&&!cp){
+ if(archiveNames::zipContainer(ext)&&!key&&!cp){
   if(auto zip=zipDirectory::read(file,page))return std::move(*zip);
  }
  if(ext==L".7z"&&!key&&!cp){
@@ -653,14 +662,14 @@ void setZipStamp(HANDLE dest,const Entry& e){
 }
 #include "zip_bulk.hpp"
 #include "seven_win.hpp"
-void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,bool forceBulk=false,
+void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,const archiveNames::Destinations& paths,bool testing,bool forceBulk=false,
                         outputFiles::SpaceGuard* space=nullptr){
  vector<const Entry*> todo;set<P> dirs;U maxIn=0,maxOut=0,outputBytes=0;
  P lastDir;
  for(auto e:entries){
   // 同一目录下连续的文件只需登记一次父目录，完整性测试不构造输出路径。
   if(!testing){
-   P dir=root/e->name;if(!e->dir)dir=dir.parent_path();
+   P dir=paths.path(*e);if(!e->dir)dir=dir.parent_path();
    if(dir!=lastDir){dirs.insert(dir);lastDir=std::move(dir);}
   }
   if(!e->dir){todo.push_back(e);outputBytes+=e->size;maxIn=max(maxIn,e->packed);if(e->method==L"Deflate")maxOut=max(maxOut,e->size);}
@@ -678,10 +687,10 @@ void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,con
  if(bulk){
   if(!requestedThreads)count=min(count,4u);
   workers=count;
-  if(count)bulkExtract(a.file,todo,root,count,space);
+  if(count)bulkExtract(a.file,todo,paths,count,space);
   return;
  }
- const bool canMap=!testing&&a.diskSize>=(128u<<20)&&localZipOutput(root);
+ const bool canMap=!testing&&a.diskSize>=(128u<<20)&&localZipOutput(paths.root);
  // SSD 先写小文件，避免集中建文件时与大批映射页回写争用磁盘。
  // 机械盘和无法识别的设备保留原始偏移顺序。
  if(canMap&&max(maxIn,maxOut)>=(1u<<20)&&zipFastSeek(a.file)){
@@ -713,7 +722,7 @@ void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,con
     auto data=mapped?nullptr:reader.read(e);
     if(!testing){
      if(space)space->admit(e.size);
-     P path=root/e.name;
+     P path=paths.path(e);
      // 大文件只顺序写入一次，提示系统及时回收已写回的缓存页。
      DWORD attrs=e.size>=(1u<<20)?FILE_FLAG_SEQUENTIAL_SCAN:FILE_ATTRIBUTE_NORMAL;
      auto create=[&](DWORD access){return CreateFileW(path.c_str(),access,0,nullptr,CREATE_NEW,attrs,nullptr);};

@@ -104,6 +104,8 @@ with TemporaryDirectory(dir=base/'build') as tmp:
     print('Duplicate Deflate entries, numbered siblings, case-only directories and origin PASS')
     # A ZIP does not need an explicit record for each parent directory.
     for suffix,method in [('.zip',zipfile.ZIP_DEFLATED),('.zipx',zipfile.ZIP_DEFLATED),
+                          ('.jar',zipfile.ZIP_STORED),('.apk',zipfile.ZIP_DEFLATED),
+                          ('.xpi',zipfile.ZIP_DEFLATED),('.cbz',zipfile.ZIP_DEFLATED),
                           ('.zip',zipfile.ZIP_BZIP2),('.zipx',zipfile.ZIP_LZMA)]:
         for reverse in (False,True):
             items=[('说明 docs.txt',b'file'),('说明 docs.txt/child.txt',b'child')]
@@ -125,6 +127,7 @@ with TemporaryDirectory(dir=base/'build') as tmp:
                            'More/X/a.txt':b'A','more (2)/Y/b.txt':b'B'},files
             assert all(zone(result/p).read_bytes()==internet for p in files)
     print('Implicit ZIP and ZIPX parents, both orders, Deflate, BZip2, LZMA and origin PASS')
+    print('JAR, APK, XPI and CBZ parent collisions and origin PASS')
     # Normal ZIP path fits MAX_PATH, but its stream name crosses the limit.
     if len(str(root))<240 and root.drive.endswith(':'):
         long_zip=root/('x'*(248-len(str(root)))+'.zip')

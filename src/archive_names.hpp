@@ -1,12 +1,15 @@
 #pragma once
-// ZIP 允许省略目录记录。把 docs\a.txt 中的 docs 也作为目录参与重名检查，
+// 包内允许省略目录记录。把 docs\a.txt 中的 docs 也作为目录参与重名检查，
 // 同时区分仅在 Windows 上落盘冲突的目录和包内完全重名的记录。
-namespace zipNames {
+namespace archiveNames {
+inline bool zipContainer(wstring_view ext){
+ return ext==L".zip"||ext==L".zipx"||ext==L".jar"||ext==L".apk"||ext==L".xpi"||ext==L".cbz";
+}
 struct Key{DWORD hash;unsigned index,length;};
-inline void inspect(Archive& a,bool zip){
+inline void inspect(Archive& a,bool parents,const wchar_t* duplicate=nullptr){
  vector<Key> keys;keys.reserve(a.files.size());
  // 大包中的父目录可能交错出现。小型缓存避免为每个文件重复排序整串父目录。
- vector<wstring_view> recent(zip?clamp<size_t>(a.files.size()/2,16,16384):0);
+ vector<wstring_view> recent(parents?clamp<size_t>(a.files.size()/2,16,16384):0);
  wstring_view previous;
  S folded;
  for(unsigned i=0;i<a.files.size();++i){
@@ -15,7 +18,7 @@ inline void inspect(Archive& a,bool zip){
   folded=path;CharLowerBuffW(folded.data(),DWORD(folded.size()));
   DWORD hash=libdeflate_crc32(0,folded.data(),folded.size()*sizeof(wchar_t));
   keys.push_back({hash,i,unsigned(path.size())});
-  if(!zip||a.folderClashes)continue;
+  if(!parents||a.folderClashes)continue;
   auto end=path.rfind(L'\\');
   if(end==S::npos||path.substr(0,end)==previous)continue;
   previous=path.substr(0,end);
@@ -47,7 +50,7 @@ inline void inspect(Archive& a,bool zip){
   })){i=end;continue;}
   // 先收集目录，再检查文件。同一组可以有多份文件和目录，结果不依赖排序顺序。
   map<S,wstring_view> folders;
-  if(zip)for(size_t j=i;j<end;++j){
+  if(parents)for(size_t j=i;j<end;++j){
    checkpoint();auto& key=keys[j];auto& e=a.files[key.index];
    if(!e.dir&&key.length==e.name.size())continue;
    auto path=wstring_view(e.name).substr(0,key.length);
@@ -55,9 +58,12 @@ inline void inspect(Archive& a,bool zip){
    if(!unique&&it->second!=path)a.folderClashes=true;
   }
   map<S,unsigned> entries;
+  set<pair<wstring_view,bool>> exact;
   for(;i<end;++i){
    checkpoint();auto& key=keys[i];auto& e=a.files[key.index];
    if(key.length!=e.name.size())continue;
+   // 原生流式格式仍拒绝完全相同的重复记录。大小写不同的路径可以按原始序号区分。
+   if(duplicate)check(exact.emplace(e.name,e.dir).second,duplicate);
    auto [it,unique]=entries.try_emplace(lower(e.name),key.index);
    if(!e.dir&&folders.contains(it->first))a.folderClashes=e.alsoParent=true;
    if(!unique){
@@ -68,4 +74,4 @@ inline void inspect(Archive& a,bool zip){
  }
  if(a.nameClashes||a.folderClashes)a.fast=false;
 }
-} // namespace zipNames
+} // namespace archiveNames

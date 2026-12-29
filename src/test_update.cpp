@@ -36,7 +36,8 @@ void testReplacement(const P& app,const Release& rel){
 }
 int wmain(int argc,wchar_t** argv){
  try{
-  if(argc!=4&&!(argc==3&&S(argv[1])==L"--check-asset"))return 2;
+  if(argc!=4&&argc!=5&&!(argc==3&&S(argv[1])==L"--check-asset"))return 2;
+  const string expected=argc==5?utf8(argv[4]):version;
   executable=fs::absolute(argv[0]);home=executable.parent_path();
   auto installed=fileVersion(executable);
   // 只读网络测试在隔离 HKCU 之前运行，保留系统中实际的用户代理设置。
@@ -45,11 +46,13 @@ int wmain(int argc,wchar_t** argv){
    atomic<unsigned> bytesRead=0;
    auto get=[&](S url,size_t cap){return online.get(url,cap,{},url==manifestUrl||url==legacyManifestUrl?nullptr:&bytesRead);};
    auto offer=latest(installed,get);
-   check(!offer.notes.empty()&&offer.notes==verify(loadFile(argv[3])).notes,L"live release notes");
+   check(offer.tag==expected&&!offer.notes.empty()&&offer.notes==verify(loadFile(argv[3])).notes,L"live release notes");
    auto session=online.network->session.get();
    auto server=online.network->servers.at(L"github.com").get();
    auto live=fetch(offer,get);
-   check(session&&online.network->session.get()==session&&server&&online.network->servers.at(L"github.com").get()==server,L"reuse GitHub connection");
+   if(!online.network->retried)
+    check(session&&online.network->session.get()==session&&server&&online.network->servers.at(L"github.com").get()==server,L"reuse GitHub connection");
+   cout<<"Signed channel "<<offer.tag<<" bytes "<<bytesRead.load()<<"/"<<offer.size<<" retry "<<online.network->retried<<endl;
    check(get(legacyManifestUrl,512)==loadFile(argv[1]),L"legacy manifest mismatch");
    online.close();check(!online.network,L"release live session");
    check(bytesRead==live.data.size()&&live.data==loadFile(argv[2]),L"live download mismatch");cout<<"GitHub update, signed notes and legacy manifest PASS"<<endl;
@@ -108,7 +111,7 @@ int wmain(int argc,wchar_t** argv){
     ++count;cancel.request_stop();throw RequestFailure{ERROR_WINHTTP_CANNOT_CONNECT,L"连接服务器"};
    });});
    check(count==1,L"no retry on cancel");
-   cout<<"Manifest network retry, limit, diagnostic code, TLS failure, EXE exclusion and cancel PASS"<<endl;
+   cout<<"Manifest retry, limit, diagnostic code, TLS failure, unapproved EXE exclusion and cancel PASS"<<endl;
   }
   Checker offline;stop_source stopped;stopped.request_stop();
   reject([&]{offline.get(manifestUrl,manifestLimit,stopped.get_token(),nullptr);});
@@ -123,7 +126,8 @@ int wmain(int argc,wchar_t** argv){
   auto plain=verify(legacy),rel=verify(text);
   check(plain.notes.empty()&&!rel.notes.empty()&&plain.tag==rel.tag&&plain.size==rel.size&&plain.sha==rel.sha,
         L"both manifests must describe the same executable");
-  check(rel.tag==version&&updateDetails(rel).find(sizeText(rel.size))!=S::npos,L"target and size");
+  check(rel.tag==expected&&fileVersion(argv[2])==parse(expected)&&parse(expected)>installed&&
+        updateDetails(rel).find(sizeText(rel.size))!=S::npos,L"target version and size");
   for(auto& note:rel.notes)check(updateDetails(rel).find(note)!=S::npos,L"missing note");
   check(updateDetails(plain).find(L"•")==S::npos,L"empty legacy summary");
   auto notesAt=text.rfind('|',text.rfind('|')-1)+1;

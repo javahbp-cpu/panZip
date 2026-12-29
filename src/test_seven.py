@@ -55,6 +55,28 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
         check(['--extract',arc,target], native=not fallback)
         assert tree(target/src.name) == expected, tag
         print('7Z',tag,'PASS')
+    # 用包内改名构造 Windows 文件系统无法直接创建的路径。
+    files = [('docs', b'F'), ('docs/docs/child', b'C'), ('docs (2)/keep', b'K'),
+             ('More/a', b'A'), ('more/b', b'B'), ('More/A', b'other')]
+    pairs = []
+    for i, (name, data) in enumerate(files):
+        temp = 'member-%d' % i
+        (root/temp).write_bytes(data)
+        pairs += [temp, name]
+    for mode in ('on', 'off'):
+        arc = root/('parents-'+mode+'.7z')
+        subprocess.run([encoder, 'a', '-bso0', '-ms='+mode, arc, 'member-*'], cwd=root, check=True, timeout=30)
+        subprocess.run([encoder, 'rn', '-bso0', '-ssc', arc, *pairs], cwd=root, check=True, timeout=30)
+        mark = b'[ZoneTransfer]\r\nZoneId=3\r\n'
+        Path(str(arc)+':Zone.Identifier').write_bytes(mark)
+        out = root/('out-'+mode)
+        check(['--test', arc])
+        check(['--extract', arc, out])
+        actual = {p.relative_to(out/arc.stem).as_posix(): p.read_bytes() for p in out.rglob('*') if p.is_file()}
+        assert actual == {'docs': b'F', 'docs (3)/docs/child': b'C', 'docs (2)/keep': b'K',
+                          'More/a': b'A', 'more (2)/b': b'B', 'More/A (2)': b'other'}, actual
+        assert all(Path(str(out/arc.stem/name)+':Zone.Identifier').read_bytes() == mark for name in actual)
+    print('7Z solid and independent groups, implicit parents, numbering, case and origin PASS')
     # 跨越多个写入缓冲区和字典回卷边界，混合原始块、重叠引用和多个子流。
     large = root/'large'
     large.mkdir()

@@ -6,12 +6,12 @@ Archive inspect(const P& path,BrowsePage* page){
  ifstream in(path,ios::binary);
  check(bool(in),L"无法读取 7Z 文件。");
  a.seven=make_shared<sz::Archive>(sz::inspect(in,{},checkpoint));
- a.bytes=a.seven->total;a.files.reserve(a.seven->files.size());set<S> names;
+ a.bytes=a.seven->total;a.files.reserve(a.seven->files.size());
  for(const auto& file:a.seven->files){
   checkpoint();
   Entry e;e.name.assign(file.name.begin(),file.name.end());
   replace(e.name.begin(),e.name.end(),L'/',L'\\');
-  check(safePath(e.name)&&names.insert(lower(e.name)).second,L"7Z 内含不安全或重复的路径。");
+  check(safePath(e.name),L"7Z 内含不安全的路径。");
   e.dir=file.directory;e.size=file.size;e.packed=file.packed;
   e.hasCrc=file.crc.has_value();e.crc=file.crc.value_or(0);
   e.method=file.codec==sz::Lzma2?L"LZMA2":file.codec==sz::Lzma?L"LZMA":file.codec==sz::Bcj2?L"BCJ2":L"Copy";
@@ -26,6 +26,7 @@ Archive inspect(const P& path,BrowsePage* page){
   a.files.push_back(std::move(e));
   if(page&&a.seven->files.size()>BrowsePage::rows)page->offer(a);
  }
+ archiveNames::inspect(a,true,L"7Z 内含重复的路径。");
  // 固实组的压缩大小属于整组，不能把组内后续文件显示成 0 B。
  for(auto& group:a.seven->folders)if(group.parts.size()>1)
   for(auto& part:group.parts)a.files.at(part.file).sharedPacked=true;
@@ -89,7 +90,7 @@ struct StreamDisk {
 // 每个解码线程只持有自己当前文件的句柄，目录和空文件在分发前统一创建。
 struct StreamOutput {
  const Archive& a;
- const P& root;
+ const archiveNames::Destinations& paths;
  bool testing;
  string* preview=nullptr;
  StreamDisk* disk=nullptr;
@@ -113,7 +114,7 @@ struct StreamOutput {
   DWORD flags=size>=(1u<<20)?FILE_FLAG_SEQUENTIAL_SCAN:FILE_ATTRIBUTE_NORMAL;
   offset=0;direct=disk&&disk->direct(size);
   auto create=[&]{
-   return CreateFileW((root/a.files[i].name).c_str(),GENERIC_WRITE|FILE_WRITE_ATTRIBUTES,0,nullptr,CREATE_NEW,
+   return CreateFileW(paths.path(a.files[i]).c_str(),GENERIC_WRITE|FILE_WRITE_ATTRIBUTES,0,nullptr,CREATE_NEW,
                       flags|(direct?FILE_FLAG_NO_BUFFERING:0),nullptr);
   };
   dest.h=create();
@@ -175,14 +176,14 @@ unsigned groupWorkers(const sz::Archive& archive,const vector<bool>& selected,
  return streamWorkers(groups.size(),total,longest,largest,available);
 }
 template<class Extract>
-void parallelStreams(const Archive& a,const P& root,bool testing,size_t tasks,unsigned count,ifstream& first,StreamDisk* disk,outputFiles::SpaceGuard* space,Extract extract){
+void parallelStreams(const Archive& a,const archiveNames::Destinations& paths,bool testing,size_t tasks,unsigned count,ifstream& first,StreamDisk* disk,outputFiles::SpaceGuard* space,Extract extract){
  atomic_size_t next=0;atomic_bool failed=false;exception_ptr error;
  auto run=[&](ifstream* input){
   try{
    ifstream local;
    if(!input){local.open(a.file,ios::binary);check(bool(local),L"无法打开压缩包。");input=&local;}
    ZipBackground priority(disk!=nullptr);
-   StreamOutput out{a,root,testing,nullptr,disk,space};
+   StreamOutput out{a,paths,testing,nullptr,disk,space};
    auto poll=[&]{
     while(pausedTask&&!cancelTask&&!failed)Sleep(40);
     check(!cancelTask,L"操作已取消");check(!failed,L"解码已停止。");
@@ -208,9 +209,9 @@ void parallelStreams(const Archive& a,const P& root,bool testing,size_t tasks,un
  pool.clear();
  if(error)rethrow_exception(error);
 }
-void parallelGroups(const Archive& a,const P& root,bool testing,const vector<bool>& selected,
+void parallelGroups(const Archive& a,const archiveNames::Destinations& paths,bool testing,const vector<bool>& selected,
                     const vector<const sz::Folder*>& groups,unsigned count,ifstream& first,StreamDisk* disk=nullptr,outputFiles::SpaceGuard* space=nullptr){
- parallelStreams(a,root,testing,groups.size(),count,first,disk,space,[&](ifstream& input,size_t i,StreamOutput& out,const auto& poll){
+ parallelStreams(a,paths,testing,groups.size(),count,first,disk,space,[&](ifstream& input,size_t i,StreamOutput& out,const auto& poll){
   sz::extractFolder(input,*a.seven,*groups[i],selected,ref(out),poll);
  });
 }
@@ -220,12 +221,13 @@ void parallelGroups(const Archive& a,const P& root,bool testing,const vector<boo
 void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,string* preview=nullptr,outputFiles::SpaceGuard* space=nullptr){
  ifstream in(a.file,ios::binary);check(bool(in),L"无法打开压缩包。");
  vector<bool> selected(a.files.size());
+ archiveNames::Destinations paths(root,a,entries,testing);
  U bytes=0;
  set<P> dirs;P lastDir;
  for(auto e:entries){
   checkpoint();selected[size_t(e-a.files.data())]=true;bytes+=e->size;
   if(!testing){
-   P dir=e->dir?root/e->name:(root/e->name).parent_path();
+   P dir=paths.path(*e);if(!e->dir)dir=dir.parent_path();
    if(dir!=lastDir){dirs.insert(dir);lastDir=std::move(dir);}
   }
  }
@@ -235,7 +237,7 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
  if(bulk&&!testing){disk=make_unique<StreamDisk>(root);disk->pacer.space=space;}
  bool parallel=!preview&&entries.size()>1&&(!bulk||((!disk||disk->pacer.fast)&&zipFastSeek(a.file)));
  ZipBackground priority{bool(disk)};
- StreamOutput out{a,root,testing,preview,disk.get(),space};
+ StreamOutput out{a,paths,testing,preview,disk.get(),space};
  workers=1;
  if(!testing)for(auto e:entries)if(!e->dir&&!e->size){checkpoint();out.open(size_t(e-a.files.data()));out.close();}
  if(disk&&!disk->pacer.fast){
@@ -251,7 +253,7 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
    auto groups=rarWin::groups(*a.rar,selected,availablePhysicalMemory());
    if(groups.size()>1){
     workers=unsigned(groups.size());
-    return sevenWin::parallelStreams(a,root,testing,groups.size(),unsigned(groups.size()),in,disk.get(),space,
+    return sevenWin::parallelStreams(a,paths,testing,groups.size(),unsigned(groups.size()),in,disk.get(),space,
      [&](ifstream& input,size_t i,StreamOutput& sink,const auto& poll){
       rarWin::extract(input,a,groups[i],ref(sink),poll);
      });
@@ -263,7 +265,7 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
   unsigned count=!parallel||a.seven->folders.size()<2?1:sevenWin::groupWorkers(*a.seven,selected,groups,availablePhysicalMemory());
   if(count>1){
    workers=count;
-   return sevenWin::parallelGroups(a,root,testing,selected,groups,count,in,disk.get(),space);
+   return sevenWin::parallelGroups(a,paths,testing,selected,groups,count,in,disk.get(),space);
   }
   sevenWin::sz::Pipeline pipeline;
   if(!preview)pipeline=[&](const auto& produce,const auto& consume){

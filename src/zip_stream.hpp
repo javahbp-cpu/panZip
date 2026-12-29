@@ -80,8 +80,8 @@ inline void streamZipEntry(ZipReader& reader,const Entry& e,const P& file,bool t
  }
 }
 inline void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,
-                        ZipPartial* partial=nullptr,outputFiles::SpaceGuard* space=nullptr,
-                        const map<const Entry*,S>& streamNames={}){
+                        ZipPartial* partial=nullptr,outputFiles::SpaceGuard* space=nullptr){
+ archiveNames::Destinations paths(root,a,entries,testing);
  bool largeArchive=!testing&&max(a.diskSize,a.bytes)>=bulkZipBytes;
  vector<const Entry*> small,streams;
  U bytes=0;
@@ -90,22 +90,22 @@ inline void fastExtract(const Archive& a,const vector<const Entry*>& entries,con
   else small.push_back(e);
   bytes+=e->size;
  }
- if(streams.empty()){bufferedZipExtract(a,entries,root,testing,false,space);return;}
+ if(streams.empty()){bufferedZipExtract(a,entries,paths,testing,false,space);return;}
  bool bulk=!testing&&(bytes>=bulkZipBytes||a.diskSize>=bulkZipBytes);
- if(!small.empty())bufferedZipExtract(a,small,root,testing,bulk,space);
+ if(!small.empty())bufferedZipExtract(a,small,paths,testing,bulk,space);
  workers=1;
  ZipBackground priority(!testing);
  ZipReader reader(a.file);
  ZipWriteQueue queue;ZipWritePacer pacer;
  if(!testing){
-  fs::create_directories(root);pacer.space=space;pacer.start(root);
+  fs::create_directories(paths.root);pacer.space=space;pacer.start(paths.root);
   FILE_IO_PRIORITY_HINT_INFO hint{IoPriorityHintLow};
   SetFileInformationByHandle(reader.f,FileIoPriorityHintInfo,&hint,sizeof(hint));
  }
  sort(streams.begin(),streams.end(),[](auto l,auto r){return l->offset<r->offset;});
  for(auto e:streams){
-  checkpoint();auto name=streamNames.find(e);
-  auto file=testing?P{}:root/(name==streamNames.end()?e->name:name->second);
+  checkpoint();
+  auto file=testing?P{}:paths.path(*e);
   streamZipEntry(reader,*e,file,testing,queue,pacer,partial);
  }
 }

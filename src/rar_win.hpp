@@ -17,7 +17,6 @@ inline void regular(const P& file){
 inline Archive inspect(const P& path,int cp,Key key,unsigned parts,BrowsePage* page=nullptr){
  Archive a;a.file=path;a.cp=cp;a.key=key;
  auto index=make_shared<fengzip::rar::Archive>();
- set<S> names;
  auto append=[&](fengzip::rar::Item& f){
   checkpoint();Entry e;e.enc=f.crypt.enabled;
   if(f.unicode.empty()){
@@ -27,7 +26,7 @@ inline Archive inspect(const P& path,int cp,Key key,unsigned parts,BrowsePage* p
    e.name=decode(f.name,encoding);
   }else e.name.assign(f.unicode.begin(),f.unicode.end());
   replace(e.name.begin(),e.name.end(),L'/',L'\\');
-  check(safePath(e.name)&&names.insert(lower(e.name)).second,L"RAR 内含不安全或重复的路径。");
+  check(safePath(e.name),L"RAR 内含不安全的路径。");
   e.dir=f.directory;e.size=f.size;e.packed=f.packed;e.offset=f.offset;e.crc=f.crc;e.hasCrc=f.hasCrc&&!f.directory;
   if(!f.directory)e.method=f.method?(index->five?L"RAR5":f.version<20?L"RAR1":f.version<29?L"RAR2":L"RAR3"):L"Store";
   FILETIME local{},utc{DWORD(f.mtime),DWORD(f.mtime>>32)};
@@ -72,6 +71,7 @@ inline Archive inspect(const P& path,int cp,Key key,unsigned parts,BrowsePage* p
  a.bytes=index->total;
  a.files.reserve(index->files.size());
  for(size_t i=a.files.size();i<index->files.size();++i)append(index->files[i]);
+ archiveNames::inspect(a,true,L"RAR 内含重复的路径。");
  a.rar=std::move(index);return a;
 }
 // 单卷、非固实 RAR5 的各文件互不依赖。按原始顺序分段，避免逐文件抢任务和来回寻道。

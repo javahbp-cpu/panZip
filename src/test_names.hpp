@@ -23,5 +23,19 @@ inline void testNames(const P& parent){
   }
  }
  check(!fs::exists(temporary),L"private workspace cleanup");
+ {
+  Stage stage(parent,255);
+  auto file=stage.path/(S(246,L'a')+L"\U0001F331abc.txt");
+  ofstream(file)<<"first";
+  auto next=uniqueName(file,false);
+  check(next==stage.path/(S(246,L'a')+L" (2).txt"),L"UTF-16 boundary on keep both");
+  ofstream(next)<<"second";
+  check(uniqueName(file,false)==stage.path/(S(246,L'a')+L" (3).txt"),L"keep previous copies");
+  auto tar=stage.path/(S(248,L'b')+L".tar.gz");ofstream(tar)<<"tar";
+  check(uniqueName(tar,false)==stage.path/(S(244,L'b')+L" (2).tar.gz"),L"keep compound extension");
+  auto folder=stage.path/S(255,L'c');
+  check(fs::create_directory(folder)&&uniqueName(folder,true)==stage.path/(S(251,L'c')+L" (2)"),L"long folder");
+ }
+ cout<<"Long file and folder numbering, UTF-16 and compound extensions PASS"<<endl;
  cout<<"Filename warnings, private temp ACL, preview and cleanup PASS"<<endl;
 }

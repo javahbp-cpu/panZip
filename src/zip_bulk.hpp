@@ -442,7 +442,7 @@ void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const 
   throw;
  }
 }
-void bulkExtract(const P& file,const vector<const Entry*>& todo,const P& root,unsigned count,outputFiles::SpaceGuard* space=nullptr){
+void bulkExtract(const P& file,const vector<const Entry*>& todo,const archiveNames::Destinations& paths,unsigned count,outputFiles::SpaceGuard* space=nullptr){
  ZipWriteQueue queue;
  auto decode=[&]{
   try{
@@ -477,13 +477,13 @@ void bulkExtract(const P& file,const vector<const Entry*>& todo,const P& root,un
  try{
   // 当前任务线程专职顺序写盘。启动部分线程后若创建失败，也要先唤醒再 join。
   ZipBackground priority(true);
-  pacer.space=space;pacer.start(root);
+  pacer.space=space;pacer.start(paths.root);
   queue.direct=bool(pacer.page);
   for(unsigned i=0;i<count;++i)pool.emplace_back(decode);
   for(size_t i=0;i<todo.size();++i){
    auto job=queue.take();
    queue.checkRun();
-   writeBulkZip(queue,pacer,root/job.entry->name,job);
+   writeBulkZip(queue,pacer,paths.path(*job.entry),job);
    job.bytes.reset();queue.release(*job.entry);
   }
  }catch(...){queue.fail(current_exception());}

@@ -8,11 +8,12 @@ inline DWORD nameCheck(const Entry& entry){
 // TAR 的目录本身就需要一次完整解码。传递已审核的目录，避免子进程多解一次整包。
 struct TarEntry{U size;DWORD crc;unsigned length;};
 struct Request{
- static constexpr DWORD version=0x34001;
+ static constexpr DWORD version=0x34002;
  DWORD magic=version;
  unsigned threads=0;
  int cp=0;
  bool test=false,resume=false,cache=false,tar=false;
+ bool nameClashes=false,folderClashes=false;
  U chars=0;
  U size=0,count=0,files=0;
  long long modified=0;
@@ -42,10 +43,9 @@ template<size_t N> void copyText(wchar_t (&to)[N],const S& from){
 inline void decode(const Archive& a,const vector<const Entry*>& list,const P& root,bool test,
                    ZipPartial* partial,outputFiles::SpaceGuard* space){
  if(a.rar||a.seven)streamExtract(a,list,root,test,nullptr,space);
- else if(a.fast)fastExtract(a,list,root,test,partial,space);
- else if(zipSelection::indexed(a,list)){
-  check(!partial,invalid);
-  zipSelection::extract(a,list,root,test,space);
+ else if(a.fast||zipSelection::indexed(a,list)){
+  check(!partial||a.fast,invalid);
+  fastExtract(a,list,root,test,partial,space);
  }
  else if(a.tar)tarStream::extract(a,list,root,test,nullptr,{},space);
  else if(a.native)nativeRead::extract(a,list,root,test,space);
@@ -72,7 +72,8 @@ inline void execute(Request& r){
    nativeRead::Sink sink(a,root);nativeRead::readStream(a,in,ext==L".br",sink);
    return;
   }
-  a.tar=true;a.files.reserve(r.files);
+  a.tar=true;a.nameClashes=r.nameClashes;a.folderClashes=r.folderClashes;
+  a.files.reserve(r.files);
   U pos=0;
   for(U i=0;i<r.files;++i){
    checkpoint();auto item=r.directory()[i];
@@ -175,6 +176,8 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
  r.count=list.size();r.files=a.files.size();r.test=test;r.resume=partial!=nullptr;
  r.tar=a.tar;r.chars=chars;r.cache=cache;
  if(a.tar){
+  // 保留父进程对完整目录的判断。工作进程按原名校验输入，只对选中的输出重新编号。
+  r.nameClashes=a.nameClashes;r.folderClashes=a.folderClashes;
   auto names=r.names();
   for(size_t i=0;i<a.files.size();++i){
    checkpoint();auto& e=a.files[i];

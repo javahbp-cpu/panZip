@@ -69,6 +69,29 @@ with TemporaryDirectory(prefix='stream-tar-', dir=base/'build') as temp:
         if not native:
             refuse(root/('damaged.'+ext), path.read_bytes()[:-12], native=False)
     print('Native TAR, GZIP, PAX and streaming XZ/BZip2 round trips PASS')
+    # A parent may first appear as a file or as an implicit directory.
+    for ext, mode in [('tar', 'w'), ('tar.gz', 'w:gz'), ('tar.xz', 'w:xz'), ('tar.bz2', 'w:bz2')]:
+        for reverse in (False, True):
+            items = [('docs', b'F'), ('docs/docs/child', b'C')]
+            if reverse:
+                items.reverse()
+            items += [('docs (2)/keep', b'K'), ('Docs/X', b'X'), ('Docs/x', b'x')]
+            arc = root/('parents.'+ext)
+            with tarfile.open(arc, mode) as tar:
+                for name, data in items:
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+            mark = b'[ZoneTransfer]\r\nZoneId=3\r\n'
+            Path(str(arc)+':Zone.Identifier').write_bytes(mark)
+            out = root/('parents-'+ext+str(reverse))
+            run('--extract', arc, out, native=ext in ('tar', 'tar.gz'))
+            actual = {p.relative_to(out/'parents').as_posix(): p.read_bytes() for p in out.rglob('*') if p.is_file()}
+            assert actual == {('docs (3)' if reverse else 'docs'): b'F',
+                              ('docs' if reverse else 'docs (3)')+'/docs/child': b'C',
+                              'docs (2)/keep': b'K', 'Docs (4)/X': b'X', 'Docs (4)/x (2)': b'x'}, actual
+            assert all(Path(str(out/'parents'/name)+':Zone.Identifier').read_bytes() == mark for name in actual)
+    print('TAR variants, both orders, implicit parents, case, reserved names and origin PASS')
     for fmt in [tarfile.GNU_FORMAT, tarfile.PAX_FORMAT, tarfile.USTAR_FORMAT]:
         name = 'abc/'+'def/'*(25 if fmt == tarfile.USTAR_FORMAT else 0)+('test.txt' if fmt == tarfile.USTAR_FORMAT else long_name)
         data = one('./'+name, content, fmt=fmt)

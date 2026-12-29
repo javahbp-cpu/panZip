@@ -125,30 +125,40 @@ Url split(const S& url){
  if(c.dwExtraInfoLength)path.append(c.lpszExtraInfo,c.dwExtraInfoLength);
  return {host,path};
 }
-// 只重试清单 GET 的瞬时传输错误。HTTP 状态、跳转限制和内容校验仍由原逻辑处理。
+// 已确认的 EXE 下载可以在连接中断或提前到达 EOF 时从头再试一次。
+// HTTP 状态、证书错误和完整文件的校验失败不重试，仍使用用户确认的那份清单。
+constexpr unsigned retryingDownload=UINT_MAX; // 超出更新包大小上限，仅用于进度提示。
 struct RequestFailure{DWORD code;const wchar_t* step;};
 inline void transferred(BOOL ok,const wchar_t* step){
  if(!ok)throw RequestFailure{GetLastError(),step};
 }
-template<class Send> string requestWithRetry(const S& url,stop_token stop,Send send){
+template<class Send> string requestWithRetry(const S& url,stop_token stop,Send send,
+                                             size_t expected=0,atomic<unsigned>* received=nullptr){
  const bool manifest=url==manifestUrl||url==legacyManifestUrl;
+ const bool package=received&&expected&&expected<=limit&&url.starts_with(releases)&&url.ends_with(L"/panZip.exe");
  for(int attempt=0;;++attempt){
   check(!stop.stop_requested(),L"更新已取消或超时。");
-  try{return send(attempt!=0);}
+  try{
+   auto data=send(attempt!=0);
+   check(!stop.stop_requested(),L"更新已取消或超时。");
+   if(!package||attempt||data.size()>=expected)return data;
+  }
   catch(const RequestFailure& e){
    check(!stop.stop_requested(),L"更新已取消或超时。");
    bool transient=e.code==ERROR_WINHTTP_TIMEOUT||e.code==ERROR_WINHTTP_CANNOT_CONNECT||
     e.code==ERROR_WINHTTP_CONNECTION_ERROR||e.code==ERROR_WINHTTP_NAME_NOT_RESOLVED||e.code==ERROR_WINHTTP_RESEND_REQUEST;
-   if(attempt||!manifest||!transient)
+   if(attempt||(!manifest&&!package)||!transient)
     throw S(L"更新请求失败（")+e.step+L"，WinHTTP "+to_wstring(e.code)+L"）。请稍后重试。";
-   for(int i=0;i<6&&!stop.stop_requested();++i)Sleep(50);
   }
+  if(package)received->store(retryingDownload);
+  for(int i=0;i<6&&!stop.stop_requested();++i)Sleep(50);
  }
 }
 // 一轮检查和确认后的下载共用连接。每次跳转仍独立校验 URL 并创建请求。
 struct DownloadSession{
  Http session{nullptr,WinHttpCloseHandle};
  map<S,Http> servers;
+ bool retried=false;
  static constexpr auto error=L"无法连接 GitHub，请检查网络和系统 TLS 支持。";
  string download(S url,size_t cap,stop_token stop,atomic<unsigned>* received=nullptr);
  private:
@@ -157,9 +167,10 @@ struct DownloadSession{
 string DownloadSession::download(S url,size_t cap,stop_token stop,atomic<unsigned>* received){
  auto started=GetTickCount64();
  return requestWithRetry(url,stop,[&](bool retry){
+  retried=retry;
   if(retry){servers.clear();session.reset();}
   return request(url,cap,stop,received,started);
- });
+ },cap,received);
 }
 string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned>* received,ULONGLONG started){
  check(!stop.stop_requested(),L"更新已取消或超时。");
@@ -197,9 +208,10 @@ string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned
   if(requestNotes&&code==404)throw MissingManifest{};
   check(code==200,L"GitHub 暂未提供可用更新，请稍后重试。");
   string data;char buf[65536];
+  if(received&&cap<=limit)data.reserve(cap);
   for(;;){
    active();DWORD got=0;transferred(WinHttpReadData(req.get(),buf,sizeof(buf),&got),L"接收数据");
-   if(!got)return data;
+   if(!got){active();return data;}
    check(data.size()+got<=cap,L"更新文件超过预期大小。");data.append(buf,got);
    if(received)received->store(unsigned(data.size()));
   }
@@ -226,7 +238,10 @@ struct Package{
  Release release;
  string data;
  void validate()const{
-  check(data.size()==release.size&&digest(data)==release.sha,L"更新文件校验失败，已保留当前版本。");
+  if(data.size()<release.size)
+   throw S(L"更新下载不完整（已收到 ")+to_wstring(data.size())+L" / "+to_wstring(release.size)+L" 字节）。已保留当前版本，请稍后重试。";
+  check(data.size()==release.size,L"更新文件超过预期大小，已保留当前版本。");
+  check(digest(data)==release.sha,L"更新文件 SHA-256 校验失败，已保留当前版本。");
  }
 };
 template<class Get> Release latest(Version installed,Get get,string* channel=nullptr){
@@ -397,7 +412,12 @@ struct DownloadProgress{
   received=last=seen=0;speed=0;tick=advanced=now;
  }
  S describe(unsigned total,ULONGLONG now,int& percent){
-  auto bytes=min(total,received.load());
+  auto value=received.load();
+  if(value==retryingDownload||value<seen){
+   last=seen=0;speed=0;tick=advanced=now;
+   if(value==retryingDownload){percent=0;return L"更新下载中断，正在重新连接…";}
+  }
+  auto bytes=min(total,value);
   percent=total?int(U(bytes)*100/total):0;
   if(total&&bytes==total)return L"下载完成，正在校验更新…";
   if(!bytes)return L"正在连接更新服务器…";

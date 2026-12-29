@@ -176,17 +176,18 @@ inline void read(const Archive& a,const Begin& begin,const Sink& write){
 }
 inline Archive inspect(const P& file,int cp){
  Archive a;a.file=file;a.cp=cp;a.tar=true;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);
- set<S> names;U chars=0;bool shared=layered(file);
+ U chars=0;bool shared=layered(file);
  read(a,[&](Entry e,U){
   chars+=e.name.size();
   check(a.files.size()<524288&&chars<=(32u<<20)&&e.size<=INT64_MAX-a.bytes,L"TAR 目录或文件过大。");
-  check(names.insert(lower(e.name)).second,L"TAR 包中存在重名路径。");
   e.sharedPacked=shared;a.bytes+=e.size;a.files.push_back(std::move(e));
  },{});
+ archiveNames::inspect(a,true,L"TAR 包中存在重名路径。");
  return a;
 }
 inline void extract(const Archive& a,const vector<const Entry*>& list,const P& root,bool test,string* preview=nullptr,
                     const function<void(size_t,const Byte*,size_t)>& visit={},outputFiles::SpaceGuard* space=nullptr){
+ archiveNames::Destinations paths(root,a,list,test);
  vector<bool> selected(a.files.size());
  for(auto entry:list)selected[size_t(entry-a.files.data())]=true;
  Handle dest;U stamp=0,remaining=0;size_t index=0;bool active=false;
@@ -201,7 +202,7 @@ inline void extract(const Archive& a,const vector<const Entry*>& list,const P& r
   remaining=entry.size;
   if(test)return;
   if(space)space->admit();
-  auto path=root/entry.name;fs::create_directories(entry.dir?path:path.parent_path());
+  auto path=paths.path(entry);fs::create_directories(entry.dir?path:path.parent_path());
   if(entry.dir)return;
   dest.h=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
   check(dest.h!=INVALID_HANDLE_VALUE,L"无法创建文件："+entry.name);

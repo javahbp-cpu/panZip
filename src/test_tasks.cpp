@@ -60,6 +60,54 @@ void testLogo(){
  }
  cout<<"Startup icon, original RGB at 10 sizes on light and dark backgrounds PASS"<<endl;
 }
+void testUpdateDownload(){
+ using namespace updates;
+ const string data="new version";
+ Release rel{updates::version,digest(data),unsigned(data.size())};
+ const S url=S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe";
+ DownloadProgress meter;meter.reset(0);
+ int calls=0,percent=-1;
+ auto attempt=[&](auto send,stop_token token={}){
+  calls=0;
+  return fetch(rel,[&](const S& target,size_t cap){
+   check(target==url&&cap==data.size(),L"retry must pin target and size");
+   return requestWithRetry(target,token,[&](bool retry){
+    check(retry==bool(calls++),L"unexpected retry");
+    return send(retry);
+   },cap,&meter.received);
+  });
+ };
+ auto failed=[&](auto send,int count,const S& reason,stop_token token={}){
+  try{attempt(send,token);}catch(const S& msg){
+   check(calls==count&&msg.find(reason)!=S::npos,L"unexpected transfer result: "+msg);
+   return;
+  }
+  throw S(L"bad download accepted");
+ };
+ auto fixed=attempt([&](bool retry){
+  if(!retry){meter.received=4;meter.describe(rel.size,100,percent);return data.substr(0,4);}
+  check(meter.describe(rel.size,460,percent).find(L"重新连接")!=S::npos&&percent==0&&!meter.speed,L"reset on retry");
+  meter.received=rel.size;return data;
+ });
+ check(calls==2&&fixed.data==data,L"restart from scratch after truncated response");
+ auto connected=attempt([&](bool retry){
+  if(!retry)throw RequestFailure{ERROR_WINHTTP_CONNECTION_ERROR,L"接收数据"};
+  return data;
+ });
+ check(calls==2&&connected.data==data,L"retry dropped connection");
+ failed([](bool){return string("cut");},2,L"3 / 11 字节");
+ failed([&](bool){return string(data.size(),'x');},1,L"SHA-256");
+ failed([&](bool){return data+"x";},1,L"超过预期");
+ failed([](bool)->string{throw RequestFailure{ERROR_WINHTTP_SECURE_FAILURE,L"接收响应"};},1,to_wstring(ERROR_WINHTTP_SECURE_FAILURE));
+ failed([](bool)->string{throw S(L"HTTP error");},1,L"HTTP error");
+ stop_source stopping;
+ failed([&](bool){stopping.request_stop();return string();},1,L"取消",stopping.get_token());
+ meter.reset(0);meter.received=3;meter.describe(20,100,percent);
+ meter.received=9;meter.describe(20,900,percent);check(meter.speed>0,L"measured rate");
+ meter.received=2;meter.describe(20,1600,percent);
+ check(!meter.speed&&meter.seen==2&&percent==10,L"skip stale rate after missed retry tick");
+ cout<<"Approved EXE retry, short download, progress reset, cancellation and verification PASS"<<endl;
+}
 void testEvidence(){
  using namespace menuCheck::evidence;
  Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.4.4"));
@@ -1036,12 +1084,34 @@ void testImplicitFolders(const P& root){
   ifstream src(path,ios::binary);check(bool(src),L"implicit folder file missing");
   return string(istreambuf_iterator<char>(src),{});
  };
- for(S ext:{L".zip",L".zipx"}){
+ for(S ext:{L".zip",L".zipx",L".jar",L".7z",L".tar"}){
   Stage stage(root);auto file=stage.path/(L"parents"+ext);
-  writeTestEntries(file,{{"root/",""},{"root/Docs/x/one.txt","1"},{"root/docs/y/two.txt","2"},
-                         {"root/docs (2)/keep.txt","keep"},{"root/demo","file"},{"root/demo/leaf.txt","leaf"}});
+  vector<pair<string,string>> sample={{"root/",""},{"root/Docs/x/one.txt","1"},{"root/docs/y/two.txt","2"},
+                                      {"root/docs (2)/keep.txt","keep"},{"root/demo","file"},{"root/demo/leaf.txt","leaf"}};
+  if(ext==L".7z"||ext==L".tar"){
+   vector<P> sources{stage.path/L"root"};fs::create_directory(sources.front());
+   vector<S> rename={L"rn",L"-ssc",L"--",file.native()};
+   for(size_t i=1;i<sample.size();++i){
+    auto name=to_wstring(i);
+    sources.push_back(stage.path/name);ofstream(sources.back(),ios::binary)<<sample[i].second;
+    rename.push_back(name);rename.push_back(decode(sample[i].first));
+   }
+   if(ext==L".tar"){
+    vector<tarStream::File> files;
+    check(zipWriter::collect(sources,files)&&files.size()==sample.size(),L"test TAR sources");
+    for(size_t i=0;i<files.size();++i)files[i].name=sample[i].first;
+    ofstream out(file,ios::binary);
+    tarStream::writeTar(files,[&](auto data,DWORD n){out.write(reinterpret_cast<const char*>(data),n);});
+   }else{
+    success(engine({L"a",L"-ms=on",L"--",file.native(),L"root",L"1",L"2",L"3",L"4",L"5"},false,stage.path));
+    success(engine(std::move(rename),false,stage.path));
+   }
+  }else writeTestEntries(file,sample);
   ofstream(P(file.native()+L":Zone.Identifier"),ios::binary)<<mark;
   current=make_shared<Archive>(inspect(file));const auto& a=*current;
+  if(ext==L".tar")check(a.tar,L"expected native TAR");
+  else if(ext==L".7z")check(bool(a.seven),L"expected native 7Z");
+  else check(a.zipComment.has_value(),L"expected direct ZIP directory");
   check(a.folderClashes&&!a.nameClashes&&!resumeZip::supported(a),L"implicit directory conflict");
   auto verify=[&](const P& folder){
    return read(folder/L"Docs/x/one.txt")=="1"&&read(folder/L"docs (3)/y/two.txt")=="2"&&
@@ -1060,6 +1130,7 @@ void testImplicitFolders(const P& root){
   });
   check(copied,L"single item from case-only implicit folder");
   check(read(unpack(a,stage.path/L"only",false,{4},false,false)/L"demo")=="file",L"implicit parent selected as a file");
+  if(a.tar)continue;
   auto compat=unpack(a,stage.path/L"compat",false,{4},true,false);
   check(read(compat/L"demo")=="file"&&distance(fs::directory_iterator(compat),fs::directory_iterator{})==1,
         L"compat selected an extra subtree");
@@ -1072,10 +1143,10 @@ void testImplicitFolders(const P& root){
  for(auto name:{L"docs",L"DOCS",L"docs\\a",L"docs\\b",L"elsewhere"}){
   mixed.files.emplace_back().name=name;
  }
- zipNames::inspect(mixed,true);
+ archiveNames::inspect(mixed,true);
  check(mixed.nameClashes&&mixed.folderClashes&&mixed.files[0].alsoParent&&mixed.files[1].alsoParent&&
        !mixed.files[2].alsoParent&&!mixed.files[4].alsoParent,L"mixed explicit and implicit parents");
- cout<<"Implicit ZIP and ZIPX directories, full extraction, drag, selection and origin PASS"<<endl;
+ cout<<"Implicit ZIP, ZIPX, JAR, 7Z and TAR directories, full extraction, drag, selection and origin PASS"<<endl;
 }
 void testExactArchiveNames(const P& root){
  Stage tmp(root);
@@ -1433,7 +1504,7 @@ int wmain(int argc,wchar_t** argv){
   testLogo();
   testAssociations(stage.path);
   testPopup();
-  testEvidence();
+  testUpdateDownload();testEvidence();
   testShellSync(stage.path);
   testEngineCleanup(stage.path);
   {

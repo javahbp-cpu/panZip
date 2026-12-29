@@ -169,6 +169,25 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
     begin = b'Rar!\x1a\x07\x01\0' + block(b'\x01\0\0')
     end = block(b'\x05\x04\0')
     arc = root/'资料.rar'
+    paths = root/'parents.rar'
+    items = [('docs/child', b'child'), ('docs', b'file'), ('docs (2)/keep', b''),
+             ('More/a', b'1'*(3 << 20)), ('more/b', b'2'*(3 << 20)), ('More/A', b'other')]
+    paths.write_bytes(begin + b''.join(stored(n, v) for n, v in items) + end)
+    mark = b'[ZoneTransfer]\r\nZoneId=3\r\n'
+    Path(str(paths)+':Zone.Identifier').write_bytes(mark)
+    out = root/'parents-out'
+    run('--test', paths)
+    run('--extract', paths, out)
+    target = out/paths.stem
+    names = ['docs/child', 'docs (3)', 'docs (2)/keep', 'More/a', 'more (2)/b', 'More/A (2)']
+    assert {p.relative_to(target).as_posix() for p in out.rglob('*') if p.is_file()} == set(names)
+    for name, (_, data) in zip(names, items):
+        assert (target/name).read_bytes() == data, name
+        assert Path(str(target/name)+':Zone.Identifier').read_bytes() == mark
+    paths.write_bytes(begin + stored('same', b'1') + stored('same', b'2') + end)
+    run('--extract', paths, root/'duplicate', ok=False)
+    assert not list((root/'duplicate').glob('*'))
+    print('RAR5 parallel groups, implicit parents, reserved names, duplicate rejection and origin PASS')
     # 两套 RAR5 长度表。只给 A、B 分配一位码，块尾保留三位字面量。
     for version, count in [(0, 430), (1, 446)]:
         bits = '00010001' + '0'*72 + '0'*65 + '11' + '0'*(count-67) + '010'

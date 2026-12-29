@@ -170,6 +170,8 @@ inline Archive reopen(const Hit& hit){
  return a;
 }
 inline void uniqueEntry(const Archive& a,const Hit& hit){
+ // 原生流式解码器由条目序号定位，不需要兼容引擎的同名筛选。
+ if(a.seven||a.tar||a.rar)return;
  const auto& e=a.files.at(hit.index);
  if(e.nameClash&&(!zipSelection::candidate(a)||!zipSelection::byOffset(e)))zipSelection::checkNames(a,{&e});
 }
