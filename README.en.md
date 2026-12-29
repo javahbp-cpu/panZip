@@ -13,14 +13,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/latest"><img src="https://img.shields.io/github/v/release/javahbp-cpu/panZip" alt="Latest release"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.1"><img src="https://img.shields.io/badge/installer-v3.3.1-blue" alt="Windows installer 3.3.1"></a>
   <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="Downloads of panZip.exe across releases, including updates"></a>
   <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.0/panZip-3.3.0-x64-Setup.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download the Windows x64 installer"></a><br>
-  Windows x64 · 2.82 MiB · Chinese UI · <a href="#windows-setup">Installation and removal</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.0">Installer SHA-256</a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.1/panZip-3.3.1-x64-Setup.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download the Windows x64 installer"></a><br>
+  Windows x64 · 2.82 MiB · Chinese UI · <a href="#windows-setup">Installation and removal</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.1">Installer SHA-256</a>
   <br><a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">Download portable panZip.exe</a> · <a href="./benchmarks/README.md#scheduling">Browsing and extraction benchmarks</a>
 </p>
 
@@ -56,9 +56,13 @@ It compares paths, file sizes and CRCs. It ignores timestamps, comments and empt
 
 ## Install and uninstall on Windows
 
-Double-click [panZip-3.3.0-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.0/panZip-3.3.0-x64-Setup.exe) to run the Chinese-language setup wizard. It installs for the current user under `%LOCALAPPDATA%\Programs\panZip` by default, with no admin rights required. Launch panZip from the Start menu and uninstall it from Windows **Installed apps**.
+Double-click [panZip-3.3.1-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.1/panZip-3.3.1-x64-Setup.exe) to run the Chinese-language setup wizard. It installs for the current user under `%LOCALAPPDATA%\Programs\panZip` by default, with no admin rights required. Launch panZip from the Start menu and uninstall it from Windows **Installed apps**.
 
-The installer was tested on Windows 11 x64. It has no Authenticode signature, so Windows may show an unknown publisher. Run `Get-FileHash .\panZip-3.3.0-x64-Setup.exe -Algorithm SHA256` and compare with the checksum on the [installer release page](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.0) before running it.
+The installer was tested on Windows 11 x64. It has no Authenticode signature, so Windows may show an unknown publisher. Run `Get-FileHash .\panZip-3.3.1-x64-Setup.exe -Algorithm SHA256` and compare with the checksum on the [installer release page](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.1) before running it.
+
+**Windows installer 3.3.1** fixes the loss of Mark of the Web during extraction. Files extracted to NTFS inherit the archive’s `Zone.Identifier` stream. This includes Explorer commands, split archives, resumed ZIP extraction and repaired ZIPs. FAT32 and exFAT cannot store the stream.
+
+Close the previous version before upgrading. If setup reports conflicting files, choose an empty folder. Start panZip once from the Start menu to refresh an enabled Explorer menu. To apply the fix to previously extracted files, extract them again from the original marked archive. This installer release leaves the portable download and automatic update manifests unchanged.
 
 <a id="quick-start"></a>
 

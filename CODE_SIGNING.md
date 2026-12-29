@@ -1,6 +1,8 @@
 # Code signing policy
 
-**panZip 3.3.0 for Windows has no Authenticode signature.** panZip signs both update manifests with its own key. The v2 signature also covers the release notes. Windows uses a separate certificate to identify the publisher. Check the SHA-256 on the [release page](https://github.com/javahbp-cpu/panZip/releases/latest).
+**The panZip 3.3.1 Windows installer and its bundled executable have no Authenticode signature.** Check the installer SHA-256 on the [installer release page](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.1).
+
+The [portable release](https://github.com/javahbp-cpu/panZip/releases/latest) has a separate update channel. panZip signs both update manifests with its own key. The v2 signature also covers the release notes. Windows uses a separate certificate to identify the publisher.
 
 panZip is seeking [SignPath Foundation](https://signpath.org/) approval. If approved, releases signed through this program will carry the following credit.
 

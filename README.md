@@ -13,14 +13,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/latest"><img src="https://img.shields.io/github/v/release/javahbp-cpu/panZip" alt="最新版本"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.1"><img src="https://img.shields.io/badge/installer-v3.3.1-blue" alt="Windows 安装版 3.3.1"></a>
   <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="各版本 panZip.exe 下载次数，含自动升级"></a>
   <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.0/panZip-3.3.0-x64-Setup.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 安装包"></a><br>
-  Windows x64 · 2.82 MiB · <a href="#windows-setup">安装和卸载说明</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.0">安装包校验值</a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.1/panZip-3.3.1-x64-Setup.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 安装包"></a><br>
+  Windows x64 · 2.82 MiB · <a href="#windows-setup">安装和卸载说明</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.1">安装包校验值</a>
   <br><a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">下载便携版 panZip.exe</a> · <a href="./benchmarks/README.md#scheduling">打开与解压实测</a>
 </p>
 
@@ -56,9 +56,13 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 ## Windows 安装和卸载
 
-双击 [panZip-3.3.0-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.0/panZip-3.3.0-x64-Setup.exe) 打开中文安装向导。默认安装到 `%LOCALAPPDATA%\Programs\panZip`，只为当前用户安装，无需管理员权限。安装完成后可从开始菜单启动，在 Windows「已安装的应用」中卸载。
+双击 [panZip-3.3.1-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.1/panZip-3.3.1-x64-Setup.exe) 打开中文安装向导。默认安装到 `%LOCALAPPDATA%\Programs\panZip`，只为当前用户安装，无需管理员权限。安装完成后可从开始菜单启动，在 Windows「已安装的应用」中卸载。
 
-安装版已在 Windows 11 x64 上验证。安装包未做 Authenticode 签名，Windows 可能显示「未知发布者」。运行前可用 `Get-FileHash .\panZip-3.3.0-x64-Setup.exe -Algorithm SHA256` 与[安装版发布页](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.0)上的 SHA-256 对照。
+安装版已在 Windows 11 x64 上验证。安装包未做 Authenticode 签名，Windows 可能显示「未知发布者」。运行前可用 `Get-FileHash .\panZip-3.3.1-x64-Setup.exe -Algorithm SHA256` 与[安装版发布页](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.1)上的 SHA-256 对照。
+
+**安装版 3.3.1** 修复了解压时丢失 Windows 来源标记（Mark of the Web）的问题。解压到 NTFS 时，文件继承原包的 `Zone.Identifier`。右键解压、分卷、ZIP 断点续解和修复 ZIP 也会保留标记。FAT32 和 exFAT 无法保存此标记。
+
+升级前请关闭旧版。若安装向导提示目录已有同名文件，请另选空目录。安装后从开始菜单打开一次 panZip，更新已启用的右键菜单。此前解出的文件需要从仍带标记的原包重新解压。本次单独发布安装版，便携版和自动更新清单保持不变。
 
 <a id="quick-start"></a>
 
