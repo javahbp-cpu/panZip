@@ -5,13 +5,13 @@
 
 namespace archiveSearch {
 // 不保留整个压缩包目录。操作前重新读目录并核对原包和命中项。
-struct Source{P file;U bytes;fs::file_time_type modified;fileIdentity::Stamp stamp;};
+struct Source{P file;U bytes;fs::file_time_type modified;fileIdentity::Stamp stamp;bool indexed=false;};
 struct Hit{
  shared_ptr<const Source> source;
  S name;
  U size;
  int index;
- bool encrypted;
+ bool encrypted,nameClash=false;
 };
 struct Stats{
  atomic_uint scanned=0,skipped=0,locked=0,reused=0;
@@ -27,13 +27,14 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
  ArchiveLock lock(a);
  vector<bool> selected(a.files.size()),hits(a.files.size());
  unique_ptr<ZipReader> zip;
+ const bool indexed=zipSelection::candidate(a);
  for(size_t i=0;i<a.files.size();++i){
   checkpoint();auto& e=a.files[i];
   if(e.dir||e.link||!e.size||!textFile(lower(P(e.name).extension().wstring())))continue;
   if(e.enc||e.size>(2u<<20)){++stats.skipped;continue;}
   if(a.seven||a.rar||a.tar){selected[i]=true;continue;}
   try{
-   if(a.fast){
+   if(a.fast||(indexed&&zipSelection::byOffset(e))){
     if(!zip)zip=make_unique<ZipReader>(a.file);
     auto bytes=zip->value(e);
     hits[i]=containsNoCase(decodeText(bytes),term);
@@ -119,9 +120,9 @@ inline void scan(const P& folder,S term,bool recursive,Stats& stats,const functi
      auto modified=stamp.file?fs::last_write_time(file):a.modified;
      // 未启用索引的命中也必须绑定读取目录时的原包，防止同名等长替换。
      auto identity=!stamp.file&&a.sourceStamp&&a.file==file?*a.sourceStamp:stamp;
-     source=make_shared<Source>(Source{file,stamp.file?stamp.size:a.diskSize,modified,identity});
+     source=make_shared<Source>(Source{file,stamp.file?stamp.size:a.diskSize,modified,identity,a.files.empty()});
     }
-    emit({source,name,size,id,encrypted});++count;
+    emit({source,name,size,id,encrypted,!source->indexed&&a.files.at(id).nameClash});++count;
     return true;
    };
    if(index.lookup(file,stamp,visit)){
@@ -169,10 +170,7 @@ inline Archive reopen(const Hit& hit){
  return a;
 }
 inline void uniqueEntry(const Archive& a,const Hit& hit){
- // 兼容引擎按名称提取，重名时不能保证只返回所选项。
- if(a.fast||a.seven||a.rar||a.tar)return;
- auto name=lower(hit.name);
- for(size_t i=0;i<a.files.size();++i)
-  if(i!=size_t(hit.index)&&lower(a.files[i].name)==name)throw S(L"包内存在重名项，请打开原包核对。");
+ const auto& e=a.files.at(hit.index);
+ if(e.nameClash&&(!zipSelection::candidate(a)||!zipSelection::byOffset(e)))zipSelection::checkNames(a,{&e});
 }
 } // namespace archiveSearch

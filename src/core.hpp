@@ -139,7 +139,7 @@ Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key k
  unique_lock setup(decodeJob::inheritance);
  SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};Handle rd,wr,in,feed;
  if(!gui){
-  check(CreatePipe(&rd.h,&wr.h,&sa,sink?256u<<10:0),L"无法创建数据管道");
+  check(CreatePipe(&rd.h,&wr.h,&sa,sink?256u<<10:64u<<10),L"无法创建数据管道");
   SetHandleInformation(rd,HANDLE_FLAG_INHERIT,0);
   if(key||source){
    check(CreatePipe(&in.h,&feed.h,&sa,key?8192:256u<<10)&&SetHandleInformation(feed,HANDLE_FLAG_INHERIT,0),L"输入管道不可用。");
@@ -155,50 +155,47 @@ Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key k
   auto bytes=utf8(key->value);DWORD n=0;bool ok=WriteFile(feed,bytes.data(),DWORD(bytes.size()),&n,nullptr)&&n==bytes.size();
   SecureZeroMemory(bytes.data(),bytes.size());if(ok)WriteFile(feed,"\r\n",2,&n,nullptr);feed.close();
  }
- // TAR 和特殊 ZIP 方法使用阻塞管道传输，避免小块数据在轮询间隔内等候。
- exception_ptr pipeError;jthread pump;
- if(source||sink){
-  try{
-   pump=jthread([&](){
-    try{
-     if(source)source(feed);
-     else{
-      vector<unsigned char> data(256u<<10);
-      for(;;){
-       DWORD got=0;
-       if(!ReadFile(rd,data.data(),DWORD(data.size()),&got,nullptr)){
-        check(GetLastError()==ERROR_BROKEN_PIPE,L"压缩数据管道读取失败。");break;
-       }
-       if(!got)break;
-       sink(data.data(),got);
-      }
+ // 目录和预览也要持续读取。轮询空管道会让子进程反复卡在写满的缓冲区上。
+ // 输入和输出分别阻塞在自己的线程，调用线程负责取消、磁盘检查和回收子进程。
+ string out;
+ exception_ptr inputError,outputError;
+ jthread input,output;
+ try{
+  if(source)input=jthread([&]{
+   try{source(feed);}
+   catch(...){inputError=current_exception();TerminateProcess(proc,255);}
+   feed.close();
+  });
+  if(!gui)output=jthread([&]{
+   try{
+    vector<unsigned char> data(sink?256u<<10:64u<<10);
+    for(;;){
+     DWORD got=0;
+     if(!ReadFile(rd,data.data(),DWORD(data.size()),&got,nullptr)){
+      check(GetLastError()==ERROR_BROKEN_PIPE,L"压缩数据管道读取失败。");break;
      }
-    }catch(...){pipeError=current_exception();TerminateProcess(proc,255);}
-    feed.close();
-   });
-  }catch(...){TerminateProcess(proc,255);WaitForSingleObject(proc,INFINITE);throw;}
- }
- string out;bool overflow=false;
- for(;;){
-  DWORD avail=0,n=0;char buf[65536];
-  if(cancelTask||overflow){TerminateProcess(proc,255);WaitForSingleObject(proc,INFINITE);checkpoint();throw S(L"目录或预览超过容量限制，请直接解压到文件夹。");}
-  if(space){
-   // 引擎自行写盘，父进程按时间检查。回收子进程后才允许销毁暂存目录。
-   try{space->admit();}
-   catch(...){TerminateProcess(proc,255);WaitForSingleObject(proc,INFINITE);throw;}
+     if(!got)break;
+     if(sink)sink(data.data(),got);
+     else{
+      check(got<=limit-out.size(),L"目录或预览超过容量限制，请直接解压到文件夹。");
+      out.append(reinterpret_cast<const char*>(data.data()),got);
+     }
+    }
+   }catch(...){outputError=current_exception();TerminateProcess(proc,255);}
+  });
+  for(;;){
+   if(cancelTask)checkpoint();
+   if(space)space->admit();
+   auto status=WaitForSingleObject(proc,gui||sink?75:20);
+   if(status==WAIT_OBJECT_0)break;
+   check(status==WAIT_TIMEOUT,L"无法读取压缩组件运行状态。");
   }
-  if(!gui&&!sink&&PeekNamedPipe(rd,nullptr,0,nullptr,&avail,nullptr)&&avail){
-   if(ReadFile(rd,buf,min<DWORD>(avail,sizeof(buf)),&n,nullptr)){
-    out.append(buf,n);overflow=out.size()>limit;
-    continue;
-   }
-  }
-  if(WaitForSingleObject(proc,gui||sink?75:5)==WAIT_OBJECT_0){
-   if(!gui&&!sink&&PeekNamedPipe(rd,nullptr,0,nullptr,&avail,nullptr)&&avail)continue;
-   break;
-  }
- }
- if(pump.joinable())pump.join();if(pipeError)rethrow_exception(pipeError);
+ }catch(...){TerminateProcess(proc,255);WaitForSingleObject(proc,INFINITE);throw;}
+ if(input.joinable())input.join();
+ if(output.joinable())output.join();
+ if(inputError)rethrow_exception(inputError);
+ if(outputError)rethrow_exception(outputError);
+ if(cancelTask)checkpoint();
  DWORD rc;GetExitCodeProcess(proc,&rc);return {rc,std::move(out)};
 }
 void success(const Reply& r){
@@ -208,11 +205,11 @@ void success(const Reply& r){
 struct Entry{
  S name,stamp,method,comment;
  U size=0,packed=0,offset=UINT64_MAX;
- DWORD crc=0;bool dir=false,enc=false,hasCrc=false,link=false,sharedPacked=false;
+ DWORD crc=0;bool dir=false,enc=false,hasCrc=false,link=false,sharedPacked=false,nameClash=false;
 };
 namespace fileIdentity{struct Stamp;}
 struct Archive{
- P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false,tar=false;int cp=0;
+ P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false,tar=false,nameClashes=false;int cp=0;
  U diskSize=0;fs::file_time_type modified;
  shared_ptr<const fileIdentity::Stamp> sourceStamp;
  shared_ptr<const fengzip::seven::Archive> seven;
@@ -274,7 +271,7 @@ Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false,BrowsePage* pag
  fengzip::DirectoryBudget budget{fengzip::zipEntries,fengzip::zipDirectoryBytes};
  if(ext==L".7z"||(menu::part(file).number&&lower(file.stem().extension().wstring())==L".7z"))
   budget={limits.entries,limits.header/2};
- string& s=r.data;Entry e;bool active=false;set<S> names;
+ string& s=r.data;Entry e;bool active=false;map<S,size_t> names;
  auto finish=[&]{
   if(!active)return;
   checkpoint();
@@ -287,7 +284,12 @@ Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false,BrowsePage* pag
   check(safePath(e.name)&&!e.link,L"发现不安全的路径或链接，已停止处理。\n"+e.name.substr(0,180));
   check(budget.take(e.name.size()),L"归档条目过多或路径总长超出限制。");
   check(e.size<=INT64_MAX-a.bytes,L"文件大小异常");
-  if(e.enc||!names.insert(lower(e.name)).second||(!e.dir&&(!e.hasCrc||e.offset==UINT64_MAX||
+  auto [it,unique]=names.emplace(lower(e.name),a.files.size());
+  if(!unique){
+   a.nameClashes=true;
+   e.nameClash=a.files[it->second].nameClash=true;
+  }
+  if(e.enc||a.nameClashes||(!e.dir&&(!e.hasCrc||e.offset==UINT64_MAX||
    e.packed>a.diskSize||
    (e.method!=L"Deflate"&&e.method!=L"Store"&&e.method!=L"Deflate64"&&e.method!=L"BZip2"&&e.method!=L"LZMA"&&e.method!=L"LZMA:eos"))))a.fast=false;
   a.bytes+=e.size;a.files.push_back(std::move(e));e=Entry{};active=false;
@@ -740,6 +742,7 @@ void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,con
  pool.clear();if(error)rethrow_exception(error);
 }
 #include "zip_stream.hpp"
+#include "zip_selection.hpp"
 #include "publish.hpp"
 #include "decode_worker.hpp"
 function<Key()> requestRarKey;
@@ -778,7 +781,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
   outputFiles::space(sum,diskSpace.start(parent));stage=make_unique<Stage>(parent,longest);temp=stage->path;
   mark=motw::source(a,parts);
  }
- if(a.rar||a.tar||a.native||(!compat&&(a.seven||a.fast)))
+ if(a.rar||a.tar||a.native||(!compat&&(a.seven||a.fast||zipSelection::indexed(a,list))))
   decodeJob::run(a,list,temp,test,nullptr,space);
  else{
   vector<S> args={test?L"t":L"x",L"-aou",L"-spd"};
@@ -788,6 +791,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
   if(a.cp)args.push_back(codePage(a.cp));
   args.insert(args.end(),{L"--",a.src().wstring()});
   if(!subset.empty()){
+   zipSelection::checkNames(a,list);
    set<S> folders;
    for(auto e:list)if(e->dir)folders.insert(e->name);
    for(auto e:list){

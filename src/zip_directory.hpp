@@ -68,7 +68,7 @@ inline optional<Archive> read(const P& file,BrowsePage* page=nullptr){
   if(!in.read(reinterpret_cast<char*>(buf.get()+loaded),streamsize(next-loaded)))return false;
   loaded=next;return true;
  };
- a.files.reserve(count);vector<S> names;names.reserve(count);size_t pos=0;
+ a.files.reserve(count);vector<pair<DWORD,unsigned>> names;S folded;names.reserve(count);size_t pos=0;
  for(unsigned i=0;i<count;++i){
   checkpoint();
   if(!ensure(pos+46))return {};
@@ -121,7 +121,8 @@ inline optional<Archive> read(const P& file,BrowsePage* page=nullptr){
   if((e.dir&&(e.size||e.packed))||(!e.dir&&((attr&FILE_ATTRIBUTE_DIRECTORY)||kind==0040000)))return {};
   if(e.name.starts_with(L".\\"))return {};
   check(safePath(e.name),L"发现不安全的 ZIP 路径。");
-  names.push_back(lower(e.name));
+  folded=e.name;CharLowerBuffW(folded.data(),DWORD(folded.size()));
+  names.emplace_back(libdeflate_crc32(0,folded.data(),folded.size()*sizeof(wchar_t)),i);
   e.hasCrc=true;e.crc=dword(p+16);e.method=method?L"Deflate":L"Store";
   unsigned date=word(p+14),time=word(p+12);
   if(date&&e.stamp.empty()){
@@ -133,8 +134,22 @@ inline optional<Archive> read(const P& file,BrowsePage* page=nullptr){
   if(first&&a.files.size()==BrowsePage::rows){page->offer(a);first=false;}
  }
  if(pos!=bytes)return {};
+ // 只排序定长键和原始序号，避免同时保留几十万份小写路径。键相同必须再核对完整路径。
  sort(names.begin(),names.end());
- if(adjacent_find(names.begin(),names.end())!=names.end())return {};
- a.fast=true;return a;
+ for(size_t i=0;i<names.size();){
+  auto end=i+1;
+  while(end<names.size()&&names[end].first==names[i].first)++end;
+  if(end==i+1){++i;continue;}
+  map<S,unsigned> group;
+  for(;i<end;++i){
+   checkpoint();auto id=names[i].second;
+   auto [it,unique]=group.emplace(lower(a.files[id].name),id);
+   if(!unique){
+    a.nameClashes=true;
+    a.files[id].nameClash=a.files[it->second].nameClash=true;
+   }
+  }
+ }
+ a.fast=!a.nameClashes;return a;
 }
 }

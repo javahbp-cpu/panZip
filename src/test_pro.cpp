@@ -9,6 +9,30 @@ string read(P p){ifstream f(p,ios::binary);return {istreambuf_iterator<char>(f),
 string_view resource(int){throw S(L"unexpected resource");}
 #include "test_shell.hpp"
 #include "test_disk_tasks.hpp"
+void testEnginePipes(const P& dir){
+ Stage stage(dir);auto input=stage.path/L"payload.bin";
+ string bytes((1u<<20)+289,'X');bytes.front()='\0';bytes.back()='Z';write(input,bytes);
+ auto file=pack({input},stage.path/L"pipe.zip");
+ vector<S> args={L"x",L"-so",L"-bse0",L"-bsp0",L"--",file.native()};
+ auto capture=[&]{
+  auto r=engine(args,false,{},bytes.size());success(r);
+  check(r.data==bytes,L"pipe truncated at buffer boundary");
+ };
+ capture();
+ bool limited=false,stopped=false,failed=false;
+ try{engine(args,false,{},bytes.size()-1);}catch(const S& err){limited=err.find(L"容量限制")!=S::npos;}
+ check(limited,L"missing output limit");
+ try{
+  engine(args,false,{},0,{},false,[](const unsigned char*,DWORD){cancelTask=true;checkpoint();});
+ }catch(const S& err){stopped=err==L"操作已取消";}
+ cancelTask=false;check(stopped,L"stream cancellation");
+ try{
+  engine({L"a",L"-tzip",L"-sipipe.bin",L"--",(stage.path/L"in.zip").native()},false,{},4096,{},false,{},
+         [](HANDLE){throw S(L"source unavailable");});
+ }catch(const S& err){failed=err==L"source unavailable";}
+ check(failed,L"pipe input failure");capture();
+ cout<<"Engine output, exact limits, cancellation, source failure and retry PASS"<<endl;
+}
 void testRarGroups(){
  fengzip::rar::Archive a;
  a.five=true;a.volumes=1;a.total=8u<<20;a.files.resize(5);
@@ -940,6 +964,7 @@ int wmain(int argc,wchar_t** argv){
    cout<<"Bulk ZIP streaming threshold, aligned prefix reuse, exact tail and CRC cleanup PASS"<<endl;
   }
   write(source/L"说明.txt","original\n");write(source/L"auxiliary.bin","123");write(dir/L"added.txt","new");
+  testEnginePipes(dir);
   testSearch(dir,source);
   testIndex(dir);
   testSevenLevels(dir);

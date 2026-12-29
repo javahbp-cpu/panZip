@@ -73,6 +73,13 @@ struct DocumentEdit{
  }
 };
 struct Result{shared_ptr<DocumentEdit> document;S msg,error;P path;shared_ptr<Archive> opened;shared_ptr<Preview> view;};
+void saveText(const Archive& a,const shared_ptr<Preview>& p,Result& out){
+ // 只有写回本身失败才恢复草稿。原包已更新后，刷新目录失败不能再次提交。
+ out.view=p;
+ out.path=replaceText(a,p->entry,p->data);
+ out.view.reset();out.msg=L"已更新，原包备份";
+ out.opened=make_shared<Archive>(inspect(a.file));
+}
 jthread task;
 struct DirectoryRead{
  // 消息队列里只放序号。即使切换文件时消息迟到，首屏也随对应任务释放。
@@ -314,7 +321,11 @@ void finish(Result* item){
   }else displayArchive(r->opened);
  }
  controls();
- if(!r->error.empty()){setStatus(r->msg.empty()?action+L"未完成":r->msg);if(!cancelTask&&r->error!=L"操作已取消")warning(r->error);return;}
+ if(!r->error.empty()){
+  setStatus(r->msg.empty()?action+L"未完成":r->msg);
+  if(!r->view||!r->view->unsaved){if(!cancelTask&&r->error!=L"操作已取消")warning(r->error);return;}
+  warning(r->error+L"\n\n文本尚未写回。关闭提示后可复制编辑内容，或在关闭编辑窗口时重试保存。");
+ }
  if(!r->path.empty())lastResult=r->path;
  if(!r->msg.empty()){
   wchar_t t[60];swprintf(t,60,L"   %.2f 秒   ",(GetTickCount64()-started)/1000.0);
@@ -344,9 +355,7 @@ void finish(Result* item){
   listStatus();auto p=r->view;
   if(DialogBoxParamW(appInst,MAKEINTRESOURCEW(101),win,viewDlg,(LPARAM)p.get())==1&&p->editing){
    auto a=current;
-   begin(L"保存文本",[a,p](Result& out){
-    out.path=replaceText(*a,p->entry,p->data);out.msg=L"已更新，原包备份";out.opened=make_shared<Archive>(inspect(a->file));
-   });
+   begin(L"保存文本",[a,p](Result& out){saveText(*a,p,out);});
   }
  }
 }
@@ -879,7 +888,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    if(item.iItem<0||item.iItem>=(int)visible.size()||size_t(visible[item.iItem])>=current->files.size())return 0;
    auto& e=current->files[visible[item.iItem]];S s;
    switch(item.iSubItem){
-    case 0:if(e.enc)s=L"◆  ";s+=nameSafety::label(e.name,e.dir);break;
+    case 0:if(e.enc)s=L"◆  ";s+=nameSafety::rowLabel(e.name,e.dir,visible[item.iItem],e.nameClash);break;
     case 1:if(!e.dir)s=sizeText(e.size);break;
     case 2:if(!e.dir&&!browsing())s=e.sharedPacked?L"整组压缩":sizeText(e.packed);break;
     case 3:s=e.stamp;break;case 4:s=e.dir?L"文件夹":e.method;break;

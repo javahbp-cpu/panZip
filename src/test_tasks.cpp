@@ -550,6 +550,14 @@ void testFolderView(HWND w){
  SetWindowTextW(query,(deep+L"乙").c_str());check(visible==vector<int>{9},L"filter longer than 1023");
  displayArchive(sample);selectRow(7);command(VIEW);
  check(visible==vector<int>{8}&&field(query)==deep+L"甲\\",L"long folder view");
+ add(L"same.txt");add(L"same.txt");
+ sample->files[10].nameClash=sample->files[11].nameClash=true;
+ displayArchive(sample);SetWindowTextW(query,L"same.txt");selectRow(1);sortByName();
+ check(selection()==vector<int>{11},L"duplicate selection retained");
+ wchar_t name[64]{};NMLVDISPINFOW info{};info.hdr.hwndFrom=listBox;info.hdr.code=LVN_GETDISPINFOW;
+ info.item.mask=LVIF_TEXT;info.item.iItem=1;info.item.pszText=name;info.item.cchTextMax=64;
+ SendMessageW(w,WM_NOTIFY,0,LPARAM(&info));
+ check(S(name)==L"[#12] same.txt",L"duplicate original ordinal after sorting");
  command(CLEAR);check(folderPrefix.empty(),L"folder reset");
  cout<<"Exact folder view, long filters, full selection, sort focus and anchor PASS"<<endl;
 }
@@ -769,6 +777,7 @@ void testPacking(const P& root){
  check(editor.order==menu::defaults(),L"reset order");DestroyWindow(w);
  cout<<"Compression dialog, preferences, separate archives, ZIP/7Z volumes and menu editor PASS"<<endl;
 }
+void writeTestEntries(const P& path,const vector<pair<string,string>>& entries);
 void testIndexDialog(const P& root){
  namespace s=archiveSearch;
  auto source=root/L"index-gui",name=root/L"demo.txt";fs::create_directory(source);ofstream(name)<<"text";
@@ -778,21 +787,34 @@ void testIndexDialog(const P& root){
  check(w&&d.list&&!IsWindowVisible(w)&&!IsDlgButtonChecked(w,s::Cache),L"index UI opt-in");
  SetDlgItemTextW(w,s::Folder,source.c_str());SetDlgItemTextW(w,s::Term,L"demo.txt");
  CheckDlgButton(w,s::Cache,BST_CHECKED);
- auto run=[&]{
+ auto run=[&](int count=1){
   d.start(IDOK);U end=GetTickCount64()+15000;
   while(d.operation){
    MSG msg;
    if(PeekMessageW(&msg,w,0,0,PM_REMOVE))DispatchMessageW(&msg);else Sleep(1);
    if(GetTickCount64()>end){cancelTask=true;throw S(L"index timeout");}
   }
-  check(d.rows.size()==1&&ListView_GetItemCount(d.list)==1,L"search dialog count");
+  check(d.rows.size()==size_t(count)&&ListView_GetItemCount(d.list)==count,L"search dialog count");
  };
  run();check(d.stats.indexed==1&&!d.stats.reused&&s::hasIndex(),L"index build");
  run();check(d.stats.reused==1,L"index reuse");
+ writeTestEntries(source/L"two.zip",{{"same.txt","old"},{"same.txt","new"}});
+ SetDlgItemTextW(w,s::Term,L"same.txt");
+ for(int round=0;round<2;++round){
+  run(2);check(d.stats.reused==unsigned(round+1),L"reuse duplicate names");
+  for(int i=0;i<2;++i){
+   wchar_t label[64]{};LVITEMW item{};item.iItem=i;item.mask=LVIF_TEXT;item.pszText=label;item.cchTextMax=64;
+   d.display(item);
+   check(label==L"[#"+to_wstring(i+1)+L"] same.txt",L"indexed duplicate label");
+   auto hit=d.rows.at(i);auto a=s::reopen(hit);s::uniqueEntry(a,hit);
+   Preview p;preview(a,a.files.at(hit.index),p);
+   check(p.text==(i?L"new":L"old"),L"indexed duplicate preview");
+  }
+ }
  SendDlgItemMessageW(w,s::NameLabel,CB_SETCURSEL,1,0);d.hint();
  check(!IsWindowEnabled(GetDlgItem(w,s::Cache)),L"no content cache");
  d.command(s::ClearIndex);check(!s::hasIndex()&&!IsDlgButtonChecked(w,s::Cache),L"clear search cache");
- DestroyWindow(w);cout<<"Search dialog, opt-in, refresh, content mode and clear PASS"<<endl;
+ DestroyWindow(w);cout<<"Search dialog, opt-in, refresh, cached duplicate labels, content mode and clear PASS"<<endl;
 }
 void testComparison(const P& root){
  namespace d=archiveDiff;
@@ -942,24 +964,76 @@ void testSelectedDirectories(){
  current=saved;
  cout<<"Selected directory expansion PASS"<<endl;
 }
+// 在磁盘上无法同时创建这些同名条目，直接写 ZIP 目录构造测试样本。
+void writeTestEntries(const P& path,const vector<pair<string,string>>& entries){
+ ofstream out(path,ios::binary);zipWriter::Records writer{out};
+ vector<zipWriter::File> items;U pos=0;
+ for(auto& [name,data]:entries){
+  auto& f=items.emplace_back();f.name=name;f.offset=pos;
+  if(name.ends_with('/'))f.attr=FILE_ATTRIBUTE_DIRECTORY;
+  else{
+   f.data=data;f.packed=f.size=data.size();
+   f.crc=libdeflate_crc32(0,data.data(),data.size());
+  }
+  pos+=writer.header(f,false)+f.size;out<<f.data;
+ }
+ writer.finish(items,pos);
+}
+void testDuplicateEntries(const P& root){
+ auto saved=current;
+ const string zone="[ZoneTransfer]\r\nZoneId=3\r\n";
+ auto read=[](const P& path){
+  ifstream in(path,ios::binary);check(bool(in),L"missing duplicate output");
+  return string(istreambuf_iterator<char>(in),{});
+ };
+ for(S ext:{L".zip",L".zipx"}){
+  Stage stage(root);auto file=stage.path/(L"clashes"+ext);
+  writeTestEntries(file,{{"note.txt","old"},{"note.txt","new"},{"note (2).txt","reserved"},
+    {"NOTE.TXT","case"},{"Docs/",""},{"docs/item.txt","two"},{"docs/",""},{"Docs/item.txt","one"}});
+  ofstream(P(file.native()+L":Zone.Identifier"),ios::binary)<<zone;
+  current=make_shared<Archive>(inspect(file));const auto& a=*current;
+  check(a.nameClashes&&a.files.size()==8&&!resumeZip::supported(a),L"ambiguous resume");
+  Preview p;preview(a,a.files[1],p);check(p.text==L"new",L"duplicate preview by index");
+  archiveSearch::Stats stats;vector<archiveSearch::Hit> hits;
+  archiveSearch::scan(stage.path,L"NEW",false,stats,[&](auto h){hits.push_back(h);},true);
+  check(hits.size()==1&&hits.front().index==1&&!stats.skipped,L"duplicate content search");
+  auto opened=archiveSearch::reopen(hits.front());archiveSearch::uniqueEntry(opened,hits.front());
+  auto extracted=unpack(opened,stage.path/L"one",false,{1},false,false);
+  check(extracted.filename()==L"note.txt"&&read(extracted)=="new",L"duplicate single output");
+  auto drag=[&](vector<int> chosen,const map<S,string>& expected){
+   vector<P> paths;
+   bool sent=dragOut::prepare(a,chosen,expanded(chosen),[&](auto& items){
+    paths=shellDropPaths(items);map<S,string> actual;
+    for(auto& path:paths){
+     auto item=fs::is_directory(path)?path/L"item.txt":path;
+     check(read(P(item.native()+L":Zone.Identifier"))==zone,L"duplicate drag origin");
+     check(actual.emplace(path.filename().native(),read(item)).second,L"duplicate shell path");
+    }
+    return actual==expected;
+   });
+   check(sent&&!paths.empty()&&!fs::exists(paths.front()),L"ambiguous drag contents or cleanup");
+  };
+  drag({1},{{L"note.txt","new"}});
+  drag({1,3},{{L"note.txt","new"},{L"NOTE (2).TXT","case"}});
+  drag({3,1,2,0},{{L"note.txt","old"},{L"note (2).txt","reserved"},{L"note (3).txt","new"},{L"NOTE (4).TXT","case"}});
+  drag({4,6},{{L"Docs","one"},{L"docs (2)","two"}});
+  bool limited=false;
+  try{unpack(a,stage.path/L"ambiguous",false,{1},true,false);}catch(const S& err){limited=err.find(L"同名")!=S::npos;}
+  check(limited&&fs::is_empty(stage.path/L"ambiguous"),L"compatibility selection leaked another entry");
+  auto both=unpack(a,stage.path/L"compat",false,{0,1},true,false);
+  check(read(both/L"note.txt")=="old"&&read(both/L"note_1.txt")=="new",L"compatibility duplicates");
+  bool rejected=false;
+  try{modify(a,Edit::Delete,{L"note.txt"});}catch(const S&){rejected=true;}
+  check(rejected&&!fs::exists(file.native()+L".bak"),L"ambiguous edit");
+ }
+ current=saved;
+ cout<<"Duplicate ZIP and ZIPX selection, preview, search, drag, numbered names and origin PASS"<<endl;
+}
 void testExactArchiveNames(const P& root){
  Stage tmp(root);
  auto file=tmp.path/L"case.zipx";
- {
-  // 同一个 Windows 目录无法直接构造这种大小写组合，按归档原名写入测试包。
-  ofstream out(file,ios::binary);zipWriter::Records writer{out};
-  vector<zipWriter::File> items;U pos=0;
-  for(auto name:{"Docs/","Docs/normal.txt","docs/left.txt","Docs/docs/in.txt","docs/down.txt","Docs2/out.txt"}){
-   auto& f=items.emplace_back();f.name=name;f.offset=pos;
-   if(f.name.ends_with('/'))f.attr=FILE_ATTRIBUTE_DIRECTORY;
-   else{
-    f.data=to_string(items.size());f.packed=f.size=f.data.size();
-    f.crc=libdeflate_crc32(0,f.data.data(),f.data.size());
-   }
-   pos+=writer.header(f,false)+f.size;out<<f.data;
-  }
-  writer.finish(items,pos);
- }
+ writeTestEntries(file,{{"Docs/",""},{"Docs/normal.txt","2"},{"docs/left.txt","3"},
+                        {"Docs/docs/in.txt","4"},{"docs/down.txt","5"},{"Docs2/out.txt","6"}});
  auto saved=current;
  current=make_shared<Archive>(inspect(file));
  check(!current->fast&&current->files.size()==6&&current->files[0].dir,L"case archive");
@@ -1000,17 +1074,7 @@ void testExactArchiveNames(const P& root){
 }
 void testArchiveRevision(const P& root){
  Stage tmp(root);
- auto write=[](const P& path,string contents){
-  ofstream out(path,ios::binary);zipWriter::Records writer{out};
-  vector<zipWriter::File> items;U pos=0;
-  for(auto name:{"a.txt","b.txt"}){
-   auto& f=items.emplace_back();f.name=name;f.offset=pos;
-   f.data=items.size()==1?contents:"keep";f.size=f.packed=f.data.size();
-   f.crc=libdeflate_crc32(0,f.data.data(),f.data.size());
-   pos+=writer.header(f,false)+f.size;out<<f.data;
-  }
-  writer.finish(items,pos);
- };
+ auto write=[](const P& path,string contents){writeTestEntries(path,{{"a.txt",contents},{"b.txt","keep"}});};
  auto mustStop=[](auto action){
   bool rejected=false;
   try{action();}catch(const S&){rejected=true;}
@@ -1059,6 +1123,32 @@ void testDocumentRevision(const P& root){
  check(read(a.file)=="new"&&read(backup)=="old",L"equal-size document writeback");
  check(motw::source(inspect(a.file))==mark&&motw::source(inspect(backup))==mark,L"edited archive and backup origin");
  cout<<"Temporary document with original size and time, writeback and backup PASS"<<endl;
+}
+void testTextRetry(const P& root){
+ Stage tmp(root);auto file=tmp.path/L"text.zip";
+ const string bom="\xef\xbb\xbf";
+ writeTestEntries(file,{{"a.txt",bom+"old\ntext"}});
+ auto a=inspect(file);
+ auto p=make_shared<Preview>();p->editing=true;preview(a,a.files.at(0),*p);
+ const S value=L"修改\r\n新内容";
+ p->edited(value);
+ auto bytes=bom+utf8(L"修改\n新内容");
+ check(p->unsaved&&p->text==value&&p->data==bytes,L"text for retry");
+ for(bool cancel:{true,false}){
+  // 保存被取消，或者压缩包能读但不能替换时，都要保留编辑框原文。
+  Handle lock(cancel?nullptr:fileIdentity::open(file));
+  check(lock.h!=INVALID_HANDLE_VALUE,L"test archive lock");
+  Result failure;bool stopped=false;cancelTask=cancel;
+  try{saveText(a,p,failure);}catch(const S&){stopped=true;}
+  cancelTask=false;
+  check(stopped&&failure.view==p&&p->unsaved&&p->text==value&&!fs::exists(file.native()+L".bak"),L"lost unsaved text");
+ }
+ Result done;saveText(a,p,done);
+ check(!done.view&&done.opened&&fs::exists(done.path)&&ZipReader(file).value(done.opened->files.at(0))==bytes&&
+       ZipReader(done.path).value(a.files[0])==bom+"old\ntext",L"retry text and backup");
+ p->edited(L"");check(p->unsaved&&p->text.empty()&&p->data==bom,L"empty edit retry");
+ p->edited(L"a\rb\r\nc");check(p->data==bom+"a\rb\nc",L"preserve standalone CR");
+ cout<<"Text save cancellation, locked archive, retry, BOM, line endings and backup PASS"<<endl;
 }
 void testLongArchiveSelection(const P& root){
  Stage tmp(root);
@@ -1316,8 +1406,10 @@ int wmain(int argc,wchar_t** argv){
   testSelectedDirectories();
   testNestedDrag(stage.path);
   testExactArchiveNames(stage.path);
+  testDuplicateEntries(stage.path);
   testArchiveRevision(stage.path);
   testDocumentRevision(stage.path);
+  testTextRetry(stage.path);
   testLongArchiveSelection(stage.path);
   check(BrotliDecoderVersion()==0x01002001u,L"unexpected linked Brotli decoder");
   cout<<"Linked Brotli decoder 1.2.1 PASS"<<endl;

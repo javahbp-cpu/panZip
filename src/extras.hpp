@@ -185,6 +185,21 @@ template<class T> void wipePreview(T& data){
 }
 struct Preview{bool sensitive=false;S title,text,entry;string data;double zoom=1.0;bool editing=false,lf=false,bom=false;IStream* stream=nullptr;unique_ptr<Gdiplus::Image> image;
  ULONG_PTR graphics=0;
+ bool unsaved=false;
+ void edited(S value){
+  // 写回成功前保留编辑框中的内容，编码后的数据不能直接用于恢复编辑框。
+  text=std::move(value);unsaved=true;
+  data=utf8(text);
+  if(lf){
+   size_t n=0;
+   for(size_t i=0;i<data.size();++i){
+    if(data[i]=='\r'&&i+1<data.size()&&data[i+1]=='\n')continue;
+    data[n++]=data[i];
+   }
+   data.resize(n);
+  }
+  if(bom)data.insert(0,"\xEF\xBB\xBF");
+ }
  ~Preview(){if(sensitive){wipePreview(text);wipePreview(data);}image.reset();if(stream)stream->Release();if(graphics)Gdiplus::GdiplusShutdown(graphics);}
 };
 INT_PTR CALLBACK viewDlg(HWND w,UINT m,WPARAM a,LPARAM b){
@@ -195,7 +210,7 @@ INT_PTR CALLBACK viewDlg(HWND w,UINT m,WPARAM a,LPARAM b){
   else{
    auto edit=GetDlgItem(w,1001);SendMessageW(edit,EM_SETLIMITTEXT,4194304,0);
    if(p->editing){SendMessageW(edit,EM_SETREADONLY,FALSE,0);SetWindowTextW(w,L"编辑文本 · 关闭窗口时可保存更改");}
-   SetDlgItemTextW(w,1001,p->text.c_str());SendMessageW(edit,EM_SETMODIFY,FALSE,0);
+   SetDlgItemTextW(w,1001,p->text.c_str());SendMessageW(edit,EM_SETMODIFY,p->unsaved,0);
   }
   return TRUE;
  }
@@ -204,8 +219,7 @@ INT_PTR CALLBACK viewDlg(HWND w,UINT m,WPARAM a,LPARAM b){
    int choice=MessageBoxW(w,L"将更改写回压缩包？将保留原包的 .bak 备份。",L"保存编辑",MB_YESNOCANCEL|MB_ICONQUESTION);
    if(choice==IDCANCEL)return TRUE;
    if(choice==IDYES){
-    S value=field(GetDlgItem(w,1001));if(p->lf)erase(value,L'\r');
-    p->data=(p->bom?"\xEF\xBB\xBF":"")+utf8(value);EndDialog(w,1);return TRUE;
+    p->edited(field(GetDlgItem(w,1001)));EndDialog(w,1);return TRUE;
    }
   }
   EndDialog(w,0);return TRUE;
@@ -250,7 +264,7 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  p.sensitive=e.enc||bool(ar.key);
  Reply r{};
  struct ClearBytes{string& bytes;bool active;~ClearBytes(){if(active)wipePreview(bytes);}} cleanup{r.data,p.sensitive};
- if(ar.fast){
+ if(ar.fast||(zipSelection::candidate(ar)&&zipSelection::byOffset(e))){
   ZipReader reader(ar.file);r.data=reader.value(e);
  }else if(ar.tar){
   tarStream::extract(ar,{&e},{},true,&r.data);
@@ -260,7 +274,8 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  }else{
   if(ar.seven||ar.rar)streamExtract(ar,{&e},{},true,&r.data);
   else{
-   vector<S> args={L"x",L"-so",L"-spd",L"-ssc",L"-bse0",L"-bsp0"};
+    zipSelection::checkNames(ar,{&e});
+    vector<S> args={L"x",L"-so",L"-spd",L"-ssc",L"-bse0",L"-bsp0"};
    if(ar.cp)args.push_back(codePage(ar.cp));
    args.insert(args.end(),{L"--",ar.src().wstring(),e.name});
    r=engine(args,false,{},e.size+1,ar.key);

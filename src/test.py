@@ -1,7 +1,7 @@
 """panZip Windows smoke and integrity tests. Uses only a disposable directory."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import os, subprocess, tarfile, zipfile
+import os, subprocess, tarfile, warnings, zipfile
 base=Path(__file__).resolve().parents[1]
 app=base/os.environ.get('FENGZIP_TEST_BIN','panZip.exe')
 def call(*args,ok=True):
@@ -69,6 +69,24 @@ with TemporaryDirectory(dir=base/'build') as tmp:
         assert f.getinfo(src.name+'/随机.bin').compress_type==zipfile.ZIP_STORED
         assert f.read(src.name+'/A & B/read me.txt')==(nested/'read me.txt').read_bytes()
     subprocess.run([base/'build/7zip-26.06-norar/7z.exe','t',root/'new.zip'],capture_output=True,check=True)
+    # The worker must keep archive indices intact even when the output names change.
+    for suffix in ('.zip','.zipx'):
+        repeated=root/('repeated'+suffix)
+        with warnings.catch_warnings(), zipfile.ZipFile(repeated,'w',zipfile.ZIP_DEFLATED) as z:
+            warnings.filterwarnings('ignore',message='Duplicate name:')
+            for item,data in [('资料.txt',b'old'),('资料.txt',b'new'),('资料 (2).txt',b'keep'),
+                              ('Docs/file.txt',b'first'),('docs/FILE.txt',b'second'),('Docs/',''),('docs/','')]:
+                z.writestr(item,data)
+        zone(repeated).write_bytes(internet)
+        target=root/('repeated-out'+suffix)
+        call('--test',repeated)
+        call('--extract',repeated,target)
+        result=target/'repeated'
+        files={p.relative_to(result).as_posix():p.read_bytes() for p in result.rglob('*') if p.is_file()}
+        assert files=={'资料.txt':b'old','资料 (2).txt':b'keep','资料 (3).txt':b'new',
+                       'Docs/file.txt':b'first','docs (2)/FILE.txt':b'second'},files
+        assert all(zone(result/p).read_bytes()==internet for p in files)
+    print('Duplicate Deflate entries, numbered siblings, case-only directories and origin PASS')
     # Normal ZIP path fits MAX_PATH, but its stream name crosses the limit.
     if len(str(root))<240 and root.drive.endswith(':'):
         long_zip=root/('x'*(248-len(str(root)))+'.zip')

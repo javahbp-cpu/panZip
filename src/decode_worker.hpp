@@ -43,6 +43,10 @@ inline void decode(const Archive& a,const vector<const Entry*>& list,const P& ro
                    ZipPartial* partial,outputFiles::SpaceGuard* space){
  if(a.rar||a.seven)streamExtract(a,list,root,test,nullptr,space);
  else if(a.fast)fastExtract(a,list,root,test,partial,space);
+ else if(zipSelection::indexed(a,list)){
+  check(!partial,invalid);
+  zipSelection::extract(a,list,root,test,space);
+ }
  else if(a.tar)tarStream::extract(a,list,root,test,nullptr,{},space);
  else if(a.native)nativeRead::extract(a,list,root,test,space);
  else throw S(invalid);

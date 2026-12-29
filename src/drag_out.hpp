@@ -70,7 +70,19 @@ bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids
  if(together){
   folder=parent.empty()?root:root/parent;
   candidates.reserve(selected.size());
-  for(int i:selected){
+  // 暂存目录只包含本次选择。重名项可能已分别编号，不能再按原名重复交给资源管理器。
+  if(a.nameClashes&&any_of(selected.begin(),selected.end(),[&](int i){return a.files.at(i).nameClash;})){
+   set<wstring_view> dirs;
+   size_t expected=0;
+   for(int i:selected){
+    auto& e=a.files.at(i);
+    if(!e.dir||dirs.insert(e.name).second)++expected;
+   }
+   for(auto& item:fs::directory_iterator(folder)){
+    checkpoint();candidates.push_back(item.path());
+   }
+   check(candidates.size()==expected,L"重名项数量与选择不符，请分别提取。");
+  }else for(int i:selected){
    checkpoint();
    auto path=root/a.files.at(i).name;
    check(fs::exists(path),L"无法准备全部选中项，已取消拖出。");

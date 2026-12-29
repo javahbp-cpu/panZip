@@ -38,6 +38,7 @@ S archiveComment(const Archive& a){
 void editable(const Archive& a){
  S e=lower(a.file.extension().wstring());
  check(e==L".zip"||e==L".7z"||e==L".zipx",L"仅支持编辑 ZIP、ZIPX 或 7Z。");
+ check(!a.nameClashes,L"压缩包中存在重名项，不能安全修改。请先提取需要的文件。");
  check(a.cp==0&&!a.locked&&none_of(a.files.begin(),a.files.end(),[](auto& x){return x.enc;}),L"仅支持自动编码下的未加密压缩包。");
  check(!a.files.empty()||!a.locked,L"请先打开压缩包。");
  check(fs::is_regular_file(a.file)&&!(GetFileAttributesW(a.file.c_str())&FILE_ATTRIBUTE_REPARSE_POINT),L"无法编辑链接。");

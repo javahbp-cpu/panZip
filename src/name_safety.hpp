@@ -35,6 +35,12 @@ inline S label(wstring_view path,bool folder=false,bool full=false){
  S ext=folder?L"目录":dot==wstring_view::npos||dot==0?L"无后缀":visible(S(name.substr(dot)));
  return L"注意 ["+ext+L"]  "+visible(S(text));
 }
+// 仅给同名行加原始目录序号。排序和筛选不会改变序号，也不改变实际保存的文件名。
+inline S rowLabel(const S& name,bool dir,int index,bool clash){
+ auto text=label(name,dir);
+ if(clash)text=L"[#"+to_wstring(index+1)+L"] "+text;
+ return text;
+}
 inline bool confirm(HWND owner,const Archive& a,const vector<int>& selected={}){
  size_t count=0;S sample;
  auto visit=[&](const Entry& e){

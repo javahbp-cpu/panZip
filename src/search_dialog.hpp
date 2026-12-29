@@ -10,6 +10,7 @@ struct Dialog{
  Stats stats;
  IndexSession session;
  vector<Hit> rows,incoming;
+ map<S,size_t> byName;
  mutex guard;
  S error;
  P saved,base;
@@ -82,7 +83,7 @@ struct Dialog{
   if(size_t(item.iItem)>=rows.size()||!(item.mask&LVIF_TEXT)||!item.pszText)return;
   const auto& h=rows[item.iItem];S text;
   switch(item.iSubItem){
-   case 0:text=nameSafety::label(h.name)+(h.encrypted?L"（加密）":L"");break;
+   case 0:text=nameSafety::rowLabel(h.name,false,h.index,h.nameClash)+(h.encrypted?L"（加密）":L"");break;
    case 1:text=nameSafety::visible(h.source->file.lexically_relative(base).wstring());break;
    case 2:text=nameSafety::visible(P(h.name).parent_path().wstring());break;
    case 3:text=sizeText(h.size);break;
@@ -94,8 +95,20 @@ struct Dialog{
   vector<Hit> batch;
   {lock_guard lock(guard);batch.swap(incoming);}
   if(!batch.empty()){
-   for(auto& hit:batch)rows.push_back(std::move(hit));
-   ListView_SetItemCountEx(list,(int)rows.size(),LVSICF_NOSCROLL|LVSICF_NOINVALIDATEALL);
+   // 索引未保存重名标记。同一个包的命中连续到达，跨批次也标出第一条重名行。
+   bool changed=false;
+   for(auto& hit:batch){
+    if(rows.empty()||rows.back().source!=hit.source)byName.clear();
+    if(hit.source->indexed){
+     auto [it,first]=byName.emplace(lower(hit.name),rows.size());
+     if(!first){
+      if(!rows[it->second].nameClash)changed=true;
+      rows[it->second].nameClash=hit.nameClash=true;
+     }
+    }
+    rows.push_back(std::move(hit));
+   }
+   ListView_SetItemCountEx(list,(int)rows.size(),LVSICF_NOSCROLL|(changed?0:LVSICF_NOINVALIDATEALL));
   }
  }
  void report(S label){
@@ -123,7 +136,7 @@ struct Dialog{
    work=[this,root,key,deep,cache,body=content()]{
     scan(root,key,deep,stats,[this](Hit h){lock_guard lock(guard);incoming.push_back(std::move(h));},body,cache,&session);
    };
-   base=root;rows.clear();ListView_SetItemCountEx(list,0,0);
+   base=root;rows.clear();byName.clear();ListView_SetItemCountEx(list,0,0);
    stats.scanned=0;stats.skipped=0;stats.locked=0;stats.limited=false;stats.reused=0;
    stats.indexed=0;stats.indexError=false;stats.indexFull=false;
    status(L"正在搜索…");
