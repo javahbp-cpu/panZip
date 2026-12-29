@@ -1,4 +1,19 @@
 #pragma once
+namespace nativeRead {
+constexpr U maxDecodedBytes=32ull<<30;
+struct AsarQuota{
+ U entries=0,pathUnits=0,bytes=0;
+ void add(U units,U size){
+  check(entries<200000,L"ASAR 条目超过 20 万。");
+  check(units<=(16ull<<20)-pathUnits,L"ASAR 完整路径总长超过 16 Mi 个 UTF-16 单元。");
+  check(size<=maxDecodedBytes,L"ASAR 单文件超过 32 GiB。");
+  check(size<=maxDecodedBytes-bytes,L"ASAR 累计解压大小超过 32 GiB。");
+  ++entries;pathUnits+=units;bytes+=size;
+ }
+};
+}
+
+#ifndef PANZIP_ASAR_QUOTA_ONLY
 #include <charconv>
 #include <brotli/decode.h>
 #include <lz4frame.h>
@@ -24,7 +39,7 @@ void parseAsar(Archive& a,ifstream& in){
  string data(h[3],0);in.read(data.data(),data.size());check(bool(in),L"ASAR 目录不完整。");
  unique_ptr<yyjson_doc,decltype(&yyjson_doc_free)> doc(yyjson_read(data.data(),data.size(),0),yyjson_doc_free);
  check(doc!=nullptr,L"ASAR 目录解析失败。");
- set<S> names;
+ set<S> names;AsarQuota quota;
  function<void(yyjson_val*,S,int)> visit=[&](yyjson_val* files,S prefix,int depth){
   check(depth<=100&&yyjson_is_obj(files),L"ASAR 目录无效或过深。");
   yyjson_val *k,*v;size_t i,maxCount;
@@ -32,14 +47,20 @@ void parseAsar(Archive& a,ifstream& in){
    checkpoint();
    check(yyjson_is_obj(v)&&!yyjson_obj_get(v,"link")&&!yyjson_is_true(yyjson_obj_get(v,"unpacked")),L"不支持外置文件或符号链接。");
    Entry e;e.name=prefix+member({yyjson_get_str(k),yyjson_get_len(k)});e.method=L"ASAR";
-   check(e.name.size()<=30000&&names.insert(lower(e.name)).second,L"ASAR 路径重复或过长。");
-   if(auto children=yyjson_obj_get(v,"files")){
-    e.dir=true;a.files.push_back(e);visit(children,e.name+L"\\",depth+1);
+   check(e.name.size()<=30000,L"ASAR 路径重复或过长。");
+   auto children=yyjson_obj_get(v,"files");
+   e.dir=children!=nullptr;
+   if(!e.dir)e.size=e.packed=number(yyjson_obj_get(v,"size"));
+   // Windows 的完整路径按 UTF-16 单元计数。共享数据范围的文件也逐项累计大小。
+   quota.add(e.name.size(),e.size);
+   check(names.insert(lower(e.name)).second,L"ASAR 路径重复或过长。");
+   if(children){
+    a.files.push_back(e);visit(children,e.name+L"\\",depth+1);
    }else{
-    e.size=e.packed=number(yyjson_obj_get(v,"size"));auto offset=yyjson_obj_get(v,"offset");
+    auto offset=yyjson_obj_get(v,"offset");
     U off=!e.size&&!offset?0:number(offset);
     check(off<=a.diskSize-base&&e.size<=a.diskSize-base-off&&e.size<=UINT64_MAX-a.bytes,L"ASAR 内容越界。");
-    e.offset=base+off;a.bytes+=e.size;a.files.push_back(std::move(e));
+    e.offset=base+off;a.bytes=quota.bytes;a.files.push_back(std::move(e));
    }
   }
  };
@@ -50,7 +71,7 @@ struct Sink{
  explicit Sink(Archive& archive):a(archive){
   a.inner=make_shared<Stage>(fs::temp_directory_path());a.tarFile=a.inner->path/L"stream.bin";
   U available=fs::space(a.inner->path).available;
-  limit=min<U>(32ull<<30,available>512ull<<20?available-(512ull<<20):0);
+  limit=min<U>(maxDecodedBytes,available>512ull<<20?available-(512ull<<20):0);
   out.exceptions(ios::badbit|ios::failbit);out.open(a.tarFile,ios::binary);
  }
  void write(const void* data,size_t n){
@@ -157,3 +178,4 @@ void extract(const Archive& a,const vector<const Entry*>& files,const P& dest,bo
  }
 }
 } // namespace nativeRead
+#endif
