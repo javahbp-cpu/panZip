@@ -975,6 +975,16 @@ INT_PTR CALLBACK shellTaskProc(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  return FALSE;
 }
+void showStartupNotice(const P& app,menu::Action action,bool empty,bool synced){
+ // 更新成功提示只会消费一次。文件关联仍指向旧副本时，下次打开主窗口再提醒。
+ if(!shellTask&&action!=menu::Customize&&updates::takeInstallNotice(app)){
+  S message=updateSuccess();
+  if(empty)setStatus(synced?message:L"已成功更新到 panZip "+decode(updates::version)+L"    菜单未同步，请打开「工具 → 右键菜单诊断」");
+  else{updateNotice=message;SetWindowTextW(win,message.c_str());}
+ }else if(!synced)setStatus(L"菜单未同步，请打开「工具 → 右键菜单诊断」");
+ else if(empty&&associations::pointsElsewhere(app))
+  setStatus(L"打开方式仍指向另一份 panZip。要改用安装版，请选择“工具 → 文件关联”。");
+}
 int runApp(HINSTANCE inst,int show,const vector<S>& args){
  appInst=inst;appearance::dark=appearance::preference();
  auto com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
@@ -1001,13 +1011,7 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
  }
  auto event=action==menu::Root||action==menu::Open?integration::ShellEvent::OpenApp:integration::ShellEvent::ExplorerCommand;
  bool synced=integration::syncShell(executable,event);
- if(!shellTask&&action!=menu::Customize&&updates::takeInstallNotice(executable)){
-  S message=updateSuccess();
-  if(args.empty())setStatus(synced?message:L"已更新到 panZip "+decode(updates::version)+L"    菜单未同步，请打开「工具 → 右键菜单诊断」");
-  else{updateNotice=message;SetWindowTextW(win,message.c_str());}
- }else if(!synced)setStatus(L"菜单未同步，请打开「工具 → 右键菜单诊断」");
- if(args.empty()&&synced&&associations::pointsElsewhere(executable))
-  setStatus(L"打开方式仍指向另一份 panZip。要改用安装版，请选择“工具 → 文件关联”。");
+ showStartupNotice(executable,action,args.empty(),synced);
  if(action==menu::Customize){menuEditor::show();DestroyWindow(win);}
  else if(action!=menu::Root){
   try{

@@ -5,6 +5,8 @@ SetCompressor /SOLID lzma
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "WinVer.nsh"
+!include "FileFunc.nsh"
+!include "WordFunc.nsh"
 
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\panZip.Setup"
 !define START_MENU "panZip 安装版"
@@ -51,6 +53,30 @@ Function .onInit
   SetRegView 64
 FunctionEnd
 
+; 只检查本安装包登记的目录。应用内更新可以先替换主程序，注册表版本可能尚未同步。
+Function CheckInstalledVersion
+  ReadRegStr $R0 HKCU "${UNINSTALL_KEY}" "DisplayVersion"
+  ${If} $R0 != ""
+    ${VersionCompare} "$R0" "${APP_VERSION}" $R1
+    StrCmp $R1 1 newer
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\panZip.exe"
+    ${GetFileVersion} "$INSTDIR\panZip.exe" $R0
+    ${If} $R0 == ""
+      MessageBox MB_ICONSTOP "无法确认已安装程序的版本。为避免覆盖，请检查安装目录后重试。" /SD IDOK
+      SetErrorLevel 7
+      Abort
+    ${EndIf}
+    ${VersionCompare} "$R0" "${APP_VERSION}.0" $R1
+    StrCmp $R1 1 newer
+  ${EndIf}
+  Return
+newer:
+  MessageBox MB_ICONSTOP "已安装的 panZip $R0 高于此安装包 ${APP_VERSION}。请使用相同或更新版本的安装包。" /SD IDOK
+  SetErrorLevel 6
+  Abort
+FunctionEnd
+
 Section "panZip"
   ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
   ${If} $0 != ""
@@ -78,6 +104,7 @@ Section "panZip"
       StrCpy $2 "0"
     ${EndIf}
   ${Else}
+    Call CheckInstalledVersion
     ReadRegStr $2 HKCU "${UNINSTALL_KEY}" "CleanupMenu"
   ${EndIf}
 

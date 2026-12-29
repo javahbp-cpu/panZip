@@ -433,6 +433,6 @@ Third-party components retain their own license terms. The 7-Zip components bund
 
 ## Third-party components
 
-[7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.0](https://github.com/google/brotli) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
+[7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.1](https://github.com/google/brotli/releases/tag/v1.2.1) · [LZ4 1.10.0](https://github.com/lz4/lz4) · [yyjson 0.12.0](https://github.com/ibireme/yyjson)
 
 See **工具 → 第三方许可** for license notices. [Matching 7-Zip source archive](https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz).

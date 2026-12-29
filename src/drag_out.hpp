@@ -55,19 +55,30 @@ inline LRESULT drop(){
 
 template<class Deliver>
 bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids,Deliver deliver){
+ check(!selected.empty()&&!ids.empty(),L"没有可拖出的文件。");
+ // 同一目录的选项需要一个确定的解压基准目录。不能靠路径是否存在猜测，
+ // 否则选中 docs 时可能交给资源管理器的却是 docs\docs。
+ const auto parent=P(a.files.at(selected.front()).name).parent_path();
+ bool together=all_of(selected.begin(),selected.end(),[&](int i){
+  checkpoint();return P(a.files.at(i).name).parent_path()==parent;
+ });
  Stage stage(fs::temp_directory_path());
- P root=unpack(a,stage.path,false,ids,false,false);
+ P root=unpack(a,stage.path,false,ids,false,false,{},together?menu::Here:menu::Smart);
  workers=0;
+ P folder;
  vector<P> candidates;
- for(int i:selected){
-  checkpoint();
-  P name=a.files[i].name;P p=fs::exists(root/name)?root/name:stage.path/name;
-  if(fs::exists(p))candidates.push_back(p);
- }
- if(candidates.empty())candidates.push_back(root);
- P folder=candidates.front().parent_path();
- if(any_of(candidates.begin(),candidates.end(),[&](const P& p){return p.parent_path()!=folder;})){
-  folder=stage.path;candidates={root};
+ if(together){
+  folder=parent.empty()?root:root/parent;
+  candidates.reserve(selected.size());
+  for(int i:selected){
+   checkpoint();
+   auto path=root/a.files.at(i).name;
+   check(fs::exists(path),L"无法准备全部选中项，已取消拖出。");
+   candidates.push_back(std::move(path));
+  }
+ }else{
+  // 不同父目录的条目以整棵选中树交给 Shell，保留相对路径。
+  folder=root.parent_path();candidates.push_back(root);
  }
  check(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),L"无法准备拖出的文件。");
  struct ComScope{~ComScope(){CoUninitialize();}} comScope;

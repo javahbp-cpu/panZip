@@ -80,6 +80,8 @@ struct Sink{
  }
 };
 void readStream(Archive& a,ifstream& in,bool br,Sink& sink){
+ // 按上游的主版本 8 位、次版本 12 位、修订号 12 位检查实际链接的解码器。
+ if(br)check(BrotliDecoderVersion()>=0x01002001u,L"Brotli 解码器版本过旧，请更新 panZip。");
  unique_ptr<BrotliDecoderState,decltype(&BrotliDecoderDestroyInstance)> decoder(
   br?BrotliDecoderCreateInstance(nullptr,nullptr,nullptr):nullptr,BrotliDecoderDestroyInstance);
  LZ4F_dctx* ctx=nullptr;

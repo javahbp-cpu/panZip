@@ -32,7 +32,7 @@ void testLogo(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.3.2"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.3.3"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -80,7 +80,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"3.3.1",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"3.3.2",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -288,6 +288,17 @@ void testAssociations(const P& root){
  check(!installedAt(app)&&get(uninstallKey,L"DisplayVersion")==L"old",L"foreign uninstall command");
  put(uninstallKey,L"UninstallString",quote((app.parent_path()/L"Uninstall.exe").native()));
  check(installedAt(app)&&pointsElsewhere(app)&&!installedAt(moved),L"installed app detects portable association");
+ auto previous=status;
+ updates::rememberInstall(app);
+ showStartupNotice(app,menu::Root,true,true);
+ check(status==updateSuccess()&&pointsElsewhere(app),L"association hid the update notice");
+ showStartupNotice(app,menu::Root,true,true);
+ check(status.find(L"文件关联")!=S::npos,L"association hint on next launch");
+ updates::rememberInstall(app);
+ showStartupNotice(app,menu::Root,true,false);
+ check(status.find(L"已成功更新到")!=S::npos&&status.find(L"菜单未同步")!=S::npos,L"update and menu warning");
+ setStatus(previous);
+ cout<<"Startup: update success first, deferred association hint and menu failure PASS"<<endl;
  associations::updated(moved);
  check(get(uninstallKey,L"DisplayVersion")==L"old",L"portable upgrade leaves installed record");
  associations::updated(app);
@@ -298,6 +309,78 @@ void testAssociations(const P& root){
  bool rejected=false;try{registerApp(app);}catch(const S&){rejected=true;}
  check(rejected&&get(other)==L"other.exe"&&get(capabilities,L"Executable")==moved.wstring(),L"foreign command");
  cout<<"File associations: ZIP RAR 7Z, quoted paths, repeat, move, defaults and conflict PASS"<<endl;
+}
+vector<P> shellDropPaths(dragOut::Items& items){
+ IDataObject* object=nullptr;
+ check(SUCCEEDED(items.dataObject(&object))&&object,L"drag data object");
+ FORMATETC format{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};
+ STGMEDIUM medium{};
+ auto hr=object->GetData(&format,&medium);object->Release();
+ check(SUCCEEDED(hr),L"get shell drop files");
+ struct Release{STGMEDIUM& value;~Release(){ReleaseStgMedium(&value);}} release{medium};
+ auto files=reinterpret_cast<HDROP>(medium.hGlobal);
+ vector<P> result;
+ for(UINT i=0,n=DragQueryFileW(files,UINT_MAX,nullptr,0);i<n;++i){
+  UINT length=DragQueryFileW(files,i,nullptr,0);
+  S name(length+1,L'\0');
+  check(length&&DragQueryFileW(files,i,name.data(),length+1)==length,L"drop path");
+  name.resize(length);result.emplace_back(name);
+ }
+ return result;
+}
+void testNestedDrag(const P& root){
+ auto saved=current;
+ Stage stage(root);
+ auto dir=stage.path/L"docs",peer=stage.path/L"peer.txt";
+ fs::create_directories(dir/L"docs");fs::create_directories(dir/L"other");
+ ofstream(dir/L"outside.txt")<<"outside";ofstream(dir/L"docs/inside.txt")<<"inside";
+ ofstream(dir/L"other/extra.txt")<<"extra";ofstream(peer)<<"peer";
+ const string mark="[ZoneTransfer]\r\nZoneId=3\r\n";
+ auto read=[](const P& file){
+  ifstream stream(file,ios::binary);
+  return string(istreambuf_iterator<char>(stream),{});
+ };
+ for(auto ext:{L".zip",L".7z"}){
+  auto arc=pack({dir,peer},stage.path/(S(L"docs")+ext));
+  ofstream(P(arc.native()+L":Zone.Identifier"),ios::binary)<<mark;
+  current=make_shared<Archive>(inspect(arc));
+  auto drag=[&](vector<S> names,auto verify){
+   vector<int> selected;
+   for(auto& name:names){
+    auto& entries=current->files;
+    auto pos=find_if(entries.begin(),entries.end(),[&](auto& e){return e.name==name;});
+    check(pos!=entries.end(),L"drag entry absent");selected.push_back(int(pos-entries.begin()));
+   }
+   vector<P> result;
+   bool copied=dragOut::prepare(*current,selected,expanded(selected),[&](auto& items){
+    result=shellDropPaths(items);return verify(result);
+   });
+   check(copied&&!result.empty()&&none_of(result.begin(),result.end(),[](auto& p){return fs::exists(p);}),
+         L"nested drag contents or cleanup");
+  };
+  auto complete=[&](const P& p){
+   return p.filename()==L"docs"&&read(p/L"outside.txt")=="outside"&&read(p/L"docs/inside.txt")=="inside"&&
+          read(p/L"other/extra.txt")=="extra"&&read(p/L"outside.txt:Zone.Identifier")==mark&&
+          read(p/L"docs/inside.txt:Zone.Identifier")==mark&&!fs::exists(p/L"inside.txt");
+  };
+  drag({L"docs"},[&](auto& paths){return paths.size()==1&&complete(paths[0]);});
+  drag({L"docs\\docs"},[&](auto& paths){
+   return paths.size()==1&&read(paths[0]/L"inside.txt")=="inside"&&!fs::exists(paths[0]/L"outside.txt");
+  });
+  drag({L"docs\\docs",L"docs\\outside.txt"},[&](auto& paths){
+   return paths.size()==2&&read(paths[0]/L"inside.txt")=="inside"&&read(paths[1])=="outside";
+  });
+  drag({L"docs\\docs\\inside.txt",L"docs\\other\\extra.txt"},[&](auto& paths){
+   return paths.size()==1&&read(paths[0]/L"docs/inside.txt")=="inside"&&
+          read(paths[0]/L"other/extra.txt")=="extra"&&!fs::exists(paths[0]/L"outside.txt");
+  });
+  drag({L"docs",L"docs\\docs"},[&](auto& paths){return paths.size()==1&&complete(paths[0]);});
+  drag({L"docs",L"peer.txt"},[&](auto& paths){
+   return paths.size()==2&&complete(paths[0])&&read(paths[1])=="peer";
+  });
+ }
+ current=saved;
+ cout<<"Shell drag ZIP and 7Z: docs/docs, siblings, overlapping selection, marks and cleanup PASS"<<endl;
 }
 void testDragOut(HWND w,const P& root){
  auto file=root/L"拖出 test.txt",zip=root/L"拖出测试.zip";
@@ -310,18 +393,9 @@ void testDragOut(HWND w,const P& root){
  P copy;
  bool valid=dragOut::prepare(a,{0},{0},[&](dragOut::Items& items){
   if(!items.parent||items.owned.size()!=1||items.children.size()!=1)return false;
-  wchar_t temp[MAX_PATH]{};
-  IDataObject* object=nullptr;
-  if(FAILED(items.dataObject(&object))||!object)return false;
-  FORMATETC format{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};
-  STGMEDIUM medium{};
-  auto hr=object->GetData(&format,&medium);object->Release();
-  if(FAILED(hr))return false;
-  auto files=reinterpret_cast<HDROP>(medium.hGlobal);
-  bool matches=DragQueryFileW(files,UINT_MAX,nullptr,0)==1&&DragQueryFileW(files,0,temp,MAX_PATH)>0;
-  ReleaseStgMedium(&medium);
-  if(!matches)return false;
-  copy=temp;
+  auto files=shellDropPaths(items);
+  if(files.size()!=1)return false;
+  copy=files.front();
   ifstream data(copy,ios::binary),zone(P(copy.native()+L":Zone.Identifier"),ios::binary);
   return copy.filename()==file.filename()&&string(istreambuf_iterator<char>(data),{})=="test"&&
          string(istreambuf_iterator<char>(zone),{})==mark;
@@ -1032,6 +1106,9 @@ int wmain(int argc,wchar_t** argv){
   testExplorerJobs(stage.path);
   testPacking(stage.path);
   testSelectedDirectories();
+  testNestedDrag(stage.path);
+  check(BrotliDecoderVersion()==0x01002001u,L"unexpected linked Brotli decoder");
+  cout<<"Linked Brotli decoder 1.2.1 PASS"<<endl;
   testOrigin(stage.path);
   {Stage independent(stage.path);testManyOrigins(independent.path);}
   testExtraction(stage.path);

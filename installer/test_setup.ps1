@@ -53,6 +53,51 @@ function Uninstall-TestCopy {
         throw 'Uninstall left program files, shortcuts or the uninstall entry'
     }
 }
+function Confirm-BlockedSetup([int]$ExitCode) {
+    $before = Get-ItemProperty -LiteralPath $key
+    $files = @($exe, $remove, (Join-Path $dest 'LICENSE'), (Join-Path $dest '使用说明.txt'), $keep)
+    $hashes = (Get-FileHash -LiteralPath $files).Hash
+    Invoke-SetupProcess $Setup "/S /D=$dest" $ExitCode
+    $after = Get-ItemProperty -LiteralPath $key
+    if ($after.DisplayVersion -ne $before.DisplayVersion -or $after.InstallLocation -ne $dest -or
+        $after.UninstallString -ne $before.UninstallString -or
+        ($hashes -join ',') -ne ((Get-FileHash -LiteralPath $files).Hash -join ',')) {
+        throw 'Blocked setup changed an installed file or registration'
+    }
+}
+function Test-Downgrade {
+    $bin = Join-Path $root 'build/llvm-mingw-20261215-msvcrt-x86_64/bin'
+    $v = [version]$version
+    $later = [version]::new($v.Major, $v.Minor, ($v.Build + 10))
+    # Real version resource, independent of the uninstall entry. The fixture is never launched.
+    $rc = Join-Path $work 'newer.rc'
+    $res = Join-Path $work 'newer.res'
+    $source = Join-Path $work 'newer.c'
+    $newer = Join-Path $work 'newer.exe'
+    $number = $later.ToString().Replace('.', ',') + ',0'
+    [IO.File]::WriteAllLines($rc, @('1 VERSIONINFO', "FILEVERSION $number", "PRODUCTVERSION $number", 'BEGIN', 'END'))
+    [IO.File]::WriteAllText($source, 'int main(void){return 1;}')
+    & "$bin/windres.exe" $rc -O coff -o $res
+    if ($LASTEXITCODE) { throw 'Cannot create test version resource' }
+    & "$bin/clang.exe" $source $res -o $newer
+    if ($LASTEXITCODE -or (Get-Item -LiteralPath $newer).VersionInfo.FileBuildPart -ne $later.Build) {
+        throw 'Incorrect test program version'
+    }
+    try {
+        Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $later.ToString()
+        Confirm-BlockedSetup 6
+        Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value '3.3.2'
+        [IO.File]::Copy($newer, $exe, $true)
+        Confirm-BlockedSetup 6
+        [IO.File]::WriteAllText($exe, 'unreadable version')
+        Confirm-BlockedSetup 7
+    } finally {
+        [IO.File]::Copy((Join-Path $root 'panZip.exe'), $exe, $true)
+        Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $version
+    }
+    Confirm-SetupVersion $version
+    Write-Output "Downgrade $later to $version blocked using registry or EXE version, unknown version refused PASS"
+}
 $collision = Join-Path $work 'LICENSE'
 [IO.File]::WriteAllText($collision, 'existing')
 Invoke-SetupProcess $Setup "/S /D=$work" 3
@@ -66,7 +111,7 @@ try {
     Write-Output 'Conflict, clean install, shortcuts and clean removal PASS'
 
     Invoke-SetupProcess $PreviousSetup "/S /D=$dest"
-    Confirm-SetupVersion '3.3.1'
+    Confirm-SetupVersion '3.3.2'
     [IO.File]::WriteAllText($keep, 'keep')
     Invoke-SetupProcess $Setup "/S /D=$dest"
     Confirm-SetupVersion $version
@@ -76,6 +121,7 @@ try {
         if ((Get-FileHash -LiteralPath (Join-Path $dest $name)).Hash -ne
             (Get-FileHash -LiteralPath (Join-Path $root $name)).Hash) { throw "Wrong installed $name" }
     }
+    Test-Downgrade
     $zip = Join-Path $work 'sample.zip'
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
     try {
@@ -94,7 +140,7 @@ try {
         if ($bytes.Length -ne 1 -or $bytes[0] -ne ($i % 251) -or
             [IO.File]::ReadAllText($p + ':Zone.Identifier') -cne $zone) { throw "Wrong output for $i" }
     }
-    Write-Output "Upgrade 3.3.1 to $version, reinstall, installed hashes and Mark of the Web PASS"
+    Write-Output "Upgrade 3.3.2 to $version, reinstall, installed hashes and Mark of the Web PASS"
 } finally {
     Uninstall-TestCopy
 }

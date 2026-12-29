@@ -7,15 +7,20 @@ if((Get-FileHash -LiteralPath '7zip-26.06-norar/7z.dll' -Algorithm SHA256).Hash 
  throw 'Unexpected 7z.dll. Rebuild the RAR-free engine with src/prepare.ps1.'
 }
 $bin=(Get-Item -Path 'llvm-mingw-20261215-msvcrt-x86_64/bin').FullName
-$sections=@('-ffunction-sections','-fdata-sections','-Wl,--gc-sections,--icf=safe')
-$includes=@('-Ilibdeflate-1.25','-Ibrotli-1.2.0/c/include','-Ilz4-1.10.0/lib','-Iyyjson-0.12.0/src')
+# 主程序和内嵌的菜单 DLL 都省略构建时间，便于与独立 CI 构建逐字节核对。
+$sections=@('-ffunction-sections','-fdata-sections','-Wl,--gc-sections,--icf=safe,--no-insert-timestamp')
+$brotli='brotli-1.2.1'
+$includes=@('-Ilibdeflate-1.25',"-I$brotli/c/include",'-Ilz4-1.10.0/lib','-Iyyjson-0.12.0/src')
 $sources=@('../src/zip_view.c','libdeflate-1.25/lib/crc32.c','libdeflate-1.25/lib/deflate_compress.c','libdeflate-1.25/lib/deflate_decompress.c',
  'libdeflate-1.25/lib/utils.c','libdeflate-1.25/lib/x86/cpu_features.c','yyjson-0.12.0/src/yyjson.c')
-$sources+=Get-ChildItem 'brotli-1.2.0/c/common/*.c','brotli-1.2.0/c/dec/*.c' -File | Select-Object -ExpandProperty FullName
+$brotliSources=Get-ChildItem "$brotli/c/common/*.c","$brotli/c/dec/*.c" -File | Select-Object -ExpandProperty FullName
+$sources+=$brotliSources
 $sources+=@('lz4','lz4frame','lz4hc','xxhash') | ForEach-Object {"lz4-1.10.0/lib/$_.c"}
 $buildTime=(Get-Item -LiteralPath $PSCommandPath).LastWriteTimeUtc
 $objects=foreach($source in $sources){
  $obj=[IO.Path]::GetFileNameWithoutExtension($source)+'.msvcrt.o'
+ # 不能复用旧解码器的同名目标文件，源码包中的时间戳可能早于本地缓存。
+ if($source -in $brotliSources){$obj="$brotli-$obj"}
  if(!(Test-Path $obj) -or (Get-Item $obj).LastWriteTimeUtc -lt $buildTime -or (Get-Item $source).LastWriteTime -gt (Get-Item $obj).LastWriteTime){
   $flags=@(if($source -eq '../src/zip_view.c'){'-fms-extensions'})
   # 让已有的 --gc-sections 也能移除静态库中未引用的编解码函数和表。
@@ -24,9 +29,11 @@ $objects=foreach($source in $sources){
  }
  $obj
 }
+# rcs 会保留本次清单以外的旧成员。每次都从当前目标文件组装静态库。
+if(Test-Path -LiteralPath './codecs-msvcrt.a'){Remove-Item -LiteralPath './codecs-msvcrt.a'}
 & "$bin/llvm-ar.exe" rcs codecs-msvcrt.a @objects
 if($LASTEXITCODE){throw "Cannot archive codecs"}
-$licenses=foreach($file in '7zip-26.06-norar/License.txt','libdeflate-1.25/COPYING','brotli-1.2.0/LICENSE','lz4-1.10.0/lib/LICENSE','yyjson-0.12.0/LICENSE'){
+$licenses=foreach($file in '7zip-26.06-norar/License.txt','libdeflate-1.25/COPYING',"$brotli/LICENSE",'lz4-1.10.0/lib/LICENSE','yyjson-0.12.0/LICENSE'){
  "----- $file -----"
  Get-Content -LiteralPath $file -Raw -Encoding utf8
 }
