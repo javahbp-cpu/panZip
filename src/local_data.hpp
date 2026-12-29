@@ -151,7 +151,8 @@ inline Stamp info(HANDLE h,bool single=true){
  return s;
 }
 inline HANDLE open(const P& path,bool removal=false){
- return CreateFileW(path.c_str(),GENERIC_READ|(removal?DELETE:0),removal?0:FILE_SHARE_READ,
+ P extended;if(path.native().size()>=MAX_PATH)extended=ioPath(path);
+ return CreateFileW((extended.empty()?path:extended).c_str(),GENERIC_READ|(removal?DELETE:0),removal?0:FILE_SHARE_READ,
                     nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
 }
 inline Stamp snapshot(const P& path){Handle h(open(path));return info(h);}

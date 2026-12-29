@@ -11,11 +11,11 @@ inline bool supported(const Archive& a){
 }
 inline P workspace(const P& file,const P& parent){
  auto key=updates::hex(updates::digest(utf8(lower(file.lexically_normal().wstring()))));
- return stagingPath(parent/(L".panZip-"+key.substr(0,24)+L".partial"),4);
+ return ioPath(parent/(L".panZip-"+key.substr(0,24)+L".partial"),4);
 }
 inline bool automatic(const Archive& a,const P& parent){
  if(!supported(a))return false;
- auto attr=GetFileAttributesW(parent.c_str());
+ auto attr=GetFileAttributesW(ioPath(parent).c_str());
  if(attr!=INVALID_FILE_ATTRIBUTES&&(attr&FILE_ATTRIBUTE_REPARSE_POINT))return false;
  return max(a.diskSize,a.bytes)>=bulkZipBytes||GetFileAttributesW(workspace(a.file,parent).c_str())!=INVALID_FILE_ATTRIBUTES;
 }
@@ -123,15 +123,15 @@ inline P run(const Archive& a,const P& parent,Progress& progress,menu::Action ou
  check(supported(a),L"断点续解仅适用于内置引擎可处理的普通 ZIP。");
  ArchiveLock source(a);
  auto mark=motw::source(a);
- fs::create_directories(parent);directory(parent);
+ auto folder=ioPath(parent);fs::create_directories(folder);directory(folder);
  size_t longest=0;
  for(const auto& entry:a.files)longest=max(longest,entry.name.size());
- P root=workspace(a.file,parent),data=stagingPath(root/L"data",longest),marker=root/L"task";
+ P root=workspace(a.file,parent),data=ioPath(root/L"data",longest),marker=root/L"task";
  string stamp=fingerprint(a);
  totalBytes=a.bytes;doneBytes=0;workers=0;
  progress.reused=0;progress.reusedBytes=0;progress.checking=false;
  checkpoint();
- if(!fs::exists(root))outputFiles::space(a.bytes,fs::space(parent).available);
+ if(!fs::exists(root))outputFiles::space(a.bytes,fs::space(folder).available);
  bool fresh=fs::create_directory(root);directory(root);
  // 独占清单锁跨进程生效。只在新建的空目录内创建清单。
  Handle lock(CreateFileW(marker.c_str(),GENERIC_READ|DELETE|(fresh?GENERIC_WRITE:0),0,nullptr,
@@ -152,10 +152,10 @@ inline P run(const Archive& a,const P& parent,Progress& progress,menu::Action ou
   string saved(stamp.size(),0);readExact(lock,saved.data(),DWORD(saved.size()));check(saved==stamp,changed);
  }
  diskTasks::Lease lease;
- lease.acquire(parent,a.bytes);
+ lease.acquire(folder,a.bytes);
  if(a.bytes>=bulkZipBytes){
   // 排队时由清单锁保护同一续解任务，轮到本任务后重新检查目录和剩余空间。
-  directory(parent);directory(root);
+  directory(folder);directory(root);
  }
  bool created=fs::create_directory(data);directory(data);
  check(!fresh||created,L"续解目录已变化，请更换保存位置。");
@@ -167,7 +167,7 @@ inline P run(const Archive& a,const P& parent,Progress& progress,menu::Action ou
   progress.checking=false;
  }
  outputFiles::SpaceGuard space;
- outputFiles::space(a.bytes-doneBytes.load()-partial.total,space.start(parent));
+ outputFiles::space(a.bytes-doneBytes.load()-partial.total,space.start(folder));
  decodeJob::run(a,pending,data,false,&partial,&space);
  space.admit(0,false,true);
  lease.release();

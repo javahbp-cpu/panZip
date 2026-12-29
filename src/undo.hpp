@@ -10,6 +10,12 @@ inline bool local(const P& path){
  return path.is_absolute()&&root.native().size()==3&&root.native()[1]==L':'&&
         GetDriveTypeW(root.c_str())==DRIVE_FIXED&&safePath(path.relative_path().wstring());
 }
+// 长源包的父目录可能带扩展前缀。清单仍只接受普通的本地固定盘绝对路径。
+inline P recordPath(const P& path){
+ auto& s=path.native();
+ if(s.size()>=7&&s.starts_with(L"\\\\?\\")&&s[5]==L':'&&s[6]==L'\\')return s.substr(4);
+ return path;
+}
 using fileIdentity::Stamp;
 using fileIdentity::open;
 using fileIdentity::info;
@@ -73,11 +79,11 @@ struct Pending{
  Session* session=current;
  size_t first=0;
  bool committed=false;
- Pending(const P& from,const P& dest){
+ Pending(const P& from,const P& target){
   if(!session||session->disabled)return;
   auto& items=session->record.items;first=items.size();
   try{
-   valid(local(dest));
+   auto dest=recordPath(target);valid(local(dest));
    auto add=[&](const P& target){
     session->bytes+=target.native().size()*2+68;
     valid(session->bytes<=localData::maxBytes&&items.size()<100000&&target.native().size()<=32767);
@@ -111,7 +117,7 @@ struct Pending{
    // 同名替换时 NTFS 可能沿用原件创建时间。只接受确认过的原件时间，文件 ID 等仍须匹配。
    if(!backup.empty()&&now.created==replacedCreation)item.stamp.created=now.created;
    valid(item.stamp.same(now,true));item.stamp=now;
-   if(!backup.empty()){item.backup=backup;item.original=snapshot(backup);}
+   if(!backup.empty()){item.backup=recordPath(backup);item.original=snapshot(backup);}
    committed=true;
   }catch(...){session->disable();}
  }
@@ -120,16 +126,17 @@ struct Pending{
 inline void parents(const P& path){
  valid(local(path));
  for(auto dir=path.parent_path();dir!=dir.root_path();dir=dir.parent_path()){
-  DWORD a=GetFileAttributesW(dir.c_str());
+  DWORD a=GetFileAttributesW(ioPath(dir).c_str());
   valid(a!=INVALID_FILE_ATTRIBUTES&&(a&FILE_ATTRIBUTE_DIRECTORY)&&!(a&FILE_ATTRIBUTE_REPARSE_POINT));
  }
 }
 inline bool renameLocked(HANDLE h,const P& target){
- auto bytes=DWORD(target.native().size()*sizeof(wchar_t));
+ auto path=ioPath(target);
+ auto bytes=DWORD(path.native().size()*sizeof(wchar_t));
  vector<unsigned char> buf(sizeof(FILE_RENAME_INFO)+bytes);
  auto name=reinterpret_cast<FILE_RENAME_INFO*>(buf.data());
  name->ReplaceIfExists=FALSE;name->FileNameLength=bytes;
- memcpy(name->FileName,target.c_str(),bytes);
+ memcpy(name->FileName,path.c_str(),bytes);
  return SetFileInformationByHandle(h,FileRenameInfo,name,DWORD(buf.size()))!=FALSE;
 }
 struct Result{unsigned removed=0,restored=0,kept=0;};

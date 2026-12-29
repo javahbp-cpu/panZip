@@ -26,7 +26,7 @@ struct Names{
   name.resize(name.size()-suffix.size());
   for(;;){
    checkpoint();
-   auto dest=numberedName(name,suffix,++next);
+   auto dest=fitName(name,suffix,++next);
    if(used.emplace(make_pair(parent,lower(dest)),1u).second)return dest;
   }
  }
@@ -60,7 +60,7 @@ struct Destinations{
    longest=max(longest,dest.size());
    if(dest!=e->name)renamed.emplace(e,std::move(dest));
   }
-  root=stagingPath(root,longest);
+  root=ioPath(root,longest);
  }
  P path(const Entry& e)const{
   auto it=renamed.find(&e);

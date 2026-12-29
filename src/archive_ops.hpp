@@ -1,30 +1,70 @@
 #pragma once
 struct Recovery{P path;size_t good=0,failed=0;};
+inline void recoverEntries(const Archive& a,const P& root,Recovery& r){
+ auto pending=root.parent_path()/L"checking";
+ totalBytes=a.bytes;doneBytes=0;workers=1;
+ auto supported=[](const Entry& e){
+  return !e.dir&&!e.enc&&e.offset!=UINT64_MAX&&e.hasCrc&&(e.method==L"Store"||e.method==L"Deflate");
+ };
+ // 预留原始名称。只有校验成功的条目才实际占用名称，坏条目不会挤掉下一份可恢复的文件。
+ archiveNames::Names names;
+ bool clashes=a.nameClashes||a.folderClashes;
+ if(clashes)for(auto& e:a.files){checkpoint();if(supported(e))names.reserve(e);}
+ ZipReader reader(a.file);
+ for(auto& e:a.files){
+  checkpoint();if(e.dir)continue;
+  if(!supported(e)){++r.failed;continue;}
+  bool stream=ZipReader::streaming(e);
+  const unsigned char* data=nullptr;
+  try{
+   if(stream){
+    // 大文件先在待打包目录外完成解码，校验失败时不让临时内容进入修复包。
+    ZipWriteQueue queue;ZipWritePacer pacer;pacer.start(root);
+    streamZipEntry(reader,e,pending,false,queue,pacer,nullptr);
+   }else data=reader.read(e);
+  }catch(const S& err){
+   if(!err.starts_with(L"CRC")&&!err.starts_with(L"解码失败")&&!err.starts_with(L"ZIP ")&&!err.starts_with(L"读取压缩包"))throw;
+   if(stream)fs::remove(pending);
+   ++r.failed;continue;
+  }
+  P output=root/(clashes?names.assign(e):e.name);
+  fs::create_directories(output.parent_path());
+  if(stream)check(MoveFileW(pending.c_str(),output.c_str()),L"无法保存已校验的文件。");
+  else{
+   Handle dest(CreateFileW(output.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
+   DWORD written=0;
+   check(dest.h!=INVALID_HANDLE_VALUE&&WriteFile(dest,data,DWORD(e.size),&written,nullptr)&&written==e.size,
+         L"无法写入已校验的文件，请检查权限和磁盘空间。");
+   setZipStamp(dest,e);doneBytes+=e.size;
+  }
+  ++r.good;
+ }
+}
+
 Recovery repairZip(P file,P parent){
  check(lower(file.extension().wstring())==L".zip",L"仅处理 ZIP 文件。");
  // 中央目录损坏时，7-Zip 仍可能返回完整的本地文件头。仅接受逐文件校验成功的数据。
- Archive a=inspectRaw(file,0,{},true);
- auto mark=motw::source(a);
- Recovery r;fs::create_directories(parent);Stage scratch(parent);P root=scratch.path/L"recovered";fs::create_directory(root);
- totalBytes=a.bytes;doneBytes=0;
- for(auto& e:a.files){
-  checkpoint();if(e.dir)continue;
-  if(e.enc||e.offset==UINT64_MAX||!e.hasCrc||(e.method!=L"Store"&&e.method!=L"Deflate")||
-   fs::exists(root/e.name)){r.failed++;continue;}
-  try{fastExtract(a,{&e},root,false);r.good++;}
-  catch(const S& err){
-   if(!err.starts_with(L"CRC")&&!err.starts_with(L"解码失败")&&!err.starts_with(L"ZIP ")&&!err.starts_with(L"读取压缩包"))throw;
-   r.failed++;
-  }
- }
+ file=ioPath(std::move(file));ArchiveLock source(file);
+ // 编号后最长路径可能增加。暂存、遍历和清理始终使用同一种扩展路径。
+ Recovery r;fs::create_directories(ioPath(parent));Stage scratch(extendedPath(parent));
+ P root=scratch.path/L"recovered";fs::create_directory(root);
+ string mark;
+ {
+  Archive a=inspectRaw(file,0,{},true);
+  mark=motw::source(a);
+  recoverEntries(a,root,r);
+ } // 打包前释放目录、重名表和解码缓冲。
  check(r.good,L"没有找到能通过 CRC 校验的文件。");
  // 仅给要保存的修复包继承来源，不重复标记用来重新打包的临时文件。
  P result=scratch.path/L"result"/L"checked.zip";fs::create_directory(result.parent_path());
- success(engine({L"a",L"-tzip",L"-mx=3",L"-bso0",L"--",result.wstring(),L"*"},false,root));
+ // 过长的目录不能作为子进程工作目录。内置写入器使用绝对路径，再由独立引擎校验结果。
+ vector<P> files;
+ for(auto& item:fs::directory_iterator(root)){checkpoint();files.push_back(item.path());}
+ check(!files.empty()&&zipWriter::create(files,result,3),L"无法创建修复包，请检查恢复文件的路径长度。");
  success(engine({L"t",L"-bso0",L"--",result.wstring()}));
  motw::apply(result.parent_path(),mark);
- r.path=uniqueName(parent/(file.stem().wstring()+L".recover.zip"),false);
- check(MoveFileW(result.c_str(),r.path.c_str()),L"无法保存修复结果。");return r;
+ r.path=availableName(parent,file.stem().native(),L".recover.zip");
+ check(MoveFileW(result.c_str(),ioPath(r.path).c_str()),L"无法保存修复结果。");return r;
 }
 S archiveComment(const Archive& a){
  ArchiveLock source(a);
@@ -101,7 +141,9 @@ P modify(const Archive& a,Edit op,vector<S> paths,P cwd={}){
  }
  names.clear();
  P parent=a.file.parent_path();
- Stage stage(parent);P copy=stage.path/a.file.filename();check(fs::copy_file(a.file,copy),L"无法创建工作副本。");checkpoint();
+ // 兼容引擎还会给工作副本追加临时后缀。不要让原包的长文件名挤占这段空间。
+ Stage stage(parent,32);P copy=stage.path/(L"work"+a.file.extension().wstring());
+ check(fs::copy_file(a.file,copy),L"无法创建工作副本。");checkpoint();
  // 没有文件修订号时，修改前还需核对副本中即将被删除或覆盖的条目。
  if(!a.sourceStamp||!a.sourceStamp->revision)verifyEdit(a,inspect(copy),Edit::Add,{});
  S command=op==Edit::Rename?L"rn":op==Edit::Delete?L"d":L"a";
@@ -113,13 +155,13 @@ P modify(const Archive& a,Edit op,vector<S> paths,P cwd={}){
  verifyEdit(a,verify,op,paths);
  // 写回前再次核对版本，原文件以独立备份保留。
  checkpoint();editable(a);
- P backup=uniqueName(parent/(a.file.filename().wstring()+L".bak"),false);
+ P backup=availableName(parent,a.file.filename().native(),L".bak");
  source.file.close(); // ReplaceFileW 需要删除原文件的权限。
- check(ReplaceFileW(a.file.c_str(),copy.c_str(),backup.c_str(),0,nullptr,nullptr),L"未能替换原包，请检查文件占用。\n"+backup.wstring());
+ check(ReplaceFileW(a.file.c_str(),copy.c_str(),ioPath(backup).c_str(),0,nullptr,nullptr),L"未能替换原包，请检查文件占用。\n"+backup.wstring());
  return backup;
 }
 P replaceText(const Archive& a,S name,const string& data){
- editable(a);check(safePath(name),L"文件名非法");Stage edit(fs::temp_directory_path(),0,true);auto file=edit.path/name;
+ editable(a);check(safePath(name),L"文件名非法");Stage edit(fs::temp_directory_path(),name.size(),true);auto file=edit.path/name;
  fs::create_directories(file.parent_path());ofstream out(file,ios::binary);out.write(data.data(),data.size());out.close();
  check(out.good(),L"无法保存临时文本。");return modify(a,Edit::Replace,{name},edit.path);
 }

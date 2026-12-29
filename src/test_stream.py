@@ -152,6 +152,30 @@ with TemporaryDirectory(dir=base/'build', prefix='zip-stream-') as tmp:
         for member in z.namelist():
             assert (target/'mixed'/member).read_bytes() == z.read(member)
     print('mixed Store, BZip2 and LZMA ZIP with resume PASS')
+    # A large failed item must never become a published (even zero-length) repair entry.
+    damaged = root/'recover-large.zip'
+    chunk = bytes(range(256)) * 4096
+    with zipfile.ZipFile(damaged, 'w') as z:
+        for file, method in [('broken.bin',zipfile.ZIP_STORED), ('BROKEN.bin',zipfile.ZIP_DEFLATED)]:
+            info = zipfile.ZipInfo(file)
+            info.compress_type = method
+            with z.open(info,'w') as out:
+                for _ in range(65):
+                    out.write(chunk)
+        z.writestr('empty', b'')
+    with damaged.open('r+b') as f:
+        f.seek(30 + len('broken.bin') + MiB)
+        f.write(b'X')
+    before = digest(damaged)
+    run('--repair', damaged, root/'repaired', native=False)
+    assert digest(damaged) == before
+    with zipfile.ZipFile(root/'repaired/recover-large.recover.zip') as z:
+        assert sorted(z.namelist()) == ['BROKEN.bin','empty'] and z.read('empty') == b''
+        with z.open('BROKEN.bin') as f:
+            for _ in range(65):
+                assert f.read(MiB) == chunk
+            assert not f.read(1)
+    print('Streaming ZIP repair skips bad CRC, keeps later name and empty file PASS')
     # Long first spans use the individual reader. The rest fit into shared read windows.
     tiny = root/'tiny.zip'
     with zipfile.ZipFile(tiny, 'w') as z:

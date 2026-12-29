@@ -271,6 +271,60 @@ with TemporaryDirectory(dir=base/'build') as tmp:
     call('--extract',recovered,root/'reopened')
     assert zone(root/'reopened/ok.txt').read_bytes()==internet
     print('selective CRC repair PASS')
+    # 省略中央目录时同样按本地头逐项恢复。损坏、加密或不支持的项不能占用好文件的名字。
+    rescue=root/'rescue.zip'
+    with zipfile.ZipFile(rescue,'w') as z, warnings.catch_warnings():
+        warnings.simplefilter('ignore',UserWarning)
+        z.writestr('report.txt',b'FLIP ME')
+        z.writestr('REPORT.txt',b'first')
+        z.writestr('report.txt',b'second',compress_type=zipfile.ZIP_DEFLATED)
+        z.writestr('report (2).txt',b'reserved')
+        z.writestr('docs',b'file')
+        z.writestr('docs/a.txt',b'a')
+        z.writestr('Docs/a.txt',b'b')
+        z.writestr('docs (2)/keep',b'keep')
+        z.writestr('unsupported',b'skip',compress_type=zipfile.ZIP_BZIP2)
+        end=z.start_dir
+    original=rescue.read_bytes().replace(b'FLIP ME',b'BAD CRC',1)
+    for kind,raw in [('full',original),('local',original[:end])]:
+        rescue.write_bytes(raw)
+        zone(rescue).write_bytes(internet)
+        target=root/('saved-'+kind)
+        call('--repair',rescue,target)
+        assert rescue.read_bytes()==raw
+        saved=target/'rescue.recover.zip'
+        assert list(target.iterdir())==[saved] and zone(saved).read_bytes()==internet
+        with zipfile.ZipFile(saved) as z:
+            actual={e.filename:z.read(e) for e in z.infolist() if not e.is_dir()}
+            assert z.testzip() is None and actual=={
+                'REPORT.txt':b'first','report (3).txt':b'second','report (2).txt':b'reserved',
+                'docs':b'file','docs (3)/a.txt':b'a','Docs (4)/a.txt':b'b','docs (2)/keep':b'keep'}
+    print('ZIP repair with and without central directory, CRC, duplicates, parents and origin PASS')
+    # 只有 Python 验证和清理时使用扩展路径。传给 panZip 的全是普通盘符路径。
+    with TemporaryDirectory(dir='\\\\?\\'+str(root)) as longdir:
+        disk=Path(longdir)
+        regular=Path(longdir[4:])
+        deep=Path('x'*130)/('y'*130)
+        leaf='a'*246+'🌱abc.txt'
+        with zipfile.ZipFile(disk/'long.zip','w') as z:
+            z.writestr(leaf,b'one')
+        zone(disk/'long.zip').write_bytes(internet)
+        for operation in ('--extract','--resume','--extract'):
+            call(operation,regular/'long.zip',regular/deep)
+        names={leaf,'a'*246+' (2).txt','a'*246+' (3).txt'}
+        assert {p.name for p in (disk/deep).iterdir()}==names
+        for p in (disk/deep).iterdir():
+            assert p.read_bytes()==b'one' and zone(p).read_bytes()==internet
+        packed=regular/deep/'packed.zip'
+        call('--pack',packed,regular/deep/leaf)
+        call('--test',packed)
+        zone(disk/deep/'packed.zip').write_bytes(internet)
+        call('--repair',packed,regular/deep/'out')
+        recovered=disk/deep/'out'/'packed.recover.zip'
+        assert zone(recovered).read_bytes()==internet
+        with zipfile.ZipFile(recovered) as z:assert z.read(leaf)==b'one'
+        assert not list(disk.rglob('.fz-*'))
+    print('Ordinary long paths, pack, test, repair, resume, UTF-16 numbering and cleanup PASS')
     multi=root/'volume.7z'
     subprocess.run([base/'build/7zip-26.06-norar/7z.exe','a','-v250k',multi,src],capture_output=True,check=True)
     first=root/'volume.7z.001'

@@ -8,6 +8,9 @@ struct File{
  WORD date=0,time=0,method=0;FILETIME stamp{};
 };
 inline bool collect(const vector<P>& files,vector<File>& items){
+ if(files.empty())return true;
+ // 从目录根开始使用扩展路径，保证深层子文件枚举和相对路径计算使用同一前缀。
+ auto parent=extendedPath(files.front()).parent_path();
  set<S> seen;
  auto add=[&](const P& path){
   checkpoint();
@@ -19,7 +22,7 @@ inline bool collect(const vector<P>& files,vector<File>& items){
   if(!dir){
    f.size=U(info.nFileSizeHigh)<<32|info.nFileSizeLow;
   }
-  auto name=path.lexically_relative(files.front().parent_path()).wstring();
+  auto name=path.lexically_relative(parent).wstring();
   check(safePath(name)&&seen.insert(lower(name)).second,L"压缩路径无效或有重名项目。");
   replace(name.begin(),name.end(),L'\\',L'/');
   f.name=utf8(name)+(dir?"/":"");
@@ -29,7 +32,8 @@ inline bool collect(const vector<P>& files,vector<File>& items){
   if(!FileTimeToLocalFileTime(&f.stamp,&local)||!FileTimeToDosDateTime(&local,&f.date,&f.time))f.date=33;
   items.push_back(std::move(f));return true;
  };
- for(auto& file:files){
+ for(auto& source:files){
+  auto file=extendedPath(source);
   if(!add(file))return false;
   if(items.back().attr&FILE_ATTRIBUTE_DIRECTORY)
    for(auto& item:fs::recursive_directory_iterator(file))if(!add(item.path()))return false;

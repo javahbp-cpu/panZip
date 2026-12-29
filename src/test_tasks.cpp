@@ -977,6 +977,45 @@ void testUndo(const P& root){
  auto restored=apply(recent());
  check(restored.restored==1&&fs::file_size(path)==6&&!fs::exists(backup)&&!fs::exists(dst/L".panZip-undo.tmp"),L"restore original");
  check(!ifstream(dst/L"edited:Zone.Identifier").good(),L"restore unmarked original");
+ {
+  Stage workspace(root,320);
+  auto folder=recordPath(workspace.path);
+  auto longFile=folder/(S(243,L'w')+L"\U0001F331123456.txt");
+  auto oldFile=folder/(S(243,L'w')+L".panZip.bak");
+  auto input=workspace.path/L"incoming";
+  ofstream(ioPath(longFile))<<"original";
+  for(bool extended:{false,true}){
+   if(extended)ofstream(ioPath(oldFile))<<"older";
+   auto expectedBackup=extended?folder/(S(240,L'w')+L" (2).panZip.bak"):oldFile;
+   ofstream(input)<<"new";
+   ofstream(P(motw::streamPath(input)),ios::binary)<<"[ZoneTransfer]\r\nZoneId=3\r\n";
+   auto dest=extended?ioPath(longFile):longFile;
+   {
+    Session log(L"long.zip");
+    auto saved=outputFiles::save(one,input,dest,[&](const auto& conflict){
+     check(conflict.canReplace&&conflict.path==dest,L"long replacement prompt");
+     return outputFiles::Replace;
+    });
+    check(saved==dest&&!log.disabled,L"long replacement record");
+   }
+   auto journalData=recent();auto record=Record::decode(journalData);
+   check(record.items.size()==1&&record.items[0].dest==longFile&&record.items[0].backup==expectedBackup&&
+         fs::file_size(ioPath(expectedBackup))==8&&fs::file_size(ioPath(longFile))==3&&
+         ifstream(P(motw::streamPath(longFile))).good(),L"long backup, shortened name and mark");
+   auto outcome=apply(journalData);
+   check(outcome.restored==1&&!outcome.kept&&fs::file_size(ioPath(longFile))==8&&
+         !fs::exists(ioPath(expectedBackup))&&!ifstream(P(motw::streamPath(longFile))).good(),L"long undo restores unmarked original");
+   if(extended)check(fs::file_size(ioPath(oldFile))==5,L"preserve older backup");
+  }
+  fs::create_directory(input);
+  auto branch=S(194,L'x');
+  fs::create_directory(input/branch);ofstream(input/branch/L"deep.txt")<<"data";
+  auto dest=folder/L"long-tree";
+  {Session log(L"tree.zip");outputFiles::save(one,input,dest,{});}
+  auto outcome=apply(recent());
+  check(outcome.removed==1&&!outcome.kept&&!fs::exists(dest),L"undo deep descendants");
+  cout<<"Long replacement, backup, restore, nested undo and origin PASS"<<endl;
+ }
  for(int attempt=0;attempt<64;attempt++){
   bool swapped=false;
   auto sum=[&](){Handle h(fileIdentity::open(path));return fileIdentity::checksum(h,6);};
@@ -1149,6 +1188,22 @@ void testImplicitFolders(const P& root){
  cout<<"Implicit ZIP, ZIPX, JAR, 7Z and TAR directories, full extraction, drag, selection and origin PASS"<<endl;
 }
 void testExactArchiveNames(const P& root){
+ {
+  Stage dir(root,340);
+  auto file=undo::recordPath(dir.path)/(S(251,L'w')+L".zip");
+  S entry=S(230,L'f')+L".txt";
+  writeTestEntries(ioPath(file),{{"old.txt","original"},{utf8(entry),"hi"}});
+  auto backup=modify(inspect(file),Edit::Rename,{L"old.txt",L"new.txt"});
+  auto contains=[](const Archive& a,const S& name,U size){
+   return any_of(a.files.begin(),a.files.end(),[&](const Entry& e){return e.name==name&&e.size==size;});
+  };
+  check(backup.filename().native().size()<=255&&backup.extension()==L".bak"&&
+        contains(inspect(backup),L"old.txt",8)&&contains(inspect(file),L"new.txt",8),L"long archive rename and backup");
+  auto second=replaceText(inspect(file),entry,"after");
+  check(second!=backup&&contains(inspect(second),entry,2)&&contains(inspect(file),entry,5)&&
+        contains(inspect(backup),L"old.txt",8),L"long archive writeback and numbered backup");
+  cout<<"Long archive rename, text writeback and both backups PASS"<<endl;
+ }
  Stage tmp(root);
  auto file=tmp.path/L"case.zipx";
  writeTestEntries(file,{{"Docs/",""},{"Docs/normal.txt","2"},{"docs/left.txt","3"},

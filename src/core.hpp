@@ -334,30 +334,37 @@ S archiveSuffix(const P& path){
  }
  return ext;
 }
-// 包内重名和目标目录重名共用编号规则。给编号、扩展名留出空间，避免截断 UTF-16 代理对。
-S numberedName(wstring_view stem,wstring_view suffix,unsigned index){
- auto number=L" ("+to_wstring(index)+L")";
+// 文件操作需要时使用 Windows 扩展路径。对话框、返回值和撤销记录保留原路径。
+inline P extendedPath(P path){
+ if(path.native().starts_with(L"\\\\?\\")||path.native().starts_with(L"\\\\.\\"))return path;
+ S full=(path.is_absolute()?path:fs::absolute(path)).lexically_normal().native();
+ return full.starts_with(L"\\\\")?L"\\\\?\\UNC\\"+full.substr(2):L"\\\\?\\"+full;
+}
+inline P ioPath(P path,size_t childLength=0){
+ if(path.native().size()+childLength+1<MAX_PATH-12)return path;
+ return extendedPath(std::move(path));
+}
+// 保留后缀和可选编号。Windows 文件名上限为 255 个 UTF-16 单元，避免截断代理对。
+S fitName(wstring_view stem,wstring_view suffix,unsigned index=1){
+ S number;
+ if(index>1)number=L" ("+to_wstring(index)+L")";
  check(number.size()+suffix.size()<255,L"重名文件的扩展名过长，请单独提取。");
  auto length=min(stem.size(),255-number.size()-suffix.size());
  if(length&&IS_HIGH_SURROGATE(stem[length-1]))--length;
  S result(stem.substr(0,length));result+=number;result+=suffix;return result;
 }
-P uniqueName(const P& p,bool folder){
- if(!fs::exists(p))return p;
- S name=p.filename().wstring(),suffix=folder?L"":archiveSuffix(p);
- name.resize(name.size()-suffix.size());
- for(unsigned i=2;i<=9999;i++){
-  P next=p.parent_path()/numberedName(name,suffix,i);
-  if(!fs::exists(next))return next;
+P availableName(const P& parent,wstring_view stem,wstring_view suffix,unsigned first=1){
+ for(unsigned i=first;i<=9999;i++){
+  P next=parent/fitName(stem,suffix,i);
+  if(!fs::exists(ioPath(next)))return next;
  }
  throw S(L"目标目录重名文件太多");
 }
-// 只给内部工作区使用扩展路径，避免临时目录的额外长度导致本来能放下的条目失败。
-inline P stagingPath(P path,size_t childLength=0){
- if(path.native().size()+childLength+1<MAX_PATH-12||path.native().starts_with(L"\\\\?\\")||
-    path.native().starts_with(L"\\\\.\\"))return path;
- S full=(path.is_absolute()?path:fs::absolute(path)).lexically_normal().native();
- return full.starts_with(L"\\\\")?L"\\\\?\\UNC\\"+full.substr(2):L"\\\\?\\"+full;
+P uniqueName(const P& p,bool folder){
+ if(!fs::exists(ioPath(p)))return p;
+ S name=p.filename().wstring(),suffix=folder?L"":archiveSuffix(p);
+ name.resize(name.size()-suffix.size());
+ return availableName(p.parent_path(),name,suffix,2);
 }
 #include "output_names.hpp"
 #include "private_temp.hpp"
@@ -365,7 +372,7 @@ struct Stage{
  P path;
  Stage(P parent,size_t childLength=0,bool restricted=false){
   GUID id;check(SUCCEEDED(CoCreateGuid(&id)),L"无法分配临时目录");wchar_t key[48];StringFromGUID2(id,key,48);
-  path=stagingPath(parent/(S(L".fz-")+key),childLength);check(restricted?privateTemp::create(path):fs::create_directory(path),L"无法创建临时目录");
+  path=ioPath(parent/(S(L".fz-")+key),childLength);check(restricted?privateTemp::create(path):fs::create_directory(path),L"无法创建临时目录");
  }
  ~Stage(){
   if(path.empty())return;
@@ -462,7 +469,7 @@ Archive readArchiveDirectory(const P& file,unsigned parts,int cp,Key key,BrowseP
 }
 Archive inspect(P file,int cp=0,Key key={},BrowsePage* page=nullptr){
  unsigned parts=0;
- file=volumes::resolve(file,&parts);
+ file=volumes::resolve(ioPath(std::move(file)),&parts);
  ArchiveLock source(file);
  auto a=readArchiveDirectory(file,parts,cp,std::move(key),page);
  auto stamp=source.stamp();
@@ -793,10 +800,13 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  outputFiles::SpaceGuard diskSpace;auto space=test?nullptr:&diskSpace;
  diskTasks::Lease lease;
  if(!test){
-  fs::create_directories(parent);
+  auto folder=ioPath(parent);fs::create_directories(folder);
   // 兼容引擎可能停在密码对话框。等待用户输入期间不占住其他任务的写入机会。
-  if(sum>=bulkZipBytes&&!prompt())lease.acquire(parent,sum);
-  outputFiles::space(sum,diskSpace.start(parent));stage=make_unique<Stage>(parent,longest);temp=stage->path;
+  if(sum>=bulkZipBytes&&!prompt())lease.acquire(folder,sum);
+  outputFiles::space(sum,diskSpace.start(folder));
+  // 多级目录逐层编号后路径可能更长，发布和清理时也要能遍历整棵暂存树。
+  if(a.nameClashes||a.folderClashes)folder=extendedPath(std::move(folder));
+  stage=make_unique<Stage>(folder,longest);temp=stage->path;
   mark=motw::source(a,parts);
  }
  // 整包测试不写文件，特殊方法交给兼容引擎一次校验，无需逐项启动。
@@ -856,13 +866,13 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions 
  if(options.volumeMiB)args.push_back(L"-v"+to_wstring(options.volumeMiB)+L"m");
  if(!options.volumeMiB)dest=uniqueName(dest,false);
  unique_ptr<Stage> stage;
- if(!advanced)stage=make_unique<Stage>(dest.parent_path());
+ if(!advanced)stage=make_unique<Stage>(dest.parent_path(),dest.filename().native().size()+(options.volumeMiB?4:0));
  P tmp=advanced?dest:stage->path/dest.filename();
  args.insert(args.end(),{L"--",tmp.wstring()});
  for(auto& p:files){
-  if(fs::is_directory(p)){
-   S root=lower(fs::weakly_canonical(p).wstring())+L"\\";
-   check(!lower(fs::weakly_canonical(dest).wstring()).starts_with(root),L"请将压缩包保存在源文件夹之外。");
+  if(fs::is_directory(ioPath(p))){
+   S root=lower(fs::weakly_canonical(extendedPath(p)).wstring())+L"\\";
+   check(!lower(fs::weakly_canonical(extendedPath(dest)).wstring()).starts_with(root),L"请将压缩包保存在源文件夹之外。");
   }
   args.push_back(L".\\"+p.filename().wstring());
  }
@@ -895,11 +905,11 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions 
   // 整组分卷只移动一次，避免部分卷发布或和同名旧卷混在一起。
   P first=tmp.filename().wstring()+L".001";
   check(fs::is_regular_file(stage->path/first),L"没有生成首卷。");
-  auto folder=uniqueName(dest.parent_path()/(dest.filename().wstring()+L" 分卷"),true);
-  check(MoveFileW(stage->path.c_str(),folder.c_str()),L"无法保存分卷。");
+  auto folder=uniqueName(dest.parent_path()/fitName(dest.filename().native(),L" 分卷"),true);
+  check(MoveFileW(stage->path.c_str(),ioPath(folder).c_str()),L"无法保存分卷。");
   stage->path.clear();return folder/first;
  }
- check(MoveFileW(tmp.c_str(),dest.c_str()),L"保存压缩包失败");return dest;
+ check(MoveFileW(tmp.c_str(),ioPath(dest).c_str()),L"保存压缩包失败");return dest;
 }
 P quickPack(const vector<P>& files,bool seven,bool tarGz=false){
  check(!files.empty(),L"请选择文件。");

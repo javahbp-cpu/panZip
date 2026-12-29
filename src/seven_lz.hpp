@@ -169,14 +169,16 @@ public:
   return node-(1u<<Bits);
  }
  Word direct(unsigned bits){
-  Word n=0;
+  // 距离的高位不更新概率表。把区间和编码值留在局部变量中，补字节仍由 next 检查边界。
+  Word n=0,w=width,c=code;
   while(bits--){
-   width>>=1;
-   unsigned b=code>=width;
-   if(b)code-=width;
-   n=(n<<1)|b;normalize();
+   w>>=1;
+   unsigned b=c>=w;
+   c=b?c-w:c;
+   n=2*n+b;
+   if(w<(1u<<24)){w<<=8;c=(c<<8)|next();}
   }
-  return n;
+  width=w;code=c;return n;
  }
  unsigned reverse(Prob* probs,unsigned bits){
   unsigned node=1,result=0;
