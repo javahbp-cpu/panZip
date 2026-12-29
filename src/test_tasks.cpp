@@ -32,7 +32,7 @@ void testLogo(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.3.0"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.3.1"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -80,7 +80,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"2.8.0",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"3.3.0",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -447,9 +447,15 @@ void testExplorerJobs(const P& root){
  for(S arg:{L"/here",L"/folder",L"/unpack"}){
   auto out=dir/arg.substr(1);fs::create_directory(out);
   fs::copy_file(dir/L"月报.zip",out/L"数据.zip");
+  const string mark="[ZoneTransfer]\r\nZoneId=3\r\n";
+  ofstream(out/L"数据.zip:Zone.Identifier",ios::binary)<<mark;
   run(arg,out/L"数据.zip");
   auto result=(arg==L"/folder"?out/L"数据":out)/L"月报.csv";
-  check(fs::file_size(result)==3&&!resumable,L"shell output");
+  auto marked=[&]{
+   ifstream in(P(result.native()+L":Zone.Identifier"),ios::binary);
+   return string(istreambuf_iterator<char>(in),{})==mark;
+  };
+  check(fs::file_size(result)==3&&marked()&&!resumable,L"shell output and Windows zone");
   // 先在重名对话框取消，模拟同目录内已有进度，再通过真实右键参数继续。
   auto archive=inspect(out/L"数据.zip");
   auto mode=menu::parse(arg);
@@ -460,7 +466,7 @@ void testExplorerJobs(const P& root){
   cancelTask=false;
   fs::rename(mode==menu::Folder?result.parent_path():result,out/L"first");
   run(arg,archive.file);
-  check(resumable&&savedProgress.reused==1&&fs::file_size(result)==3&&
+  check(resumable&&savedProgress.reused==1&&fs::file_size(result)==3&&marked()&&
         !fs::exists(resumeZip::workspace(archive.file,out)),L"automatic shell resume");
  }
  win=CreateDialogW(appInst,MAKEINTRESOURCEW(110),nullptr,shellTaskProc);
@@ -656,7 +662,9 @@ void testUndo(const P& root){
  auto src=root/L"undo-src",dst=root/L"undo-output";
  fs::create_directories(src/L"子目录");fs::create_directory(dst);
  for(auto file:{L"unchanged",L"edited",L"linked",L"swapped",L"子目录/keep"})ofstream(src/file)<<"original";
- auto tree=inspect(pack({src},root/L"undo.zip"));
+ auto packed=pack({src},root/L"undo.zip");
+ ofstream(root/L"undo.zip:Zone.Identifier",ios::binary)<<"[ZoneTransfer]\r\nZoneId=3\r\n";
+ auto tree=inspect(packed);
  auto recent=[](){return localData::load(journal());};
  auto run=[&](){Session log(tree.file.filename().native());return unpack(tree,dst);};
  auto fresh=run();auto first=recent();
@@ -676,7 +684,9 @@ void testUndo(const P& root){
  try{apply(first);}catch(const S&){rejected=true;}
  check(rejected&&recent()==second&&fs::exists(b)&&fs::exists(c),L"journal replaced before confirmation");
  undo::apply(second,true);check(recent().empty()&&fs::exists(c),L"forget only");
- auto one=inspect(pack({src/L"edited"},root/L"replace.zip"));
+ auto replace=pack({src/L"edited"},root/L"replace.zip");
+ ofstream(root/L"replace.zip:Zone.Identifier",ios::binary)<<"[ZoneTransfer]\r\nZoneId=3\r\n";
+ auto one=inspect(replace);
  auto path=dst/L"edited",backup=dst/L"edited.panZip.bak";
  ofstream(path)<<"before";
  auto overwrite=[&](){
@@ -684,8 +694,10 @@ void testUndo(const P& root){
   return unpack(one,dst,false,{},false,false,{},menu::Smart,[](auto&){return outputFiles::Replace;});
  };
  check(overwrite()==path&&fs::file_size(path)==8&&fs::file_size(backup)==6,L"backup on replace");
+ check(ifstream(dst/L"edited:Zone.Identifier").good()&&!ifstream(dst/L"edited.panZip.bak:Zone.Identifier").good(),L"mark only replacement");
  auto restored=apply(recent());
  check(restored.restored==1&&fs::file_size(path)==6&&!fs::exists(backup)&&!fs::exists(dst/L".panZip-undo.tmp"),L"restore original");
+ check(!ifstream(dst/L"edited:Zone.Identifier").good(),L"restore unmarked original");
  for(int attempt=0;attempt<64;attempt++){
   bool swapped=false;
   auto sum=[&](){Handle h(fileIdentity::open(path));return fileIdentity::checksum(h,6);};
@@ -709,6 +721,38 @@ void testUndo(const P& root){
  check(rejected&&fs::file_size(path)==8,L"reject corrupt journal");
  fs::remove(journal());
  cout<<"Undo, changed files, hardlinks, restore, stale and corrupt records PASS"<<endl;
+}
+void testOrigin(const P& root){
+ auto dir=root/L"来源标记",out=dir/L"out";
+ fs::create_directory(dir);
+ auto src=dir/L"report.txt";ofstream(src)<<"data";
+ auto zip=pack({src},dir/L"download.zip");
+ const string mark="[ZoneTransfer]\r\nZoneId=3\r\n";
+ ofstream(dir/L"download.zip:Zone.Identifier",ios::binary)<<mark;
+ auto a=inspect(zip);
+ auto path=unpack(a,out,false,{},true,false,[&](P stage){
+  check(SetFileAttributesW((stage/src.filename()).c_str(),FILE_ATTRIBUTE_READONLY),L"set readonly");
+ });
+ check((GetFileAttributesW(path.c_str())&FILE_ATTRIBUTE_READONLY)&&
+       fs::file_size(out/L"report.txt:Zone.Identifier")==mark.size(),L"readonly output and zone");
+ check(SetFileAttributesW(path.c_str(),FILE_ATTRIBUTE_NORMAL),L"reset readonly");
+ // 来源流被占用时，同名已存在的文件必须保持不变。
+ Handle blocked;bool stopped=false;
+ try{unpack(a,out,false,{},false,false,[&](P stage){
+  blocked.h=CreateFileW((stage/L"report.txt:Zone.Identifier").c_str(),GENERIC_WRITE,FILE_SHARE_DELETE,
+                        nullptr,CREATE_NEW,0,nullptr);
+  check(blocked.h!=INVALID_HANDLE_VALUE,L"lock zone stream");
+ });}catch(const S& msg){stopped=msg.find(L"来源标记")!=S::npos;}
+ blocked.close();
+ check(stopped&&!fs::exists(out/L"report (2).txt"),L"no unmarked output on stream failure");
+ // 模拟检查期间出现硬链接。不能写入外部链接，也不能把未标记的文件放入输出目录。
+ bool rejected=false;
+ auto linked=dir/L"linked";
+ try{unpack(a,out,false,{},false,false,[&](P stage){fs::create_hard_link(stage/src.filename(),linked);});}
+ catch(const S&){rejected=true;}
+ check(rejected&&fs::exists(linked)&&!fs::exists(dir/L"linked:Zone.Identifier")&&
+       !fs::exists(out/L"report (2).txt"),L"refuse linked zone target");
+ cout<<"Mark of the Web: compatibility engine, read-only output and links PASS"<<endl;
 }
 void testExtraction(const P& root){
  using namespace outputFiles;
@@ -878,6 +922,7 @@ int wmain(int argc,wchar_t** argv){
   }
   testExplorerJobs(stage.path);
   testPacking(stage.path);
+  testOrigin(stage.path);
   testExtraction(stage.path);
   testUndo(stage.path);
   testComparison(stage.path);

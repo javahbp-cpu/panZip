@@ -33,9 +33,12 @@ with TemporaryDirectory(dir=base/'build', prefix='archive-diff-') as temp:
     out = root/'结果'
     run('--delta', old, old, out)
     assert not out.exists()
+    mark = b'[ZoneTransfer]\r\nZoneId=4\r\n'
+    Path(str(new) + ':Zone.Identifier').write_bytes(mark)
     run('--delta', old, new, out)
     for name, content in [('a.txt', b'ABC'), ('d/e', b'new')]:
         assert (out/'新版'/name).read_bytes() == content
+        assert Path(str(out/'新版'/name) + ':Zone.Identifier').read_bytes() == mark
     assert not (out/'新版/项目').exists() and not (out/'新版/c').exists()
     (out/'新版/a.txt').write_bytes(b'user')
     run('--delta', old, new, out)

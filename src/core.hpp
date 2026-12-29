@@ -638,14 +638,15 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
   }
  }
  check(!a.locked||gui,L"加密目录需要在图形界面中输入密码。");
- if(menu::part(a.file).number)volumes::resolve(a.file);
+ unsigned parts=1;
+ if(menu::part(a.file).number)volumes::resolve(a.file,&parts);
  vector<const Entry*> list;U sum=0;
  if(subset.empty()){for(auto& e:a.files)list.push_back(&e);}
  else for(int i:subset)list.push_back(&a.files.at(i));
  for(auto e:list)sum+=e->size;
  totalBytes=sum;doneBytes=0;workers=0;
  auto prompt=[&]{return gui&&!a.key&&(a.locked||any_of(list.begin(),list.end(),[](auto e){return e->enc;}));};
- unique_ptr<Stage> stage;P temp;
+ unique_ptr<Stage> stage;P temp;string mark;
  diskTasks::Lease lease;
  if(!test){
   fs::create_directories(parent);
@@ -656,6 +657,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
          L"压缩包已被其他程序改动，请重新打开。");
   }
   outputFiles::space(sum,fs::space(parent).available);stage=make_unique<Stage>(parent);temp=stage->path;
+  mark=motw::source(a,parts);
  }
  bool useEngine=false;
  if(a.rar||(a.seven&&!compat))streamExtract(a,list,temp,test);
@@ -687,7 +689,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  checkpoint();if(test)return {};
  if(scanBeforePublish)scanBeforePublish(temp);
  checkpoint();
- return publishTree(a,parent,temp,output,ask,subset.empty());
+ return publishTree(a,parent,temp,mark,output,ask,subset.empty());
 }
 #include "compare.hpp"
 #include "zip_writer.hpp"

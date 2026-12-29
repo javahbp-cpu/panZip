@@ -36,6 +36,8 @@ with tempfile.TemporaryDirectory(dir=base / 'build') as work:
         for n in range(2200):
             z.writestr(f'资料/{n}.bin', bytes([n % 251]) * 32768,
                        ZIP_DEFLATED if n % 4 else ZIP_STORED)
+    mark = b'[ZoneTransfer]\r\nZoneId=3\r\n'
+    Path(str(archive) + ':Zone.Identifier').write_bytes(mark)
     args = ['--threads=1', '--resume', archive, dest]
     # Kill only our own CLI child after some output is on disk.
     with subprocess.Popen([binary, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
@@ -72,6 +74,8 @@ with tempfile.TemporaryDirectory(dir=base / 'build') as work:
     os.utime(archive, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
     assert '已改变' in run(*args, ok=False)
     archive.write_bytes(original)
+    # Replacing the ZIP also removed its named streams. Restore the original source metadata.
+    Path(str(archive) + ':Zone.Identifier').write_bytes(mark)
     os.utime(archive, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
     cached.write_bytes(b'X' * cached.stat().st_size)
     (data / '资料/3.bin').write_bytes(b'truncated')
@@ -83,6 +87,9 @@ with tempfile.TemporaryDirectory(dir=base / 'build') as work:
     assert 'zip_workers=4' in result and 10 < reused < 2200, result
     output = dest / (archive.stem + ' (2)')
     assert (output / '资料/2.bin').stat().st_ino == identity
+    for name in ['资料/1.bin', '资料/2.bin', 'empty']:
+        assert Path(str(output / name) + ':Zone.Identifier').read_bytes() == mark
+    assert not Path(str(existing / 'mine.txt') + ':Zone.Identifier').exists()
     assert not partial.exists() and (existing / 'mine.txt').read_bytes() == b'keep'
     verify(archive, output)
     print(f'interrupt, lock, CRC, size, links, changed ZIP, collision PASS ({reused} reused)')

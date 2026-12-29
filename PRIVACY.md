@@ -8,6 +8,8 @@ panZip 在本机读取、搜索和解压文件。程序不向项目维护者发�
 
 **本机数据**　只有主动保存的密码才写入当前用户的 Windows 凭据管理器。可在密码管理窗口删除。复制密码会写入系统剪贴板。解压进度和临时文件保存在本地。
 
+**文件来源**　从 3.3.1 起，解压文件和修复后的 ZIP 在支持命名流的磁盘上继承原包的 Windows 来源标记（Zone.Identifier）。标记可能包含下载网址和来源页网址。panZip 在本机复制标记，不访问其中的网址。
+
 **撤销解压**　窗口或右键解压后，panZip 用当前 Windows 账户加密保存最近一次可撤销操作的包名、输出路径和文件属性。记录位于 %LOCALAPPDATA%\panZip\last-extraction.dat。选择「工具 → 撤销上次解压 → 仅清除记录」可删除它。替换时保留的 .bak 原件放在目标文件旁，清除记录不会删除原件。
 
 **文件名索引**　跨压缩包搜索默认不保存索引。勾选「保存文件名索引」后，程序将最近一次搜索的文件夹、压缩包路径、文件属性和包内文件名、大小、序号加密保存到 %LOCALAPPDATA%\panZip\search-index.dat。加密包、分卷包和文件正文不写入索引。点「清除索引」即可删除。程序不会在后台扫描。
@@ -25,6 +27,8 @@ panZip processes archives and searches locally. It sends no archive contents, fi
 The main window checks GitHub for updates over HTTPS on startup and every 30 minutes by default. GitHub and its download providers receive the IP address, requested path and a user agent with the panZip version. The executable downloads only after confirmation. Turn off **工具 → 自动检查更新** to stop scheduled checks. Shell and command-line archive tasks skip update checks. See the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 Explicitly saved passwords use Windows Credential Manager. You can remove them in the password manager. Copying a password puts it on the system clipboard. Temporary files and extraction progress stay on the device.
+
+**File origin.** Starting with 3.3.1, extracted files and repaired ZIP archives inherit the original archive's Windows Mark of the Web on file systems that support named streams. The `Zone.Identifier` stream can include download and referrer URLs. panZip copies this metadata locally without contacting those URLs.
 
 **Undo extraction.** The app encrypts the latest eligible extraction record with Windows Data Protection for the current user. It stores the archive name, output paths and file metadata in %LOCALAPPDATA%\panZip\last-extraction.dat. Choose **工具 → 撤销上次解压 → 仅清除记录** to clear it. Original files backed up during replacement remain alongside the extracted files with a .bak extension.
 

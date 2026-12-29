@@ -120,10 +120,12 @@ struct Pending{
    }
   }catch(...){session->disable();checkpoint();}
  }
- void commit(const P& backup={})noexcept{
+ void commit(const P& backup={},U replacedCreation=0)noexcept{
   if(!session||session->disabled)return;
   try{
    auto& item=session->record.items.at(first);auto now=snapshot(item.dest);
+   // 同名替换时 NTFS 可能沿用原件创建时间。只接受确认过的原件时间，文件 ID 等仍须匹配。
+   if(!backup.empty()&&now.created==replacedCreation)item.stamp.created=now.created;
    valid(item.stamp.same(now,true));item.stamp=now;
    if(!backup.empty()){item.backup=backup;item.original=snapshot(backup);}
    committed=true;

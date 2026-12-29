@@ -4,6 +4,7 @@ Recovery repairZip(P file,P parent){
  check(lower(file.extension().wstring())==L".zip",L"仅处理 ZIP 文件。");
  // 中央目录损坏时，7-Zip 仍可能返回完整的本地文件头。仅接受逐文件校验成功的数据。
  Archive a=inspectRaw(file,0,{},true);
+ auto mark=motw::source(a);
  Recovery r;fs::create_directories(parent);Stage scratch(parent);P root=scratch.path/L"recovered";fs::create_directory(root);
  totalBytes=a.bytes;doneBytes=0;
  for(auto& e:a.files){
@@ -17,9 +18,11 @@ Recovery repairZip(P file,P parent){
   }
  }
  check(r.good,L"没有找到能通过 CRC 校验的文件。");
- P result=scratch.path/L"checked.zip";
+ // 仅给要保存的修复包继承来源，不重复标记用来重新打包的临时文件。
+ P result=scratch.path/L"result"/L"checked.zip";fs::create_directory(result.parent_path());
  success(engine({L"a",L"-tzip",L"-mx=3",L"-bso0",L"--",result.wstring(),L"*"},false,root));
  success(engine({L"t",L"-bso0",L"--",result.wstring()}));
+ motw::apply(result.parent_path(),mark);
  r.path=uniqueName(parent/(file.stem().wstring()+L".recover.zip"),false);
  check(MoveFileW(result.c_str(),r.path.c_str()),L"无法保存修复结果。");return r;
 }

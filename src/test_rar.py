@@ -179,8 +179,11 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
         header = block(bytes([2, 2, len(stream), 4, 3, 32]) + struct.pack('<I', zlib.crc32(b'ABA')) +
                        vint(128 + version) + bytes([0, 1, 97]))
         arc.write_bytes(begin + header + stream + end)
+        mark = b'[ZoneTransfer]\r\nZoneId=3\r\n'
+        Path(str(arc) + ':Zone.Identifier').write_bytes(mark)
         run('--extract', arc, root/str(version))
         assert (root/str(version)/'a').read_bytes() == b'ABA'
+        assert Path(str(root/str(version)/'a') + ':Zone.Identifier').read_bytes() == mark
     print('RAR5 64/80 distance symbols PASS')
     for count in (0, 1, 63, 64, 65, 511, 512, 513, 65537):
         data = bytes(i % 251 for i in range(count))

@@ -1,5 +1,6 @@
 #pragma once
 #include "undo.hpp"
+#include "motw.hpp"
 namespace outputFiles {
 enum Decision{Cancel,Keep,Skip,Replace};
 struct Conflict{
@@ -62,7 +63,7 @@ inline P save(const Archive& a,const P& from,P dest,const Ask& ask){
      check(undo::renameLocked(locked,dest),L"替换未完成，原件保留在\n"+backup.native());
      throw S(L"替换未完成，原件已还原。");
     }
-    locked.close();pending.commit(backup);
+    locked.close();pending.commit(backup,original.created);
    }else check(MoveFileExW(from.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING),L"无法替换文件，请检查文件是否正在使用。");
    return dest;
   }
@@ -74,8 +75,11 @@ inline P save(const Archive& a,const P& from,P dest,const Ask& ask){
  pending.commit();return dest;
 }
 } // namespace outputFiles
-inline P publishTree(const Archive& a,const P& parent,const P& temp,menu::Action output,
+inline P publishTree(const Archive& a,const P& parent,const P& temp,string_view mark,menu::Action output,
                      const outputFiles::Ask& ask={},bool full=true){
+ // 整棵暂存树（包括续解时复用的文件）先写入来源标记，再记录撤销信息或移动任一结果。
+ motw::apply(temp,mark);
+ checkpoint();
  auto it=fs::directory_iterator(temp);check(it!=fs::directory_iterator{},L"压缩包中没有能提取的内容。");
  P from=it->path();bool single=++it==fs::directory_iterator{};
  if(output==menu::Here){

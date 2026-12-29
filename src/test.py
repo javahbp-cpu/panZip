@@ -9,6 +9,10 @@ def call(*args,ok=True):
     assert (p.returncode==0 if ok else p.returncode==1),(args,p.returncode,p.stderr.decode('utf-16le',errors='replace'))
 def contents(root):
     return {p.relative_to(root):p.read_bytes() if p.is_file() else None for p in root.rglob('*')}
+def zone(path):
+    return Path(str(path)+':Zone.Identifier')
+internet=b'[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.invalid/test\r\n'
+restricted=b'[ZoneTransfer]\r\nZoneId=4\r\n'
 with TemporaryDirectory(dir=base/'build') as tmp:
     root=Path(tmp)
     src=root/'样本 🌱'
@@ -36,18 +40,36 @@ with TemporaryDirectory(dir=base/'build') as tmp:
         out=root/ext[1:]
         call('--extract',arc,out)
         assert contents(src)==contents(out/src.name)
+        zone(arc).write_bytes(internet)
+        Path(str(arc)+':unrelated').write_bytes(b'not a zone')
         call('--extract',arc,out)
-        assert contents(src)==contents(out/(src.name+' (2)'))
+        marked=out/(src.name+' (2)')
+        assert contents(src)==contents(marked)
+        for item in (out/src.name).rglob('*'):
+            copy=marked/item.relative_to(out/src.name)
+            assert not zone(item).exists() and not Path(str(copy)+':unrelated').exists()
+            if item.is_file():
+                assert zone(copy).read_bytes()==internet
+                assert item.stat().st_mtime_ns==copy.stat().st_mtime_ns
+        assert zone(arc).read_bytes()==internet
         old=arc.read_bytes()
         call('--pack',arc,src)
         assert arc.read_bytes()==old and (root/('new (2)'+ext)).exists()
-        print(ext,'roundtrip + same name PASS')
+        print(ext,'roundtrip + same name + Mark of the Web PASS')
     with zipfile.ZipFile(root/'new.zip') as f:
         assert f.testzip() is None and f.getinfo(src.name+'/A & B/empty/').is_dir()
         assert f.getinfo(src.name+'/可压缩.txt').compress_type==zipfile.ZIP_DEFLATED
         assert f.getinfo(src.name+'/随机.bin').compress_type==zipfile.ZIP_STORED
         assert f.read(src.name+'/A & B/read me.txt')==(nested/'read me.txt').read_bytes()
     subprocess.run([base/'build/7zip-26.06-norar/7z.exe','t',root/'new.zip'],capture_output=True,check=True)
+    # Normal ZIP path fits MAX_PATH, but its stream name crosses the limit.
+    if len(str(root))<240 and root.drive.endswith(':'):
+        long_zip=root/('x'*(248-len(str(root)))+'.zip')
+        with zipfile.ZipFile(long_zip,'w') as f:
+            f.writestr('one.txt',b'ok')
+        Path('\\\\?\\'+str(zone(long_zip))).write_bytes(internet)
+        call('--extract',long_zip,root/'long-source')
+        assert zone(root/'long-source/one.txt').read_bytes()==internet
     call('--pack',root/'duplicate.zip',src,src,ok=False)
     assert not (root/'duplicate.zip').exists()
     batch=root/'batch';batch.mkdir()
@@ -158,15 +180,23 @@ with TemporaryDirectory(dir=base/'build') as tmp:
         f.writestr('corrupt.txt',b'CORRUPT ME')
     data=before.read_bytes().replace(b'CORRUPT ME',b'CORRUPT IT')
     before.write_bytes(data)
+    zone(before).write_bytes(internet)
     call('--repair',before,root/'rescued')
     assert before.read_bytes()==data
-    with zipfile.ZipFile(root/'rescued/unusable.recover.zip') as f:
+    recovered=root/'rescued/unusable.recover.zip'
+    assert zone(recovered).read_bytes()==internet
+    with zipfile.ZipFile(recovered) as f:
         assert f.namelist()==['ok.txt'] and f.read('ok.txt')==b'unharmed'
+    call('--extract',recovered,root/'reopened')
+    assert zone(root/'reopened/ok.txt').read_bytes()==internet
     print('selective CRC repair PASS')
     multi=root/'volume.7z'
     subprocess.run([base/'build/7zip-26.06-norar/7z.exe','a','-v250k',multi,src],capture_output=True,check=True)
     first=root/'volume.7z.001'
+    zone(root/'volume.7z.002').write_bytes(restricted)
+    zone(root/'volume.7z.003').write_bytes(internet)
     call('--test',first)
     call('--extract',first,root/'split')
     assert contents(src)==contents(root/'split'/src.name)
-    print('split volume PASS')
+    assert zone(root/'split'/src.name/'空文件').read_bytes()==restricted
+    print('split volume + most restrictive zone PASS')

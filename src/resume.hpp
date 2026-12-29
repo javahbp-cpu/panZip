@@ -124,6 +124,7 @@ inline P run(const Archive& a,const P& parent,Progress& progress,menu::Action ou
  Handle source(CreateFileW(a.file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
  check(source.h!=INVALID_HANDLE_VALUE&&fs::file_size(a.file)==a.diskSize&&fs::last_write_time(a.file)==a.modified,
        L"压缩包不可用或已变化，请重新打开。");
+ auto mark=motw::source(a);
  fs::create_directories(parent);directory(parent);
  P root=workspace(a.file,parent),data=root/L"data",marker=root/L"task";
  string stamp=fingerprint(a);
@@ -175,7 +176,7 @@ inline P run(const Archive& a,const P& parent,Progress& progress,menu::Action ou
  if(ask)decide=[&](const outputFiles::Conflict& c){
   auto choice=ask(c);if(choice==outputFiles::Skip)skipped=true;return choice;
  };
- auto result=publishTree(a,parent,data,output,decide);
+ auto result=publishTree(a,parent,data,mark,output,decide);
  if(skipped)discardSkipped(a,data);
  // 发布后仅移除空目录与本任务的清单，不递归删除已有目录。
  RemoveDirectoryW(data.c_str());
