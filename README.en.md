@@ -13,14 +13,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.1"><img src="https://img.shields.io/badge/installer-v3.3.1-blue" alt="Windows installer 3.3.1"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.2"><img src="https://img.shields.io/badge/installer-v3.3.2-blue" alt="Windows installer 3.3.2"></a>
   <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="Downloads of panZip.exe across releases, including updates"></a>
   <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.1/panZip-3.3.1-x64-Setup.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download the Windows x64 installer"></a><br>
-  Windows x64 · 2.82 MiB · Chinese UI · <a href="#windows-setup">Installation and removal</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.1">Installer SHA-256</a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.2/panZip-3.3.2-x64-Setup.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download the Windows x64 installer"></a><br>
+  Windows x64 · 2.83 MiB · Chinese UI · <a href="#windows-setup">Installation and removal</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.2">Installer SHA-256</a>
   <br><a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe">Download portable panZip.exe</a> · <a href="./benchmarks/README.md#scheduling">Browsing and extraction benchmarks</a>
 </p>
 
@@ -56,19 +56,25 @@ It compares paths, file sizes and CRCs. It ignores timestamps, comments and empt
 
 ## Install and uninstall on Windows
 
-Double-click [panZip-3.3.1-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.1/panZip-3.3.1-x64-Setup.exe) to run the Chinese-language setup wizard. It installs for the current user under `%LOCALAPPDATA%\Programs\panZip` by default, with no admin rights required. Launch panZip from the Start menu and uninstall it from Windows **Installed apps**.
+Double-click [panZip-3.3.2-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.3.2/panZip-3.3.2-x64-Setup.exe) to run the Chinese-language setup wizard. It installs for the current user under `%LOCALAPPDATA%\Programs\panZip` by default, with no admin rights required. Launch panZip from the Start menu and uninstall it from Windows **Installed apps**.
 
-The installer was tested on Windows 11 x64. It has no Authenticode signature, so Windows may show an unknown publisher. Run `Get-FileHash .\panZip-3.3.1-x64-Setup.exe -Algorithm SHA256` and compare with the checksum on the [installer release page](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.1) before running it.
+The installer was tested on Windows 11 x64. It has no Authenticode signature, so Windows may show an unknown publisher. Run `Get-FileHash .\panZip-3.3.2-x64-Setup.exe -Algorithm SHA256` and compare with the checksum on the [installer release page](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.2) before running it.
 
-**Windows installer 3.3.1** fixes the loss of Mark of the Web during extraction. Files extracted to NTFS inherit the archive’s `Zone.Identifier` stream. This includes Explorer commands, split archives, resumed ZIP extraction and repaired ZIPs. FAT32 and exFAT cannot store the stream.
+**Windows installer 3.3.2** speeds up extraction of many small files and selection of multiple folders. It fixes extraction and ZIP resume failures caused by long temporary paths. The progress window shows when panZip is writing origin information or saving results.
 
-Close the previous version before upgrading. If setup reports conflicting files, choose an empty folder. Start panZip once from the Start menu to refresh an enabled Explorer menu. To apply the fix to previously extracted files, extract them again from the original marked archive. This installer release leaves the portable download and automatic update manifests unchanged.
+Files extracted to NTFS inherit the archive’s Mark of the Web, including any download URL stored in `Zone.Identifier`. This also applies to Explorer commands, split archives, resumed ZIP extraction and repaired ZIPs. FAT32 and exFAT cannot store the stream.
+
+**Upgrading an existing installation**
+
+Close all panZip windows, install into the same folder, then launch panZip once from the Start menu to refresh an enabled Explorer menu. If Open With still points to another copy of panZip, use **工具 → 文件关联** to change it.
+
+This release updates the Windows installer only. The portable download and automatic update channel are unchanged. Use the installer at the top of this page to upgrade to 3.3.2.
 
 <a id="quick-start"></a>
 
 ## Open ZIP, RAR and 7Z files
 
-Launch panZip from the Start menu or run the portable [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe), then drop an archive into the window. Press `Ctrl + F` to find a file or `F4` to preview an image or text. To extract a few files, drag them into File Explorer.
+Launch panZip from the Start menu or run the portable [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.exe), then drop an archive into the window. Press `Ctrl + F` to find a file or `F4` to preview an image or text. To extract a few files, drag them into File Explorer. Hold the mouse button while 3.3.2 prepares the files in the background. Release the button or press `Esc` during preparation to cancel.
 
 For large ZIP, 7Z and RAR archives, scroll and search the first entries while the rest load. Once the full list is ready, search results update automatically and you can preview or extract files.
 
@@ -258,9 +264,10 @@ Press `F5` to check the archive. Try **工具 → 兼容模式解压** for compa
 <details>
 <summary>Why does Windows show an unknown publisher?</summary>
 
-Windows may show an unknown publisher warning because the EXE has no Authenticode signature. Before running it, compare the result of the following command with the [release checksum](https://github.com/javahbp-cpu/panZip/releases/latest).
+The installer and portable EXE have no Authenticode signature. Run the command for your download in PowerShell and compare its SHA-256 with the [installer checksum](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.3.2) or the [portable checksum](https://github.com/javahbp-cpu/panZip/releases/latest). If the values differ, do not run the file.
 
 ```powershell
+Get-FileHash ./panZip-3.3.2-x64-Setup.exe -Algorithm SHA256
 Get-FileHash ./panZip.exe -Algorithm SHA256
 ```
 
@@ -277,6 +284,8 @@ Once you see **已验证**, close all panZip windows. If the file is in use, clo
 
 **暂不更新** skips reminders for that version. To reconsider, use **工具 → 检查更新**. Turn scheduled checks off under **工具 → 自动检查更新**. Explorer compression and extraction jobs and command-line tasks skip these checks.
 
+Starting with 3.3.2, a manual check with no update available shows both your installed version and the update channel version. The installer may be ahead of the channel. panZip will never downgrade automatically.
+
 The updater checks a signed manifest, version, size and SHA-256 before installing. The app uses the current Windows account's proxy settings.
 
 </details>
@@ -284,7 +293,7 @@ The updater checks a signed manifest, version, size and SHA-256 before installin
 <details>
 <summary>Can I upgrade directly from an older version?</summary>
 
-Yes. You can skip intermediate releases. Your installed version controls the first update.
+Yes. Run the [new installer](#windows-setup) over the existing installation. In-app updates follow the automatic update channel. The initial prompt depends on your current version.
 
 - **3.0.1 and later** show the changes and download size before you decide.
 - **2.4.2 through 3.0.0** ask before downloading. These versions cannot show release notes in the prompt.
@@ -375,7 +384,7 @@ To build the installer after building `panZip.exe`, pass the [NSIS 3.13](https:/
 ./installer/build.ps1 -MakeNsis 'C:\path\to\makensis.exe'
 ```
 
-The setup EXE is written to `build/installer/`.
+The setup EXE is written to `build/installer/`. A dedicated Windows test account with no prior installation can run `./installer/ci.ps1` to test a clean install, upgrade from 3.3.1, reinstall, Mark of the Web and removal.
 
 </details>
 
