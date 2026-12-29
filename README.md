@@ -392,7 +392,7 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 ./installer/build.ps1 -MakeNsis 'C:\path\to\makensis.exe'
 ```
 
-安装包写到 `build/installer/`。在未安装 panZip 的专用 Windows 测试账户中，可运行 `./installer/ci.ps1` 检查全新安装、从 3.3.2 覆盖升级、重装、防降级、来源标记和卸载。
+安装包写到 `build/installer/`。在未安装 panZip 的专用 Windows 测试账户中，可运行 `./installer/ci.ps1` 检查全新安装、覆盖升级、重装、防降级、来源标记和卸载。升级测试在本地模拟 3.3.2 的程序版本和安装记录，无需下载旧安装包。
 
 </details>
 

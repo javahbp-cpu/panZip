@@ -2,11 +2,13 @@
 # Never upgrade or uninstall a pre-existing installation.
 param(
     [Parameter(Mandatory)][string]$Setup,
-    [Parameter(Mandatory)][string]$PreviousSetup
+    [string]$PreviousSetup
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $version = (Get-Item -LiteralPath (Join-Path $root 'panZip.exe')).VersionInfo.ProductVersion
+$previousVersion = '3.3.2'
+if ([version]$previousVersion -ge [version]$version) { throw 'Upgrade test requires an older version' }
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\panZip.Setup'
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'panZip 安装版'
 if ((Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $menu)) {
@@ -24,9 +26,10 @@ function Invoke-SetupProcess([string]$Path, [string]$Arguments, [int]$Code = 0) 
 }
 function Confirm-SetupVersion([string]$Expected) {
     $entry = Get-ItemProperty -LiteralPath $key
+    $info = (Get-Item -LiteralPath $exe).VersionInfo
     if ($entry.InstallLocation -ne $dest -or $entry.DisplayVersion -ne $Expected -or
         $entry.UninstallString -ne ('"' + $remove + '"') -or
-        (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne $Expected) {
+        $info.ProductVersion -ne $Expected -or $info.FileVersionRaw -ne [version]"$Expected.0") {
         throw 'Incorrect installation directory, uninstaller or version'
     }
     # WScript.Shell can return an empty target for paths outside the system code page.
@@ -39,6 +42,12 @@ function Confirm-SetupVersion([string]$Expected) {
         if (!$item -or !$item.IsLink) { throw "Missing Start menu shortcut $name" }
         $actual = $item.GetLink().Path
         if ($actual -ne $links[$name]) { throw "Incorrect shortcut $name, got '$actual', expected '$($links[$name])'" }
+    }
+}
+function Confirm-InstalledFiles {
+    foreach ($name in 'panZip.exe','LICENSE','使用说明.txt') {
+        if ((Get-FileHash -LiteralPath (Join-Path $dest $name)).Hash -ne
+            (Get-FileHash -LiteralPath (Join-Path $root $name)).Hash) { throw "Wrong installed $name" }
     }
 }
 function Uninstall-TestCopy {
@@ -65,29 +74,49 @@ function Confirm-BlockedSetup([int]$ExitCode) {
         throw 'Blocked setup changed an installed file or registration'
     }
 }
-function Test-Downgrade {
+function Set-TestProgramVersion([version]$TestVersion) {
     $bin = Join-Path $root 'build/llvm-mingw-20261215-msvcrt-x86_64/bin'
-    $v = [version]$version
-    $later = [version]::new($v.Major, $v.Minor, ($v.Build + 10))
-    # Real version resource, independent of the uninstall entry. The fixture is never launched.
-    $rc = Join-Path $work 'newer.rc'
-    $res = Join-Path $work 'newer.res'
-    $source = Join-Path $work 'newer.c'
-    $newer = Join-Path $work 'newer.exe'
-    $number = $later.ToString().Replace('.', ',') + ',0'
-    [IO.File]::WriteAllLines($rc, @('1 VERSIONINFO', "FILEVERSION $number", "PRODUCTVERSION $number", 'BEGIN', 'END'))
+    # Only the version resource matters. The test program is never launched.
+    $rc = Join-Path $work 'version.rc'
+    $res = Join-Path $work 'version.res'
+    $source = Join-Path $work 'version.c'
+    $fixture = Join-Path $work 'version.exe'
+    $number = $TestVersion.ToString().Replace('.', ',') + ',0'
+    [IO.File]::WriteAllText($rc, @"
+1 VERSIONINFO
+FILEVERSION $number
+PRODUCTVERSION $number
+BEGIN
+    BLOCK "StringFileInfo" BEGIN
+        BLOCK "040904b0" BEGIN
+            VALUE "FileVersion", "$TestVersion"
+            VALUE "ProductVersion", "$TestVersion"
+        END
+    END
+    BLOCK "VarFileInfo" BEGIN
+        VALUE "Translation", 0x409,1200
+    END
+END
+"@)
     [IO.File]::WriteAllText($source, 'int main(void){return 1;}')
     & "$bin/windres.exe" $rc -O coff -o $res
     if ($LASTEXITCODE) { throw 'Cannot create test version resource' }
-    & "$bin/clang.exe" $source $res -o $newer
-    if ($LASTEXITCODE -or (Get-Item -LiteralPath $newer).VersionInfo.FileBuildPart -ne $later.Build) {
+    & "$bin/clang.exe" $source $res -o $fixture
+    if ($LASTEXITCODE) { throw 'Cannot compile test version fixture' }
+    $info = (Get-Item -LiteralPath $fixture).VersionInfo
+    if ($info.FileVersionRaw -ne [version]"$TestVersion.0" -or $info.ProductVersion -ne $TestVersion.ToString()) {
         throw 'Incorrect test program version'
     }
+    [IO.File]::Copy($fixture, $exe, $true)
+}
+function Test-Downgrade {
+    $v = [version]$version
+    $later = [version]::new($v.Major, $v.Minor, ($v.Build + 10))
     try {
         Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $later.ToString()
         Confirm-BlockedSetup 6
-        Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value '3.3.2'
-        [IO.File]::Copy($newer, $exe, $true)
+        Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $previousVersion
+        Set-TestProgramVersion $later
         Confirm-BlockedSetup 6
         [IO.File]::WriteAllText($exe, 'unreadable version')
         Confirm-BlockedSetup 7
@@ -110,17 +139,27 @@ try {
     Uninstall-TestCopy
     Write-Output 'Conflict, clean install, shortcuts and clean removal PASS'
 
-    Invoke-SetupProcess $PreviousSetup "/S /D=$dest"
-    Confirm-SetupVersion '3.3.2'
+    if ($PreviousSetup) {
+        Invoke-SetupProcess $PreviousSetup "/S /D=$dest"
+    } else {
+        # Seed real shortcuts and uninstall data without downloading a retired installer.
+        Invoke-SetupProcess $Setup "/S /D=$dest"
+        Confirm-SetupVersion $version
+        Set-TestProgramVersion $previousVersion
+        Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $previousVersion
+        foreach ($name in 'LICENSE','使用说明.txt') {
+            [IO.File]::WriteAllText((Join-Path $dest $name), 'previous version')
+        }
+        Write-Output "Simulated $previousVersion installation with local version resource and uninstall entry"
+    }
+    Confirm-SetupVersion $previousVersion
     [IO.File]::WriteAllText($keep, 'keep')
     Invoke-SetupProcess $Setup "/S /D=$dest"
     Confirm-SetupVersion $version
+    Confirm-InstalledFiles
     Invoke-SetupProcess $Setup "/S /D=$dest"
     Confirm-SetupVersion $version
-    foreach ($name in 'panZip.exe','LICENSE','使用说明.txt') {
-        if ((Get-FileHash -LiteralPath (Join-Path $dest $name)).Hash -ne
-            (Get-FileHash -LiteralPath (Join-Path $root $name)).Hash) { throw "Wrong installed $name" }
-    }
+    Confirm-InstalledFiles
     Test-Downgrade
     $zip = Join-Path $work 'sample.zip'
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
@@ -140,7 +179,7 @@ try {
         if ($bytes.Length -ne 1 -or $bytes[0] -ne ($i % 251) -or
             [IO.File]::ReadAllText($p + ':Zone.Identifier') -cne $zone) { throw "Wrong output for $i" }
     }
-    Write-Output "Upgrade 3.3.2 to $version, reinstall, installed hashes and Mark of the Web PASS"
+    Write-Output "Upgrade $previousVersion to $version, reinstall, installed hashes and Mark of the Web PASS"
 } finally {
     Uninstall-TestCopy
 }

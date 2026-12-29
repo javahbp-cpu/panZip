@@ -389,7 +389,7 @@ To build the installer after building `panZip.exe`, pass the [NSIS 3.13](https:/
 ./installer/build.ps1 -MakeNsis 'C:\path\to\makensis.exe'
 ```
 
-The setup EXE is written to `build/installer/`. A dedicated Windows test account with no prior installation can run `./installer/ci.ps1` to test a clean install, upgrade from 3.3.2, reinstall, downgrade protection, Mark of the Web and removal.
+The setup EXE is written to `build/installer/`. A dedicated Windows test account with no prior installation can run `./installer/ci.ps1` to test a clean install, upgrade, reinstall, downgrade protection, Mark of the Web and removal. The upgrade test simulates a 3.3.2 installation locally using a versioned executable and an uninstall entry. It requires no old installer.
 
 </details>
 
