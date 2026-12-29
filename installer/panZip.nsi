@@ -77,6 +77,61 @@ newer:
   Abort
 FunctionEnd
 
+; 安装和卸载都先检查整组文件。OPEN_EXISTING 不截断原件，也不创建缺失的文件。
+; 短暂的扫描或快捷方式读取会占用文件，最多等一秒再报出具体路径。
+!macro DefineTargetCheck fn access share action code
+Function ${fn}
+  Pop $3
+  StrCpy $4 10
+check:
+  System::Call 'kernel32::GetFileAttributesW(w r3) i .r5 ?e'
+  Pop $6
+  ${If} $5 == -1
+    ${If} $6 == 2
+    ${OrIf} $6 == 3
+      Return
+    ${EndIf}
+  ${Else}
+    ; 不写只读文件、目录和重解析点。
+    IntOp $6 $5 & 0x411
+    ${If} $6 != 0
+      Goto blocked
+    ${EndIf}
+    System::Call 'kernel32::CreateFileW(w r3, i ${access}, i ${share}, p 0, i 3, i 0x200000, p 0) p .r5'
+    ${If} $5 != -1
+      System::Call 'kernel32::CloseHandle(p r5)'
+      Return
+    ${EndIf}
+  ${EndIf}
+  IntCmp $4 0 blocked
+  IntOp $4 $4 - 1
+  Sleep 100
+  Goto check
+blocked:
+  MessageBox MB_ICONSTOP "文件被占用或权限不足，未开始${action}。请关闭相关程序或检查权限后重试。$\r$\n$3" /SD IDOK
+  SetErrorLevel ${code}
+  Abort
+FunctionEnd
+!macroend
+
+; 覆盖需要写入权限和独占访问，卸载只需要能删除。
+!insertmacro DefineTargetCheck CheckWriteTarget 0x40000000 0 覆盖 4
+!insertmacro DefineTargetCheck un.CheckDeleteTarget 0x10000 7 卸载 5
+!macro CheckTargets fn
+  Push "$INSTDIR\panZip.exe"
+  Call ${fn}
+  Push "$INSTDIR\LICENSE"
+  Call ${fn}
+  Push "$INSTDIR\使用说明.txt"
+  Call ${fn}
+  Push "$INSTDIR\Uninstall.exe"
+  Call ${fn}
+  Push "$SMPROGRAMS\${START_MENU}\panZip.lnk"
+  Call ${fn}
+  Push "$SMPROGRAMS\${START_MENU}\卸载 panZip.lnk"
+  Call ${fn}
+!macroend
+
 Section "panZip"
   ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
   ${If} $0 != ""
@@ -108,6 +163,7 @@ Section "panZip"
     ReadRegStr $2 HKCU "${UNINSTALL_KEY}" "CleanupMenu"
   ${EndIf}
 
+  !insertmacro CheckTargets CheckWriteTarget
   ClearErrors
   SetOutPath "$INSTDIR"
   SetOverwrite on
@@ -144,6 +200,7 @@ Section "Uninstall"
   SetShellVarContext current
   SetRegView 64
   ReadRegStr $2 HKCU "${UNINSTALL_KEY}" "CleanupMenu"
+  !insertmacro CheckTargets un.CheckDeleteTarget
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File "${CLEANUP_EXE}"
@@ -151,17 +208,21 @@ Section "Uninstall"
 
   ClearErrors
   Delete "$INSTDIR\panZip.exe"
-  ${If} ${Errors}
-    MessageBox MB_ICONSTOP "请关闭 panZip 后重试卸载。" /SD IDOK
-    SetErrorLevel 5
-    Abort
-  ${EndIf}
+  IfErrors removeFailed
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\使用说明.txt"
   Delete "$SMPROGRAMS\${START_MENU}\panZip.lnk"
   Delete "$SMPROGRAMS\${START_MENU}\卸载 panZip.lnk"
-  RMDir "$SMPROGRAMS\${START_MENU}"
-  DeleteRegKey HKCU "${UNINSTALL_KEY}"
+  IfErrors removeFailed
   Delete "$INSTDIR\Uninstall.exe"
+  IfErrors removeFailed
+  DeleteRegKey HKCU "${UNINSTALL_KEY}"
+  RMDir "$SMPROGRAMS\${START_MENU}"
   RMDir "$INSTDIR"
+  Goto removed
+removeFailed:
+  MessageBox MB_ICONSTOP "卸载未完成。请关闭相关程序并检查权限后重试。" /SD IDOK
+  SetErrorLevel 5
+  Abort
+removed:
 SectionEnd

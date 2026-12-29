@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $version = (Get-Item -LiteralPath (Join-Path $root 'panZip.exe')).VersionInfo.ProductVersion
-$previousVersion = '3.4.2'
+$previousVersion = '3.4.3'
 if ([version]$previousVersion -ge [version]$version) { throw 'Upgrade test requires an older version' }
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\panZip.Setup'
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'panZip 安装版'
@@ -62,11 +62,15 @@ function Uninstall-TestCopy {
         throw 'Uninstall left program files, shortcuts or the uninstall entry'
     }
 }
-function Confirm-BlockedSetup([int]$ExitCode) {
+function Get-SetupFiles {
+    $exe, $remove, (Join-Path $dest 'LICENSE'), (Join-Path $dest '使用说明.txt'),
+        (Join-Path $menu 'panZip.lnk'), (Join-Path $menu '卸载 panZip.lnk')
+}
+function Confirm-BlockedSetup([int]$ExitCode, [string]$Path = $Setup, [string]$Arguments = "/S /D=$dest") {
     $before = Get-ItemProperty -LiteralPath $key
-    $files = @($exe, $remove, (Join-Path $dest 'LICENSE'), (Join-Path $dest '使用说明.txt'), $keep)
+    $files = @(Get-SetupFiles) + $keep
     $hashes = (Get-FileHash -LiteralPath $files).Hash
-    Invoke-SetupProcess $Setup "/S /D=$dest" $ExitCode
+    Invoke-SetupProcess $Path $Arguments $ExitCode
     $after = Get-ItemProperty -LiteralPath $key
     if ($after.DisplayVersion -ne $before.DisplayVersion -or $after.InstallLocation -ne $dest -or
         $after.UninstallString -ne $before.UninstallString -or
@@ -154,12 +158,25 @@ try {
     }
     Confirm-SetupVersion $previousVersion
     [IO.File]::WriteAllText($keep, 'keep')
+    foreach ($file in Get-SetupFiles) {
+        $lock = [IO.File]::Open($file, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        try { Confirm-BlockedSetup 4 } finally { $lock.Dispose() }
+    }
+    Write-Output 'Locked application, documents, uninstaller and shortcuts left old installation intact PASS'
     Invoke-SetupProcess $Setup "/S /D=$dest"
     Confirm-SetupVersion $version
     Confirm-InstalledFiles
     Invoke-SetupProcess $Setup "/S /D=$dest"
     Confirm-SetupVersion $version
     Confirm-InstalledFiles
+    # Run the worker directly. The NSIS launcher only reports whether it started the worker.
+    $worker = Join-Path $work 'uninstall-worker.exe'
+    [IO.File]::Copy($remove, $worker)
+    foreach ($file in Get-SetupFiles) {
+        $lock = [IO.File]::Open($file, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        try { Confirm-BlockedSetup 5 $worker "/S _?=$dest" } finally { $lock.Dispose() }
+    }
+    Write-Output 'Blocked uninstall preserved all installed files, shortcuts and registration PASS'
     Test-Downgrade
     $zip = Join-Path $work 'sample.zip'
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
