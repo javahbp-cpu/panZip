@@ -6,11 +6,10 @@ struct ZipPartial {
  atomic<U>* reused=nullptr;
  HANDLE marker=nullptr;
 };
-inline void streamZipEntry(ZipReader& reader,const Entry& e,const P& root,bool test,
+inline void streamZipEntry(ZipReader& reader,const Entry& e,const P& file,bool test,
                            ZipWriteQueue& queue,ZipWritePacer& pacer,ZipPartial* partial){
  if(test){reader.stream(e,[](const unsigned char*,DWORD n){doneBytes+=n;});return;}
  if(pacer.space)pacer.space->admit();
- auto file=root/e.name;
  fs::create_directories(file.parent_path());
  U prefix=partial&&partial->sizes.contains(&e)?partial->sizes.at(&e):0;
  bool direct=!ZipReader::special(e)&&pacer.page&&e.size>=ZipWritePacer::chunk&&e.size<=INT64_MAX-4096;
@@ -81,7 +80,8 @@ inline void streamZipEntry(ZipReader& reader,const Entry& e,const P& root,bool t
  }
 }
 inline void fastExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,
-                        ZipPartial* partial=nullptr,outputFiles::SpaceGuard* space=nullptr){
+                        ZipPartial* partial=nullptr,outputFiles::SpaceGuard* space=nullptr,
+                        const map<const Entry*,S>& streamNames={}){
  bool largeArchive=!testing&&max(a.diskSize,a.bytes)>=bulkZipBytes;
  vector<const Entry*> small,streams;
  U bytes=0;
@@ -103,5 +103,9 @@ inline void fastExtract(const Archive& a,const vector<const Entry*>& entries,con
   SetFileInformationByHandle(reader.f,FileIoPriorityHintInfo,&hint,sizeof(hint));
  }
  sort(streams.begin(),streams.end(),[](auto l,auto r){return l->offset<r->offset;});
- for(auto e:streams){checkpoint();streamZipEntry(reader,*e,root,testing,queue,pacer,partial);}
+ for(auto e:streams){
+  checkpoint();auto name=streamNames.find(e);
+  auto file=testing?P{}:root/(name==streamNames.end()?e->name:name->second);
+  streamZipEntry(reader,*e,file,testing,queue,pacer,partial);
+ }
 }

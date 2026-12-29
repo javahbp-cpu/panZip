@@ -525,6 +525,13 @@ void zipLayout(const P& path){
  records.finish(entries,pos);out.close();
  auto a=inspect(path);check(a.fast&&a.files.size()==65536&&a.files.back().offset>UINT32_MAX,L"ZIP64 writer offsets");
  unpack(a,{},true,{65535},false,false);
+ // ZIP64 locator offsets are relative to the end record, before the comment.
+ fstream update(path,ios::binary|ios::in|ios::out);
+ update.seekp(-2,ios::end);update.write("\4\0note",6);update.close();
+ auto annotated=zipDirectory::read(path);
+ check(annotated&&annotated->files.back().offset==a.files.back().offset&&
+       archiveComment(*annotated)==L"note",L"ZIP64 comment and offsets");
+ unpack(*annotated,{},true,{65535},false,false);
 }
 int wmain(int argc,wchar_t** argv){
  if(argc==3&&S(argv[1])==L"--disk-holder")return diskTest::child(stoul(argv[2]));
@@ -1061,6 +1068,18 @@ int wmain(int argc,wchar_t** argv){
   check(selected.filename()==L"b.txt"&&read(selected)=="def",L"native selection");
   cout<<"native preview and selected extraction PASS"<<endl;
   auto comment=archiveComment(inspect(home/L"build/v11/c.zip"));check(comment==L"first line\nsecond line",L"archive comment "+comment);
+  auto notes=zipDirectory::read(home/L"build/v11/comments.zip");
+  check(notes&&notes->files.size()==2&&archiveComment(*notes)==L"整包注释\n第二行 🌱"&&
+        notes->files[0].comment==L"第一行\r\n第二行"&&notes->files[1].comment==L"last note"&&
+        notes->files[0].stamp==L"2026-12-29 10:11:12"&&notes->files[0].stamp==notes->files[1].stamp,L"UTF-8 notes and time");
+  S lines;appendPreviewLines(lines,archiveComment(*notes));appendPreviewLines(lines,L"\r\n");
+  appendPreviewLines(lines,notes->files[0].comment);
+  check(lines==L"整包注释\r\n第二行 🌱\r\n第一行\r\n第二行",L"preview preserves line breaks");
+  auto longNote=zipDirectory::read(home/L"build/v11/long-comment.zip");
+  check(longNote&&archiveComment(*longNote).size()==65535&&longNote->files.size()==1&&
+        longNote->files[0].name==L"kept.txt",L"end marker inside ZIP comment");
+  check(zipDirectory::dosStamp(33,0)==L"1980-01-01 00:00:00"&&
+        zipDirectory::dosStamp((127<<9)|(12<<5)|31,(23<<11)|(59<<5)|29)==L"2107-12-31 23:59:58",L"DOS time range");
   cout<<"multiline ZIP comment PASS"<<endl;
   auto image=dir/L"tiny.bmp";
   unsigned char bmp[58]={'B','M',58,0,0,0,0,0,0,0,54,0,0,0,40,0,0,0,1,0,0,0,1,0,0,0,1,0,24,0};

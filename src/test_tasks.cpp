@@ -1029,6 +1029,54 @@ void testDuplicateEntries(const P& root){
  current=saved;
  cout<<"Duplicate ZIP and ZIPX selection, preview, search, drag, numbered names and origin PASS"<<endl;
 }
+void testImplicitFolders(const P& root){
+ auto saved=current;
+ const string mark="[ZoneTransfer]\r\nZoneId=3\r\n";
+ auto read=[](const P& path){
+  ifstream src(path,ios::binary);check(bool(src),L"implicit folder file missing");
+  return string(istreambuf_iterator<char>(src),{});
+ };
+ for(S ext:{L".zip",L".zipx"}){
+  Stage stage(root);auto file=stage.path/(L"parents"+ext);
+  writeTestEntries(file,{{"root/",""},{"root/Docs/x/one.txt","1"},{"root/docs/y/two.txt","2"},
+                         {"root/docs (2)/keep.txt","keep"},{"root/demo","file"},{"root/demo/leaf.txt","leaf"}});
+  ofstream(P(file.native()+L":Zone.Identifier"),ios::binary)<<mark;
+  current=make_shared<Archive>(inspect(file));const auto& a=*current;
+  check(a.folderClashes&&!a.nameClashes&&!resumeZip::supported(a),L"implicit directory conflict");
+  auto verify=[&](const P& folder){
+   return read(folder/L"Docs/x/one.txt")=="1"&&read(folder/L"docs (3)/y/two.txt")=="2"&&
+          read(folder/L"docs (2)/keep.txt")=="keep"&&read(folder/L"demo")=="file"&&
+          read(folder/L"demo (2)/leaf.txt")=="leaf"&&read(folder/L"demo (2)/leaf.txt:Zone.Identifier")==mark;
+  };
+  check(verify(unpack(a,stage.path/L"all",false,{},false,false)),L"implicit directories extracted");
+  bool copied=dragOut::prepare(a,{0},expanded({0}),[&](auto& items){
+   auto paths=shellDropPaths(items);
+   return paths.size()==1&&paths[0].filename()==L"root"&&verify(paths[0]);
+  });
+  check(copied,L"implicit directory drag");
+  copied=dragOut::prepare(a,{2},{2},[&](auto& items){
+   auto paths=shellDropPaths(items);
+   return paths.size()==1&&paths[0].filename()==L"two.txt"&&read(paths[0])=="2";
+  });
+  check(copied,L"single item from case-only implicit folder");
+  check(read(unpack(a,stage.path/L"only",false,{4},false,false)/L"demo")=="file",L"implicit parent selected as a file");
+  auto compat=unpack(a,stage.path/L"compat",false,{4},true,false);
+  check(read(compat/L"demo")=="file"&&distance(fs::directory_iterator(compat),fs::directory_iterator{})==1,
+        L"compat selected an extra subtree");
+  bool stopped=false;
+  try{unpack(a,stage.path/L"conflict",false,{4,5},true,false);}catch(const S&){stopped=true;}
+  check(stopped&&fs::is_empty(stage.path/L"conflict"),L"compat omitted a selected subtree");
+ }
+ current=saved;
+ Archive mixed;
+ for(auto name:{L"docs",L"DOCS",L"docs\\a",L"docs\\b",L"elsewhere"}){
+  mixed.files.emplace_back().name=name;
+ }
+ zipNames::inspect(mixed,true);
+ check(mixed.nameClashes&&mixed.folderClashes&&mixed.files[0].alsoParent&&mixed.files[1].alsoParent&&
+       !mixed.files[2].alsoParent&&!mixed.files[4].alsoParent,L"mixed explicit and implicit parents");
+ cout<<"Implicit ZIP and ZIPX directories, full extraction, drag, selection and origin PASS"<<endl;
+}
 void testExactArchiveNames(const P& root){
  Stage tmp(root);
  auto file=tmp.path/L"case.zipx";
@@ -1406,6 +1454,7 @@ int wmain(int argc,wchar_t** argv){
   testSelectedDirectories();
   testNestedDrag(stage.path);
   testExactArchiveNames(stage.path);
+  testImplicitFolders(stage.path);
   testDuplicateEntries(stage.path);
   testArchiveRevision(stage.path);
   testDocumentRevision(stage.path);

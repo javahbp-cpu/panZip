@@ -28,6 +28,7 @@ Recovery repairZip(P file,P parent){
 }
 S archiveComment(const Archive& a){
  ArchiveLock source(a);
+ if(a.zipComment)return *a.zipComment;
  if(a.native||a.tar||a.seven||a.rar)return {};
  auto r=engine({L"l",L"-slt",L"-sccUTF-8",L"--",a.src().wstring()},false,{},96ull<<20,a.key);success(r);
  string text=r.data;erase(text,'\r');auto at=text.find("\nComment = ");auto past=text.find("\n----------\n");

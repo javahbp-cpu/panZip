@@ -36,8 +36,8 @@ inline S label(wstring_view path,bool folder=false,bool full=false){
  return L"注意 ["+ext+L"]  "+visible(S(text));
 }
 // 仅给同名行加原始目录序号。排序和筛选不会改变序号，也不改变实际保存的文件名。
-inline S rowLabel(const S& name,bool dir,int index,bool clash){
- auto text=label(name,dir);
+inline S rowLabel(const S& name,bool dir,int index,bool clash,bool full=false){
+ auto text=label(name,dir,full);
  if(clash)text=L"[#"+to_wstring(index+1)+L"] "+text;
  return text;
 }

@@ -34,6 +34,21 @@ with TemporaryDirectory(dir=base/'build') as tmp:
     with zipfile.ZipFile(fixtures/'c.zip','w') as f:
         f.writestr('file.txt','data')
         f.comment=b'first line\nsecond line'
+    with zipfile.ZipFile(fixtures/'comments.zip','w') as f:
+        f.comment='整包注释\n第二行 🌱'.encode()
+        info=zipfile.ZipInfo('资料/说明.txt',(2026,12,29,10,11,12))
+        info.comment='第一行\r\n第二行'.encode()
+        f.writestr(info,b'first')
+        info=zipfile.ZipInfo('资料/next.txt',(2026,12,29,10,11,12))
+        info.comment=b'last note'
+        f.writestr(info,b'second')
+    with zipfile.ZipFile(fixtures/'long-comment.zip','w') as f:
+        f.writestr('kept.txt',b'kept')
+        # A ZIP marker inside the comment is not the end record.
+        f.comment=b'a'*37000+b'PK\x05\x06'+b'z'*28531
+    call('--test',fixtures/'comments.zip')
+    call('--test',fixtures/'long-comment.zip')
+    print('ZIP archive, per-entry and 65535-byte comments PASS')
     truncated=fixtures/'cut.zip'
     with zipfile.ZipFile(truncated,'w',zipfile.ZIP_DEFLATED) as f:
         f.writestr('first.txt','First file')
@@ -87,6 +102,29 @@ with TemporaryDirectory(dir=base/'build') as tmp:
                        'Docs/file.txt':b'first','docs (2)/FILE.txt':b'second'},files
         assert all(zone(result/p).read_bytes()==internet for p in files)
     print('Duplicate Deflate entries, numbered siblings, case-only directories and origin PASS')
+    # A ZIP does not need an explicit record for each parent directory.
+    for suffix,method in [('.zip',zipfile.ZIP_DEFLATED),('.zipx',zipfile.ZIP_DEFLATED),
+                          ('.zip',zipfile.ZIP_BZIP2),('.zipx',zipfile.ZIP_LZMA)]:
+        for reverse in (False,True):
+            items=[('说明 docs.txt',b'file'),('说明 docs.txt/child.txt',b'child')]
+            if reverse:items.reverse()
+            items.extend([('说明 docs.txt (2)/keep',b'keep'),('说明 docs (2).txt',b'keep-file'),
+                          ('More/X/a.txt',b'A'),('more/Y/b.txt',b'B')])
+            arc=root/(f'parents-{method}-{int(reverse)}'+suffix)
+            with zipfile.ZipFile(arc,'w',method) as z:
+                for name,data in items:z.writestr(name,data)
+            zone(arc).write_bytes(internet)
+            target=root/('out-'+arc.name)
+            call('--test',arc)
+            call('--extract',arc,target)
+            result=target/arc.stem
+            files={p.relative_to(result).as_posix():p.read_bytes() for p in result.rglob('*') if p.is_file()}
+            assert files=={('说明 docs (3).txt' if reverse else '说明 docs.txt'):b'file',
+                           ('说明 docs.txt/child.txt' if reverse else '说明 docs.txt (3)/child.txt'):b'child',
+                           '说明 docs.txt (2)/keep':b'keep','说明 docs (2).txt':b'keep-file',
+                           'More/X/a.txt':b'A','more (2)/Y/b.txt':b'B'},files
+            assert all(zone(result/p).read_bytes()==internet for p in files)
+    print('Implicit ZIP and ZIPX parents, both orders, Deflate, BZip2, LZMA and origin PASS')
     # Normal ZIP path fits MAX_PATH, but its stream name crosses the limit.
     if len(str(root))<240 and root.drive.endswith(':'):
         long_zip=root/('x'*(248-len(str(root)))+'.zip')

@@ -252,6 +252,9 @@ inline S decodeText(const string& data){
  if(!text.empty()&&text.front()==0xfeff)text.erase(0,1);
  return text;
 }
+inline void appendPreviewLines(S& dest,wstring_view text){
+ for(auto c:text){if(c==L'\n'&&!dest.ends_with(L"\r"))dest+=L'\r';dest+=c;}
+}
 void preview(const Archive& ar,const Entry& e,Preview& p){
  ArchiveLock source(ar);
  S ext=lower(P(e.name).extension().wstring());
@@ -264,7 +267,7 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  p.sensitive=e.enc||bool(ar.key);
  Reply r{};
  struct ClearBytes{string& bytes;bool active;~ClearBytes(){if(active)wipePreview(bytes);}} cleanup{r.data,p.sensitive};
- if(ar.fast||(zipSelection::candidate(ar)&&zipSelection::byOffset(e))){
+ if(ar.fast||(zipSelection::candidate(ar)&&zipSelection::readable(ar,e))){
   ZipReader reader(ar.file);r.data=reader.value(e);
  }else if(ar.tar){
   tarStream::extract(ar,{&e},{},true,&r.data);
@@ -276,6 +279,7 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
   else{
     zipSelection::checkNames(ar,{&e});
     vector<S> args={L"x",L"-so",L"-spd",L"-ssc",L"-bse0",L"-bsp0"};
+   excludeChildFolder(args,e);
    if(ar.cp)args.push_back(codePage(ar.cp));
    args.insert(args.end(),{L"--",ar.src().wstring(),e.name});
    r=engine(args,false,{},e.size+1,ar.key);
@@ -297,7 +301,7 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
   auto text=decodeText(data);
   struct ClearText{S& text;bool active;~ClearText(){if(active)wipePreview(text);}} clear{text,p.sensitive};
   p.text.reserve(text.size()+count(text.begin(),text.end(),L'\n'));
-  for(wchar_t c:text){if(c=='\n'&&!p.text.ends_with(L"\r"))p.text+=L'\r';p.text+=c;}
+  appendPreviewLines(p.text,text);
  }
 }
 void scan(P file){

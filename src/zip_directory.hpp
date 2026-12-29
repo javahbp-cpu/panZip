@@ -28,15 +28,53 @@ inline S fileName(string_view raw,bool utf,string_view unicode){
  if(used||n!=int(raw.size())||roundtrip!=raw)return {};
  return name;
 }
+inline bool comment(string_view raw,bool utf,S& result){
+ if(raw.empty())return true;
+ if(raw.find('\0')!=string_view::npos)return false;
+ result=fileName(raw,utf,{});
+ if(result.empty())return false;
+ if(result.front()==0xfeff)result.erase(0,1);
+ return true;
+}
+// 先试固定长度的无注释结尾。只有尾部不匹配才回看最多 65535 字节。
+// 注释也可能含有 PK 标志，长度必须恰好覆盖到文件末尾。
+inline bool readEnd(ifstream& in,U& limit,unsigned char (&end)[22],S& text){
+ constexpr DWORD signature=0x06054b50;
+ if(!in.seekg(streamoff(limit)).read(reinterpret_cast<char*>(end),22))return false;
+ if(dword(end)==signature&&!word(end+20))return true;
+ size_t bytes=size_t(min<U>(limit,UINT16_MAX));
+ string tail(bytes+22,'\0');
+ if(!in.seekg(streamoff(limit-bytes)).read(tail.data(),streamsize(tail.size())))return false;
+ auto start=reinterpret_cast<const unsigned char*>(tail.data());
+ size_t found=bytes;
+ for(size_t i=bytes;i-->0;){
+  if(start[i]!='P'||dword(start+i)!=signature||word(start+i+20)!=bytes-i)continue;
+  if(found!=bytes)return false;
+  found=i;
+ }
+ if(found==bytes||!comment(string_view(tail).substr(found+22),false,text))return false;
+ memcpy(end,start+found,22);limit-=bytes-found;
+ return true;
+}
+// DOS 日期和时间字段的各个分量最多两位，年份范围为 1980 到 2107。
+inline S dosStamp(unsigned date,unsigned time){
+ S value=L"0000-00-00 00:00:00";
+ auto pair=[&](int at,unsigned n){
+  value[at]=wchar_t(L'0'+n/10);value[at+1]=wchar_t(L'0'+n%10);
+ };
+ auto year=1980+(date>>9);
+ pair(0,year/100);pair(2,year%100);pair(5,(date>>5)&15);pair(8,date&31);
+ pair(11,time>>11);pair(14,(time>>5)&63);pair(17,(time&31)*2);
+ return value;
+}
 inline optional<Archive> read(const P& file,BrowsePage* page=nullptr){
  Archive a;a.file=file;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);
  if(a.diskSize<22||a.diskSize>INT64_MAX)return {};
  ifstream in(file,ios::binary);
  unsigned char end[22];
- if(!in.seekg(streamoff(a.diskSize-22)).read(reinterpret_cast<char*>(end),22)||
-    dword(end)!=0x06054b50||dword(end+4)||word(end+20))return {};
- U count=word(end+10),offset=dword(end+16),bytes=dword(end+12);
  U limit=a.diskSize-22;
+ if(!readEnd(in,limit,end,a.zipComment.emplace())||dword(end+4))return {};
+ U count=word(end+10),offset=dword(end+16),bytes=dword(end+12);
  if(word(end+8)!=count)return {};
  if(count==UINT16_MAX||offset==UINT32_MAX||bytes==UINT32_MAX||offset+bytes!=limit){
   // 分卷仍交给兼容引擎。普通字段未使用哨兵时必须与 ZIP64 记录一致。
@@ -68,14 +106,14 @@ inline optional<Archive> read(const P& file,BrowsePage* page=nullptr){
   if(!in.read(reinterpret_cast<char*>(buf.get()+loaded),streamsize(next-loaded)))return false;
   loaded=next;return true;
  };
- a.files.reserve(count);vector<pair<DWORD,unsigned>> names;S folded;names.reserve(count);size_t pos=0;
+ a.files.reserve(count);size_t pos=0;
  for(unsigned i=0;i<count;++i){
   checkpoint();
   if(!ensure(pos+46))return {};
   auto p=buf.get()+pos;
-  unsigned flags=word(p+8),method=word(p+10),n=word(p+28),extra=word(p+30);
+  unsigned flags=word(p+8),method=word(p+10),n=word(p+28),extra=word(p+30),note=word(p+32);
   if(dword(p)!=0x02014b50||(flags&~0x80eu)||(method!=0&&method!=8)||!n||
-     !ensure(pos+46+n+extra)||word(p+32)||word(p+34))return {};
+     !ensure(pos+46+n+extra+note)||word(p+34))return {};
   Entry e;e.offset=dword(p+42);e.packed=dword(p+20);e.size=dword(p+24);
   string_view raw(reinterpret_cast<const char*>(p+46),n),unicode;
   bool needs64=e.size==UINT32_MAX||e.packed==UINT32_MAX||e.offset==UINT32_MAX;
@@ -115,41 +153,19 @@ inline optional<Archive> read(const P& file,BrowsePage* page=nullptr){
   check(!(attr&FILE_ATTRIBUTE_REPARSE_POINT)&&(!kind||kind==0100000||kind==0040000),L"ZIP 中包含链接或特殊文件。");
   e.name=fileName(raw,flags&0x800,unicode);
   if(e.name.empty())return {};
+  if(note&&!comment(string_view(reinterpret_cast<const char*>(p+46+n+extra),note),flags&0x800,e.comment))return {};
   replace(e.name.begin(),e.name.end(),L'/',L'\\');
   e.dir=e.name.ends_with(L"\\");
   if(e.dir)e.name.pop_back();
   if((e.dir&&(e.size||e.packed))||(!e.dir&&((attr&FILE_ATTRIBUTE_DIRECTORY)||kind==0040000)))return {};
   if(e.name.starts_with(L".\\"))return {};
   check(safePath(e.name),L"发现不安全的 ZIP 路径。");
-  folded=e.name;CharLowerBuffW(folded.data(),DWORD(folded.size()));
-  names.emplace_back(libdeflate_crc32(0,folded.data(),folded.size()*sizeof(wchar_t)),i);
   e.hasCrc=true;e.crc=dword(p+16);e.method=method?L"Deflate":L"Store";
-  unsigned date=word(p+14),time=word(p+12);
-  if(date&&e.stamp.empty()){
-   wchar_t stamp[32];
-   swprintf(stamp,32,L"%04u-%02u-%02u %02u:%02u:%02u",1980+(date>>9),(date>>5)&15,date&31,time>>11,(time>>5)&63,(time&31)*2);
-   e.stamp=stamp;
-  }
-  a.bytes+=e.size;a.files.push_back(std::move(e));pos+=46+n+extra;
+  if(word(p+14)&&e.stamp.empty())e.stamp=dosStamp(word(p+14),word(p+12));
+  a.bytes+=e.size;a.files.push_back(std::move(e));pos+=46+n+extra+note;
   if(first&&a.files.size()==BrowsePage::rows){page->offer(a);first=false;}
  }
  if(pos!=bytes)return {};
- // 只排序定长键和原始序号，避免同时保留几十万份小写路径。键相同必须再核对完整路径。
- sort(names.begin(),names.end());
- for(size_t i=0;i<names.size();){
-  auto end=i+1;
-  while(end<names.size()&&names[end].first==names[i].first)++end;
-  if(end==i+1){++i;continue;}
-  map<S,unsigned> group;
-  for(;i<end;++i){
-   checkpoint();auto id=names[i].second;
-   auto [it,unique]=group.emplace(lower(a.files[id].name),id);
-   if(!unique){
-    a.nameClashes=true;
-    a.files[id].nameClash=a.files[it->second].nameClash=true;
-   }
-  }
- }
- a.fast=!a.nameClashes;return a;
+ a.fast=true;zipNames::inspect(a,true);return a;
 }
 }

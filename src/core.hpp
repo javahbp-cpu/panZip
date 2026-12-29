@@ -205,12 +205,21 @@ void success(const Reply& r){
 struct Entry{
  S name,stamp,method,comment;
  U size=0,packed=0,offset=UINT64_MAX;
- DWORD crc=0;bool dir=false,enc=false,hasCrc=false,link=false,sharedPacked=false,nameClash=false;
+ DWORD crc=0;bool dir=false,enc=false,hasCrc=false,link=false,sharedPacked=false,nameClash=false,alsoParent=false;
 };
+inline bool zipStreamMethod(const Entry& e){
+ return e.method==L"Deflate64"||e.method==L"BZip2"||e.method==L"LZMA"||e.method==L"LZMA:eos";
+}
+// 7-Zip 的名称筛选同时匹配同名目录。用 / 指定只排除目录，
+// 避免 Windows 引号规则把末尾的反斜杠加倍后传给引擎。
+inline void excludeChildFolder(vector<S>& args,const Entry& e){
+ if(e.alsoParent)args.push_back(L"-x!"+e.name+L"/");
+}
 namespace fileIdentity{struct Stamp;}
 struct Archive{
- P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false,tar=false,nameClashes=false;int cp=0;
+ P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false,tar=false,nameClashes=false,folderClashes=false;int cp=0;
  U diskSize=0;fs::file_time_type modified;
+ optional<S> zipComment; // 直接读到的注释，包括已确认没有注释的空字符串。
  shared_ptr<const fileIdentity::Stamp> sourceStamp;
  shared_ptr<const fengzip::seven::Archive> seven;
  shared_ptr<const fengzip::rar::Archive> rar;
@@ -253,6 +262,7 @@ bool safePath(const S& name){
  }
  return true;
 }
+#include "zip_names.hpp"
 S codePage(int cp){return L"-mcp="+to_wstring(cp);}
 Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false,BrowsePage* page=nullptr){
  Archive a;a.file=file;a.cp=cp;a.key=key;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);
@@ -271,7 +281,7 @@ Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false,BrowsePage* pag
  fengzip::DirectoryBudget budget{fengzip::zipEntries,fengzip::zipDirectoryBytes};
  if(ext==L".7z"||(menu::part(file).number&&lower(file.stem().extension().wstring())==L".7z"))
   budget={limits.entries,limits.header/2};
- string& s=r.data;Entry e;bool active=false;map<S,size_t> names;
+ string& s=r.data;Entry e;bool active=false;
  auto finish=[&]{
   if(!active)return;
   checkpoint();
@@ -284,14 +294,9 @@ Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false,BrowsePage* pag
   check(safePath(e.name)&&!e.link,L"发现不安全的路径或链接，已停止处理。\n"+e.name.substr(0,180));
   check(budget.take(e.name.size()),L"归档条目过多或路径总长超出限制。");
   check(e.size<=INT64_MAX-a.bytes,L"文件大小异常");
-  auto [it,unique]=names.emplace(lower(e.name),a.files.size());
-  if(!unique){
-   a.nameClashes=true;
-   e.nameClash=a.files[it->second].nameClash=true;
-  }
-  if(e.enc||a.nameClashes||(!e.dir&&(!e.hasCrc||e.offset==UINT64_MAX||
+  if(e.enc||(!e.dir&&(!e.hasCrc||e.offset==UINT64_MAX||
    e.packed>a.diskSize||
-   (e.method!=L"Deflate"&&e.method!=L"Store"&&e.method!=L"Deflate64"&&e.method!=L"BZip2"&&e.method!=L"LZMA"&&e.method!=L"LZMA:eos"))))a.fast=false;
+   (e.method!=L"Deflate"&&e.method!=L"Store"&&!zipStreamMethod(e)))))a.fast=false;
   a.bytes+=e.size;a.files.push_back(std::move(e));e=Entry{};active=false;
   if(page)page->offer(a);
  };
@@ -316,6 +321,7 @@ Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false,BrowsePage* pag
   else if((k=="Symbolic Link"||k=="Hard Link")&&!val.empty())e.link=true;
  }
  finish();
+ zipNames::inspect(a,ext==L".zip"||ext==L".zipx");
  if(cp&&any_of(a.files.begin(),a.files.end(),[](const Entry& e){return !e.dir&&e.method!=L"Deflate"&&e.method!=L"Store";}))a.fast=false;
  return a;
 }
@@ -541,7 +547,10 @@ struct ZipReader{
  void stream(const Entry& e,const deflateStream::Sink& write,const function<void()>& poll=checkpoint){
   if(special(e)){
    U bytes=0;DWORD crc=0;
-   success(engine({L"x",L"-so",L"-spd",L"-ssc",L"-bse0",L"-bsp0",L"--",archive.wstring(),e.name},false,{},0,{},false,
+   vector<S> args={L"x",L"-so",L"-spd",L"-ssc",L"-bse0",L"-bsp0"};
+   excludeChildFolder(args,e);
+   args.insert(args.end(),{L"--",archive.wstring(),e.name});
+   success(engine(std::move(args),false,{},0,{},false,
     [&](const unsigned char* p,DWORD n){
      poll();check(n<=e.size-bytes,L"ZIP 特殊条目大小异常。");
      crc=libdeflate_crc32(crc,p,n);write(p,n);bytes+=n;
@@ -781,12 +790,16 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
   outputFiles::space(sum,diskSpace.start(parent));stage=make_unique<Stage>(parent,longest);temp=stage->path;
   mark=motw::source(a,parts);
  }
- if(a.rar||a.tar||a.native||(!compat&&(a.seven||a.fast||zipSelection::indexed(a,list))))
+ // 整包测试不写文件，特殊方法交给兼容引擎一次校验，无需逐项启动。
+ bool batchTest=test&&subset.empty()&&a.folderClashes&&
+     any_of(list.begin(),list.end(),[](auto e){return !e->dir&&ZipReader::special(*e);});
+ if(a.rar||a.tar||a.native||(!compat&&(a.seven||a.fast||(!batchTest&&zipSelection::indexed(a,list)))))
   decodeJob::run(a,list,temp,test,nullptr,space);
  else{
   vector<S> args={test?L"t":L"x",L"-aou",L"-spd"};
   // 同一包内 Docs 与 docs 可分别存在，兼容引擎的选择规则须与列表一致。
   if(!subset.empty())args.push_back(L"-ssc");
+  if(!subset.empty()&&a.folderClashes)zipSelection::excludeUnselectedFolders(args,list);
   if(!test)args.push_back(L"-o"+temp.wstring());
   if(a.cp)args.push_back(codePage(a.cp));
   args.insert(args.end(),{L"--",a.src().wstring()});

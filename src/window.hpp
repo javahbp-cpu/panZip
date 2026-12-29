@@ -675,7 +675,7 @@ void command(int id){
  if(id==HELPDOC||id==LICENSES){
   Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";
   auto text=decode(string(resource(id==HELPDOC?208:209)));
-  for(auto c:text){if(c=='\n'&&!p.text.ends_with(L"\r"))p.text+=L'\r';p.text+=c;}
+  appendPreviewLines(p.text,text);
   DialogBoxParamW(appInst,MAKEINTRESOURCEW(101),win,viewDlg,(LPARAM)&p);return;
  }
  if(id==REVEAL){
@@ -702,8 +702,13 @@ void command(int id){
  if(id==COMMENT){
   auto sel=selection();
   begin(L"读取注释",[a,sel](Result& r){
-   auto p=make_shared<Preview>();p->title=L"压缩包注释";p->text=archiveComment(*a);
-   for(int i:sel){auto& e=a->files[i];if(!e.comment.empty())p->text+=L"\r\n"+e.name+L"\r\n"+e.comment;}
+   auto p=make_shared<Preview>();p->title=L"压缩包注释";appendPreviewLines(p->text,archiveComment(*a));
+   for(int i:sel){
+    checkpoint();auto& e=a->files[i];if(e.comment.empty())continue;
+    if(!p->text.empty())p->text+=L"\r\n";
+    p->text+=nameSafety::rowLabel(e.name,e.dir,i,e.nameClash,true)+L"\r\n";
+    appendPreviewLines(p->text,e.comment);
+   }
    if(p->text.empty())p->text=L"没有找到可读的注释。";r.view=p;
   });return;
  }
