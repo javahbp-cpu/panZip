@@ -13,7 +13,7 @@ if ((Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $menu)) {
     throw 'Existing panZip installation or shortcuts found. Use a clean test account.'
 }
 $work = Join-Path $root ('build/installer/smoke-' + [guid]::NewGuid())
-$dest = Join-Path $work '中文 & spaces'
+$dest = Join-Path $work '中文 & 한글 spaces'
 $exe = Join-Path $dest 'panZip.exe'
 $remove = Join-Path $dest 'Uninstall.exe'
 $keep = Join-Path $dest 'keep.txt'
@@ -29,9 +29,16 @@ function Confirm-SetupVersion([string]$Expected) {
         (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne $Expected) {
         throw 'Incorrect installation directory, uninstaller or version'
     }
-    $shell = New-Object -ComObject WScript.Shell
-    if ($shell.CreateShortcut((Join-Path $menu 'panZip.lnk')).TargetPath -ne $exe) {
-        throw 'Incorrect Start menu shortcut'
+    # WScript.Shell can return an empty target for paths outside the system code page.
+    $shell = New-Object -ComObject Shell.Application
+    $programs = $shell.NameSpace($menu)
+    if (!$programs) { throw "Missing Start menu folder $menu" }
+    $links = @{ 'panZip.lnk' = $exe; '卸载 panZip.lnk' = $remove }
+    foreach ($name in $links.Keys) {
+        $item = $programs.ParseName($name)
+        if (!$item -or !$item.IsLink) { throw "Missing Start menu shortcut $name" }
+        $actual = $item.GetLink().Path
+        if ($actual -ne $links[$name]) { throw "Incorrect shortcut $name, got '$actual', expected '$($links[$name])'" }
     }
 }
 function Uninstall-TestCopy {
