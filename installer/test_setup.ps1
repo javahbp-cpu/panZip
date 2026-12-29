@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $version = (Get-Item -LiteralPath (Join-Path $root 'panZip.exe')).VersionInfo.ProductVersion
-$previousVersion = '3.4.4'
+$previousVersion = '3.4.5'
 if ([version]$previousVersion -ge [version]$version) { throw 'Upgrade test requires an older version' }
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\panZip.Setup'
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'panZip 安装版'
