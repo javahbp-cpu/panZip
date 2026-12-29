@@ -8,11 +8,20 @@ $build = Join-Path $root 'build'
 [void][IO.Directory]::CreateDirectory($Cache)
 function Get-PanZipDependency([string]$File, [string]$Url, [string]$Sha256) {
     $path = [IO.Path]::GetFullPath((Join-Path $Cache $File))
-    if (!(Test-Path -LiteralPath $path)) {
-        Invoke-WebRequest -Uri $Url -OutFile $path
+    if ((Test-Path -LiteralPath $path -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -eq $Sha256) {
+        return $path
     }
-    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $Sha256) {
-        throw "SHA256 mismatch: $File"
+    # 同目录下载并校验，避免中断留下的半个文件阻塞后续构建。
+    $partial = "$path.$([guid]::NewGuid()).partial"
+    try {
+        Invoke-WebRequest -Uri $Url -OutFile $partial
+        if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ne $Sha256) {
+            throw "SHA256 mismatch: $File"
+        }
+        [IO.File]::Move($partial, $path, $true)
+    } finally {
+        [IO.File]::Delete($partial)
     }
     return $path
 }
