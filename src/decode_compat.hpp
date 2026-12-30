@@ -30,14 +30,18 @@ inline void transfer(const P& from,const P& to,bool publish=false,outputFiles::S
 }
 inline void Components::prepare(PSID sid,const P& source,bool write){
  work=make_shared<Stage>(fs::temp_directory_path(),0,true);
+ work->containsEngine=true;
  bin=work->path/L"bin";
  auto data=work->path/L"in";
- check(privateTemp::create(bin,privateTemp::Access::Program,sid)&&
-       privateTemp::create(data,privateTemp::Access::Input,sid),transferError);
+ // 旧系统没有 LPAC 身份，仍将临时副本限制为当前用户和系统可访问。
+ auto create=[&](const P& dir,privateTemp::Access access){
+  return legacy()?privateTemp::create(dir):privateTemp::create(dir,access,sid);
+ };
+ check(create(bin,privateTemp::Access::Program)&&create(data,privateTemp::Access::Input),transferError);
  for(auto name:{L"7z.exe",L"7z.dll"})transfer(engineDir/name,bin/name);
  if(write){
   output=work->path/L"out";
-  check(privateTemp::create(output,privateTemp::Access::Output,sid),transferError);
+  check(create(output,privateTemp::Access::Output),transferError);
  }
  unsigned count=1;
  auto first=volumes::resolve(source,&count);

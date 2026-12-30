@@ -112,7 +112,7 @@ void testUpdateDownload(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.5.0"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.5.1"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -160,7 +160,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"3.4.6",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"3.5.0",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -751,7 +751,7 @@ void testEngineCleanup(const P& root){
  auto saved=engineDir;
  P folder;jthread release;
  {
-  Stage stage(root);folder=stage.path;engineDir=folder;
+  Stage stage(root);stage.containsEngine=true;folder=stage.path;engineDir=folder;
   auto file=folder/L"component";ofstream(file)<<"test";
   HANDLE h=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
   check(h!=INVALID_HANDLE_VALUE,L"lock component");

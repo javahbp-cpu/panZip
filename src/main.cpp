@@ -38,6 +38,7 @@ struct EngineFiles{
  void prepare(int component){
   call_once(initialized,[&]{
    temp=make_unique<Stage>(fs::temp_directory_path());
+   temp->containsEngine=true;
    fs::create_directory(temp->path/L"Lang");engineDir=temp->path;
   });
   auto write=[&](int id){

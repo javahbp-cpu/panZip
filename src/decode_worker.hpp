@@ -170,9 +170,12 @@ inline int child(const vector<S>& args,const function<S()>& describe){
  View view(mapping,bytes);auto& r=*view.r;
  if(r.magic!=Request::version||r.count>fengzip::zipEntries||r.files>fengzip::zipEntries||
     r.chars>(32u<<20)||r.payload>maxTransfer||bytes!=Request::bytes(r.count,r.tar?r.files:0,r.chars,r.payload))return 2;
- Handle token;DWORD app=0,size=0;
- if(!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token.h)||
-    !GetTokenInformation(token,TokenIsAppContainer,&app,sizeof(app),&size)||!app)return 2;
+ // 子进程独立识别系统。现代系统不接受任何要求关闭隔离的启动参数。
+ if(!decodeSandbox::legacy()){
+  Handle token;DWORD app=0,size=0;
+  if(!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token.h)||
+     !GetTokenInformation(token,TokenIsAppContainer,&app,sizeof(app),&size)||!app)return 2;
+ }
  worker=true;
  SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX|SEM_NOOPENFILEERRORBOX);
  try{

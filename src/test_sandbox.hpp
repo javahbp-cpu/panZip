@@ -66,6 +66,22 @@ struct Marker {
  }
 };
 inline void run(const P& root){
+ using decodeSandbox::classify;
+ using decodeSandbox::Host;
+ static_assert(classify(6,1,7601,0x60001,7601)==Host::Win7);
+ static_assert(classify(6,2,9200,0x60002,9200)==Host::Win8);
+ static_assert(classify(6,3,9600,0x60003,9600)==Host::Win8);
+ static_assert(classify(6,1,7600,0x60001,7600)==Host::Sandboxed);
+ static_assert(classify(6,1,7601,0xa0000,22621)==Host::Sandboxed);
+ static_assert(classify(6,1,7601,0x60001,7600)==Host::Sandboxed);
+ static_assert(classify(10,0,19045,0xa0000,19045)==Host::Sandboxed);
+ static_assert(classify(0,0,0,0,0)==Host::Sandboxed);
+ if(decodeSandbox::legacy()){
+  check(decoderTitle(L"panZip").find(L"无沙箱保护")!=S::npos,L"legacy notice");
+  cout<<"Legacy Windows, LPAC probe skipped"<<endl;
+  return;
+ }
+ check(decoderTitle(L"panZip")==L"panZip",L"unexpected legacy decoder mode");
  auto path=root/L"outside.txt";
  {ofstream out(path);out<<"test";}
  check(fs::file_size(path)==4,L"test file unavailable");
@@ -140,6 +156,23 @@ inline void handles(const Archive& archive,const P& root){
  check(!fs::exists(root/archive.files[1].name),L"broker unselected output");
  cout<<"Read-only archive and broker rejection of invalid flags, indices and duplicate writes PASS"<<endl;
 }
+inline void cleanup(const P& archive){
+ decodeSandbox::Profile profile;
+ profile.create();
+ decodeSandbox::Components files;
+ files.prepare(profile.sid,archive,false);
+ P temp=files.work->path;
+ // 模拟 Windows 在子进程退出后仍短暂持有组件，禁止删除。
+ Handle held(CreateFileW((files.bin/L"7z.dll").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));
+ check(held.h!=INVALID_HANDLE_VALUE,L"hold temporary decoder");
+ jthread release([&]{Sleep(45);held.close();});
+ files.work.reset();
+ release.join();
+ bool clean=!fs::exists(temp);
+ if(!clean){error_code ec;fs::remove_all(temp,ec);}
+ check(clean,L"temporary decoder not removed after file was released");
+ cout<<"Transient decoder file lock and cleanup PASS"<<endl;
+}
 inline void content(const P& root){
  Stage folder(root);
  auto src=folder.path/L"readme.txt",second=folder.path/L"more.txt";
@@ -158,7 +191,7 @@ inline void content(const P& root){
   archiveSearch::Stats stats;
   auto hits=archiveSearch::matching(a,L"SHORT",stats);
   check(!stats.skipped&&count(hits.begin(),hits.end(),true)==1&&hits.at(entry-a.files.begin()),L"sandboxed content search "+ext);
-  if(ext==L".zip")handles(a,folder.path/L"allowed");
+  if(ext==L".zip"){handles(a,folder.path/L"allowed");cleanup(file);}
  }
  decodeJob::enabled=false;executable=saved;
  cout<<"ZIP, 7Z, TAR.GZ, TAR.XZ and ZIPX preview and content search PASS"<<endl;

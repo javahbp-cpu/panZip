@@ -173,10 +173,12 @@ with tempfile.TemporaryDirectory(dir=base/'build') as tmp:
     denied = folder/'no-container'
     denied.mkdir()
     (denied/'keep.txt').write_bytes(b'keep')
-    for args in (['--extract', sample, denied], ['--test', sample]):
-        refused = run([exe, *args], env=missing, capture_output=True, timeout=30)
-        message = refused.stderr.decode('utf-16le', 'replace')
-        assert refused.returncode == 1 and '解码沙箱' in message, (refused.returncode, message)
+    # 现代 Windows 即使按旧版兼容设置启动，容器失败也不能进入无沙箱模式。
+    for env in (missing, dict(missing, __COMPAT_LAYER='WIN7RTM')):
+        for args in (['--extract', sample, denied], ['--test', sample]):
+            refused = run([exe, *args], env=env, capture_output=True, timeout=30)
+            message = refused.stderr.decode('utf-16le', 'replace')
+            assert refused.returncode == 1 and '解码沙箱' in message and '兼容模式' not in message, (refused.returncode, message)
     assert list(denied.iterdir()) == [denied/'keep.txt'] and (denied/'keep.txt').read_bytes() == b'keep'
     print('Sandbox unavailable, extraction and test fail closed, no files published PASS')
     extract(exe, sample, folder, hashes)

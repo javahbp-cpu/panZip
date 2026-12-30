@@ -256,10 +256,13 @@ void controls(){
  if(listBox){EnableWindow(query,(!busy||browsing())&&current);EnableWindow(listBox,!busy||browsing());}
  layout();
 }
+S decoderTitle(const S& title){
+ return decodeSandbox::legacy()?L"【兼容模式 · 解码无沙箱保护】"+title:title;
+}
 void displayArchive(shared_ptr<Archive> a,int order=-1,const S& filter={},bool folder=false){
  current=std::move(a);sortKey=order;
  folderPrefix=folder?filter:S{};
- SetWindowTextW(win,current?(current->file.filename().wstring()+L"  -  panZip").c_str():L"panZip");
+ SetWindowTextW(win,decoderTitle(current?current->file.filename().wstring()+L"  -  panZip":L"panZip").c_str());
  if(query&&field(query)!=filter)SetWindowTextW(query,filter.c_str());else refresh();
 }
 void showFirstPage(WPARAM id){
@@ -634,7 +637,7 @@ void command(int id){
   check(rc!=-1,L"无法打开搜索窗口。");
   if(rc==IDOK&&d.opened){
    current=d.opened;sortKey=-1;if(query)SetWindowTextW(query,L"");
-   SetWindowTextW(win,(current->file.filename().wstring()+L"  -  panZip").c_str());
+   SetWindowTextW(win,decoderTitle(current->file.filename().wstring()+L"  -  panZip").c_str());
    refresh();controls();
    ListView_SetItemState(listBox,d.target,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
    ListView_EnsureVisible(listBox,d.target,FALSE);SetFocus(listBox);
@@ -682,7 +685,7 @@ void command(int id){
   if(!fs::is_directory(p))p=p.parent_path();
   if(fs::is_directory(p))ShellExecuteW(win,L"open",p.c_str(),nullptr,nullptr,SW_SHOW);return;
  }
- if(id==CLEAR){current.reset();if(query&&GetWindowTextLengthW(query))SetWindowTextW(query,L"");if(!iconCache.empty())resetIcons();SetWindowTextW(win,L"panZip");refresh();controls();return;}
+ if(id==CLEAR){current.reset();if(query&&GetWindowTextLengthW(query))SetWindowTextW(query,L"");if(!iconCache.empty())resetIcons();SetWindowTextW(win,decoderTitle(L"panZip").c_str());refresh();controls();return;}
  if(id==RECOVER){recoverDialog();return;}
  if(!current){if(id)command(OPEN);return;}
  auto a=current;
@@ -1049,13 +1052,18 @@ void showStartupNotice(const P& app,menu::Action action,bool empty,bool synced){
  if(!shellTask&&action!=menu::Customize&&updates::takeInstallNotice(app)){
   S message=updateSuccess();
   if(empty)setStatus(synced?message:L"已成功更新到 panZip "+decode(updates::version)+L"    菜单未同步，请打开「工具 → 右键菜单诊断」");
-  else{updateNotice=message;SetWindowTextW(win,message.c_str());}
+  else{updateNotice=message;SetWindowTextW(win,decoderTitle(message).c_str());}
  }else if(!synced)setStatus(L"菜单未同步，请打开「工具 → 右键菜单诊断」");
  else if(empty&&associations::pointsElsewhere(app))
   setStatus(L"打开方式仍指向另一份 panZip。要改用安装版，请选择“工具 → 文件关联”。");
 }
 int runApp(HINSTANCE inst,int show,const vector<S>& args){
  appInst=inst;appearance::dark=appearance::preference();
+ decodeSandbox::warn=[]{
+  S message=S(decodeSandbox::warningText)+L"\n\n确定要继续吗？";
+  check(MessageBoxW(win,message.c_str(),L"panZip 兼容模式 · 解码无沙箱保护",
+                    MB_ICONWARNING|MB_OKCANCEL|MB_DEFBUTTON2)==IDOK,L"操作已取消");
+ };
  auto com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  requestArchiveKey=[]{
   Key key;Key* empty=nullptr;
@@ -1074,7 +1082,7 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
   WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=proc;wc.lpszClassName=L"panZipWindow";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=logo;wc.hbrBackground=(HBRUSH)GetStockObject(WHITE_BRUSH);RegisterClassW(&wc);
   RECT r;SystemParametersInfoW(SPI_GETWORKAREA,0,&r,0);
   int width=min<int>(px(1010),r.right-r.left-px(32)),height=min<int>(px(645),r.bottom-r.top-px(36));
-  auto w=CreateWindowExW(0,wc.lpszClassName,L"panZip",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,(r.right+r.left-width)/2,(r.bottom+r.top-height)/2,width,height,nullptr,nullptr,inst,nullptr);
+  auto w=CreateWindowExW(0,wc.lpszClassName,decoderTitle(L"panZip").c_str(),WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,(r.right+r.left-width)/2,(r.bottom+r.top-height)/2,width,height,nullptr,nullptr,inst,nullptr);
   check(w,L"无法打开主窗口。");
   if(action!=menu::Customize){ShowWindow(w,show);UpdateWindow(w);SetTimer(w,updates::timer,1000,nullptr);}
  }
@@ -1089,7 +1097,7 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
    for(size_t i=1;i<args.size();i++)files.push_back(fs::absolute(args[i]));
    if(shellTask){
     S title=files.size()==1?files.front().filename().wstring():to_wstring(files.size())+L" 个项目";
-    SetWindowTextW(win,(title+L"  -  panZip").c_str());
+    SetWindowTextW(win,decoderTitle(title+L"  -  panZip").c_str());
    }
    if(action==menu::Open)load(files.front());
    else if(action>=menu::Here&&action<=menu::Smart)batch(files,false,true,action);

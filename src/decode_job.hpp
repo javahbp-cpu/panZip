@@ -18,7 +18,9 @@ struct Group{
  // 用有名称的独立作业原子占用额度。最后一个句柄关闭时，系统收回额度并清理该任务。
  void acquire(unsigned processes=1){
   check(!worker&&(processes==1||processes==2),decodeSandbox::denied);
-  pair=processes==2;
+  decodeSandbox::notice();
+  // Windows 7 不支持嵌套作业。两端仍受同一作业的进程数、内存与退出限制。
+  pair=processes==2&&decodeSandbox::host()!=decodeSandbox::Host::Win7;
   auto total=capacity();auto count=slots(total);
   for(unsigned attempt=0;;++attempt){
    for(unsigned i=0;i<count;++i){

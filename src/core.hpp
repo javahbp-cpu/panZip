@@ -405,6 +405,7 @@ P uniqueName(const P& p,bool folder){
 #include "private_temp.hpp"
 struct Stage{
  P path;
+ bool containsEngine=false;
  Stage(P parent,size_t childLength=0,bool restricted=false){
   GUID id;check(SUCCEEDED(CoCreateGuid(&id)),L"无法分配临时目录");wchar_t key[48];StringFromGUID2(id,key,48);
   path=ioPath(parent/(S(L".fz-")+key),childLength);check(restricted?privateTemp::create(path):fs::create_directory(path),L"无法创建临时目录");
@@ -412,8 +413,8 @@ struct Stage{
  ~Stage(){
   if(path.empty())return;
   error_code ec;fs::remove_all(path,ec);
-  // 子进程退出后，Windows 可能短暂占用兼容引擎。仅重试本次释放的组件目录。
-  if(ec&&path==engineDir)for(DWORD delay:{20u,60u,120u}){
+  // 子进程退出后，Windows 仍可能短暂占用引擎。主目录和每个解码副本都要重试。
+  if(ec&&containsEngine)for(DWORD delay:{20u,60u,120u,250u}){
    Sleep(delay);fs::remove_all(path,ec);if(!ec)break;
   }
  }
