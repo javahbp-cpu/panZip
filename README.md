@@ -13,16 +13,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.0"><img src="https://img.shields.io/badge/installer-v3.5.0-blue" alt="Windows 安装版 3.5.0"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.5.1"><img src="https://img.shields.io/badge/installer-v3.5.1-blue" alt="Windows 安装版 3.5.1"></a>
   <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="各版本 panZip.exe 下载次数，含自动升级"></a>
   <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.0/panZip-3.5.0-x64-Setup.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 安装包"></a><br>
-  Windows x64 · 2.89 MiB · <a href="#windows-setup">安装和卸载说明</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.0">两个文件的校验值</a>
-  <br><a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.0/panZip.exe">下载便携版 panZip.exe 3.5.0</a> · <a href="./benchmarks/README.md#scheduling">打开与解压实测</a>
-  <br>已安装 panZip？打开「工具 → 检查更新」即可升级。
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.5.1/panZip-3.5.1-x64-Setup.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载 Windows x64 安装包"></a><br>
+  Windows x64 · 2.92 MiB · <a href="#windows-setup">安装和卸载说明</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.5.1">两个文件的校验值</a>
+  <br><a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.5.1/panZip.exe">下载便携版 panZip.exe 3.5.1</a> · <a href="./benchmarks/README.md#scheduling">打开与解压实测</a>
+  <br>3.5.1 请手动下载安装。应用内签名更新仍提供 3.5.0。
 </p>
 
 <p align="center">
@@ -57,9 +57,13 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 ## Windows 安装和卸载
 
-双击 [panZip-3.5.0-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.0/panZip-3.5.0-x64-Setup.exe) 打开中文安装向导。默认安装到 `%LOCALAPPDATA%\Programs\panZip`，只为当前用户安装，无需管理员权限。安装完成后可从开始菜单启动，在 Windows「已安装的应用」中卸载。
+双击 [panZip-3.5.1-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.5.1/panZip-3.5.1-x64-Setup.exe) 打开中文安装向导。默认安装到 `%LOCALAPPDATA%\Programs\panZip`，只为当前用户安装，无需管理员权限。安装完成后可从开始菜单启动，在 Windows「已安装的应用」中卸载。
 
-安装包未做 Authenticode 签名，Windows 可能显示「未知发布者」。运行前可用 `Get-FileHash .\panZip-3.5.0-x64-Setup.exe -Algorithm SHA256` 与[安装版发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.0)上的 SHA-256 对照。
+安装包未做 Authenticode 签名，Windows 可能显示「未知发布者」。运行前可用 `Get-FileHash .\panZip-3.5.1-x64-Setup.exe -Algorithm SHA256` 与[安装版发布页](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.5.1)上的 SHA-256 对照。
+
+**3.5.1 新增**　升级 libdeflate 至 1.27。Windows 10 和 11 上的[解码沙箱](#windows-解码沙箱)限制解码进程访问无关文件、注册表和网络。Windows 7 SP1、8 和 8.1 仅提供无沙箱保护的兼容模式。
+
+[签名更新通道](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.0) 仍提供 3.5.0。请手动下载 3.5.1，安装后不会自动降级。
 
 **3.5.0 新增**　选中压缩包里的文件，拖到桌面或文件夹，松手就开始解压。大文件也不用一直按着鼠标。这次更新包含 3.4.1 到 3.4.6 的全部修复。
 
@@ -94,13 +98,13 @@ panZip 可以直接读取采用存储或 Deflate 方式的 ZIPX、JAR、APK、XP
 
 **用安装包升级**　关闭所有 panZip 窗口，将安装包安装到原目录，再从开始菜单打开一次 panZip，刷新已启用的右键菜单。若「打开方式」仍指向另一份 panZip，可在「工具 → 文件关联」里切换。
 
-从 3.3.3 起，安装包会在写入前核对安装记录和主程序的版本，阻止降级，允许同版重装。此前发布的安装包没有这项保护。使用便携版时，请先关闭程序，再用 [3.5.0 便携版](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.0/panZip.exe) 替换原来的 `panZip.exe`。
+从 3.3.3 起，安装包会在写入前核对安装记录和主程序的版本，阻止降级，允许同版重装。此前发布的安装包没有这项保护。使用便携版时，请先关闭程序，再用 [3.5.1 便携版](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.5.1/panZip.exe) 替换原来的 `panZip.exe`。
 
 <a id="quick-start"></a>
 
 ## 用 panZip 打开 ZIP、RAR 和 7Z
 
-从开始菜单启动 panZip，或直接运行便携版 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.0/panZip.exe)，然后拖入压缩包。按 `Ctrl + F` 找文件，按 `F4` 预览图片或文本。
+从开始菜单启动 panZip，或直接运行便携版 [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.5.1/panZip.exe)，然后拖入压缩包。按 `Ctrl + F` 找文件，按 `F4` 预览图片或文本。
 
 只想取几个文件？选中后拖到目标文件夹，松开鼠标。拖动时按 `Esc` 可以取消。松手后，panZip 会先准备临时副本，这时也能在主窗口取消。拖出大文件需要额外的临时空间。
 
@@ -294,10 +298,10 @@ ZIP、7Z 或 RAR 的目录还没读完时，可以先滚动浏览和搜索已列
 <details>
 <summary>Windows 提示“未知发布者”，怎么核对文件？</summary>
 
-安装包和便携版都没有 Windows 发布者签名。下载后在文件所在目录打开 PowerShell，运行与下载文件对应的一行命令。在 [Windows 发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.0) 找到同名文件的 SHA-256 进行核对。结果不一致时请勿运行。
+安装包和便携版都没有 Windows 发布者签名。下载后在文件所在目录打开 PowerShell，运行与下载文件对应的一行命令。在 [Windows 发布页](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.5.1) 找到同名文件的 SHA-256 进行核对。结果不一致时请勿运行。
 
 ```powershell
-Get-FileHash ./panZip-3.5.0-x64-Setup.exe -Algorithm SHA256
+Get-FileHash ./panZip-3.5.1-x64-Setup.exe -Algorithm SHA256
 Get-FileHash ./panZip.exe -Algorithm SHA256
 ```
 
@@ -325,12 +329,12 @@ panZip 默认在打开主窗口时检查更新，之后每 30 分钟检查一次
 <details>
 <summary>旧版可以直接升到最新版吗？</summary>
 
-可以。打开「工具 → 检查更新」。看到「新版已就绪」或「已验证」后，关闭所有 panZip 窗口，再打开原来的程序。安装版也可以用[新安装包](#windows-setup)覆盖升级。
+请手动下载 3.5.1。关闭所有 panZip 窗口，安装版运行[新安装包](#windows-setup)，便携版替换原来的 `panZip.exe`。「工具 → 检查更新」目前提供 3.5.0。
 
 - **3.0.1 起**　可以先看更新内容和下载大小，再决定是否下载。
 - **2.4.2 至 3.0.0**　先询问是否下载，旧提示框里没有更新摘要。
 - **1.6.0 至 2.4.1**　开启自动更新后会在后台下载，正常退出时安装。
-- **1.5 及更早版本**　请[下载便携版](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.0/panZip.exe)，关闭旧程序后使用新文件。
+- **1.5 及更早版本**　请[下载便携版](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.5.1/panZip.exe)，关闭旧程序后使用新文件。
 
 </details>
 
@@ -354,7 +358,7 @@ panZip 默认在打开主窗口时检查更新，之后每 30 分钟检查一次
 <details>
 <summary>Windows 7 能用吗？</summary>
 
-下载页的 3.5.0 通过了 Windows 7 SP1 x64 静态导入检查，未做实机验收。当前源码的解码功能需要支持低权限应用容器的 Windows 10 或 11 x64。Windows 7 无法运行解码沙箱。32 位 Windows 无法运行主程序。
+3.5.1 通过了 Windows 7 SP1 x64 静态导入检查，未做旧系统实机验收。Windows 7 SP1、8 和 8.1 的解码进程使用当前用户权限。请只处理来源可信的压缩包。32 位 Windows 无法运行主程序。
 
 旧系统要自动更新，需要 TLS 1.2 和有效的根证书。
 
@@ -403,9 +407,9 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 
 ### Windows 解码沙箱
 
-当前下载页提供 3.5.0。以下说明适用于从 `main` 编译的 Windows 版本，包含 libdeflate 1.27。
+3.5.1 包含 libdeflate 1.27。仅 Windows 7 SP1、8 和 8.1 使用无沙箱保护的兼容模式。窗口标题会持续标明，首次解码前需要确认，命令行会向标准错误输出警告。
 
-解压、测试、续解、ZIP 修复、预览和内容搜索涉及的解码在[低权限 AppContainer（LPAC）](https://learn.microsoft.com/zh-cn/windows/win32/secauthz/implementing-an-appcontainer) 中运行。每个任务使用独立身份，不授予网络、通用注册表读取或文档库权限。主进程在解码前核对令牌并限制进程数和内存。系统不支持隔离或策略阻止创建容器时，任务会停止并显示原因。
+在 Windows 10 和 11 上，解压、测试、续解、ZIP 修复、预览和内容搜索涉及的解码在[低权限 AppContainer（LPAC）](https://learn.microsoft.com/zh-cn/windows/win32/secauthz/implementing-an-appcontainer) 中运行。每个任务使用独立身份，不授予网络、通用注册表读取或文档库权限。主进程在解码前核对令牌并限制进程数和内存。系统不支持隔离或策略阻止创建容器时，任务会停止并显示原因。
 
 - 内置解码器按卷号和条目序号请求句柄。主进程只提供本次输入的只读句柄及选中条目的暂存文件，负责最终命名、覆盖确认和来源标记。
 - 7-Zip 兼容引擎按路径读取。主进程会在支持 Windows 权限控制的临时盘上复制所需组件和压缩包分卷。解压时还需要临时输出空间。引擎退出后，主进程核对清单并复制普通文件。
