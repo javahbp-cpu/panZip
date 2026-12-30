@@ -110,7 +110,7 @@ void testUpdateDownload(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.4.6"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.5.0"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -158,7 +158,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"3.4.5",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"3.4.6",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -481,23 +481,85 @@ void testDragOut(HWND w,const P& root){
  check(valid&&copy!=file&&!fs::exists(copy)&&fs::exists(file),L"drag data, origin and temporary cleanup");
  displayArchive(make_shared<Archive>(std::move(a)));
  ListView_SetItemState(listBox,0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
- for(int i=0;i<2;++i){
-  dragSelection();
-  check(busy&&task.joinable()&&dragOut::state==dragOut::State::Preparing,L"drag preparation is asynchronous");
-  if(i)command(CANCELJOB);else SendMessageW(w,WM_LBUTTONUP,0,0);
-  check(cancelTask&&GetCapture()!=w,L"release capture on cancel");
+ auto waitFinish=[&]{
   U end=GetTickCount64()+10000;
   while(busy){
    MSG msg;
    if(PeekMessageW(&msg,w,FINISHED,FINISHED,PM_REMOVE))DispatchMessageW(&msg);
    else Sleep(1);
-   check(GetTickCount64()<end,L"drag cancellation timeout");
+   check(GetTickCount64()<end,L"drag cleanup timeout");
   }
-  check(!task.joinable()&&!dragOut::pending.load()&&dragOut::state==dragOut::State::Idle&&
-        status.find(L"已取消拖出")!=S::npos,L"cancel before drag and return to idle");
+  check(!task.joinable()&&dragOut::state==dragOut::State::Idle,L"drag cleanup to idle");
+ };
+ FORMATETC format{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};
+ // 通过真实 Shell 文件夹的 IDropTarget 验证松手交付，不移动系统鼠标。
+ auto dest=root/L"drag target";fs::create_directory(dest);
+ for(int i=0;i<5;i++){
+  dragOut::start(current,{0},{0},[&](IDataObject* data,IDropSource* source,DWORD allowed,DWORD* effect)->HRESULT{
+   check(allowed==DROPEFFECT_COPY&&busy&&task.joinable(),L"copy only");
+   auto& job=*static_cast<dragOut::Source*>(data)->job;
+   check(source->QueryContinueDrag(FALSE,MK_LBUTTON)==S_OK&&data->QueryGetData(&format)==S_OK,L"drag enter");
+   STGMEDIUM value{};
+   check(data->GetData(&format,&value)==E_PENDING&&WaitForSingleObject(job.request,0)==WAIT_TIMEOUT,L"hover cannot extract");
+   if(i==0)return source->QueryContinueDrag(TRUE,0);
+   if(i==1){
+    command(CANCELJOB);
+    check(source->QueryContinueDrag(FALSE,0)==DRAGDROP_S_CANCEL,L"explicit cancel");
+    return DRAGDROP_S_CANCEL;
+   }
+   if(i==2){
+    check(source->QueryContinueDrag(FALSE,0)==DRAGDROP_S_DROP,L"drop before cancel");
+    // 停在解压检查点，确保取消消息在 GetData 的等待期内处理。
+    pausedTask=true;
+    PostMessageW(w,WM_COMMAND,CANCELJOB,0);
+    auto rc=data->GetData(&format,&value);
+    pausedTask=false;
+    check(rc==E_ABORT&&cancelTask&&!value.hGlobal,L"cancel extraction after release");
+    return DRAGDROP_S_CANCEL;
+   }
+   if(i==3){
+    check(source->QueryContinueDrag(FALSE,0)==DRAGDROP_S_DROP,L"release should drop");
+    SendMessageW(w,WM_LBUTTONUP,0,0);
+    check(!cancelTask,L"release must not cancel");
+    for(int call=0;call<2;call++){
+     check(SUCCEEDED(data->GetData(&format,&value)),L"render files after release");
+     wchar_t path[1024]{};
+     auto files=reinterpret_cast<HDROP>(value.hGlobal);
+     auto count=DragQueryFileW(files,UINT_MAX,nullptr,0);
+     auto length=DragQueryFileW(files,0,path,1024);
+     ReleaseStgMedium(&value);
+     check(count==1&&length&&fs::exists(path)&&(!call||copy==P(path)),L"stable file during drop");
+     copy=path;
+    }
+    *effect=DROPEFFECT_COPY;return DRAGDROP_S_DROP;
+   }
+   IShellItem* item=nullptr;IDropTarget* target=nullptr;
+   check(SUCCEEDED(SHCreateItemFromParsingName(dest.c_str(),nullptr,IID_PPV_ARGS(&item))),L"get folder item");
+   auto hr=item->BindToHandler(nullptr,BHID_SFUIObject,IID_PPV_ARGS(&target));item->Release();
+   check(SUCCEEDED(hr)&&target,L"get folder drop target");
+   *effect=allowed;
+   hr=target->DragEnter(data,MK_LBUTTON,{},effect);
+   check(SUCCEEDED(hr)&&(*effect&DROPEFFECT_COPY)&&WaitForSingleObject(job.request,0)==WAIT_TIMEOUT,L"Shell folder accepts lazy drop");
+   check(source->QueryContinueDrag(FALSE,0)==DRAGDROP_S_DROP,L"release to Shell");
+   *effect=allowed;hr=target->Drop(data,0,{},effect);target->Release();
+   check(SUCCEEDED(hr)&&(*effect&DROPEFFECT_COPY),L"Shell copy failed");
+   return DRAGDROP_S_DROP;
+  });
+  waitFinish();
+  check(status.find(i<3?L"已取消拖出":L"拖出完成")!=S::npos&&!fs::exists(copy),L"drag delivery and cleanup");
  }
+ ifstream output(dest/file.filename(),ios::binary);
+ check(string(istreambuf_iterator<char>(output),{})=="test",L"Shell target file");
+ // 已列出文件后源包被截断，拒绝返回临时路径，保留解压错误。
+ ofstream(zip,ios::binary|ios::trunc)<<"bad";
+ dragOut::Transfer broken;
+ Result result;S reason;
+ jthread worker([&]{try{broken.run(*current,{0},{0},result);}catch(...){reason=failure();}});
+ bool delivered=broken.wait();
+ SetEvent(broken.finished);worker.join();
+ check(!delivered&&!reason.empty()&&result.msg==L"拖出失败",L"broken source must not publish");
  cancelTask=false;command(CLEAR);
- cout<<"Drag out: shell CF_HDROP, origin, async preparation, release, cancel and cleanup PASS"<<endl;
+ cout<<"Drag out: lazy Shell folder copy, hover, mouse release, repeated reads, escape and cleanup PASS"<<endl;
 }
 void testFirstPage(HWND w,const vector<P>& files){
  auto root=files.front().parent_path();

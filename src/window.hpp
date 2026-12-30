@@ -293,7 +293,7 @@ vector<int> selection();
 vector<int> expanded(vector<int> ids);
 #include "drag_out.hpp"
 void finish(Result* item){
- dragOut::release(dragOut::State::Idle);
+ dragOut::state=dragOut::State::Idle;
  unique_ptr<Result> r(item);task.join();KillTimer(win,1);SendMessageW(progress,PBM_SETMARQUEE,FALSE,0);
  SetWindowLongPtrW(progress,GWL_STYLE,GetWindowLongPtrW(progress,GWL_STYLE)&~PBS_MARQUEE);busy=false;
  if(shellTask){
@@ -574,7 +574,6 @@ void showUpdateProgress(){
 void command(int id){
  if(id==CANCELJOB&&busy){
   cancelTask=true;
-  if(dragOut::state==dragOut::State::Preparing)dragOut::release(dragOut::State::Cleaning);
   setStatus(L"正在取消…");return;
  }
  if(busy){
@@ -940,10 +939,6 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(h->code==NM_RCLICK&&current){POINT p;GetCursorPos(&p);popup({{VIEW,L"预览"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑文本…"},{ARCHIVE_RENAME,L"重命名…"},{ARCHIVE_DELETE,L"从包中删除…"},{COMMENT,L"查看注释"},{0,L""},{CHOSEN,L"解压选中项…"},{EXTRACT,L"全部解压到…"},{TEST,L"测试完整性"}},p);}
   return 0;
  }
- case dragOut::readyMessage:return dragOut::drop();
- case WM_LBUTTONUP:case WM_CAPTURECHANGED:case WM_CANCELMODE:
-  if(dragOut::state==dragOut::State::Preparing)command(CANCELJOB);
-  break;
  case WM_DROPFILES:{
   HDROP d=(HDROP)a;vector<P> paths;UINT count=DragQueryFileW(d,UINT_MAX,nullptr,0);
   for(UINT i=0;i<count;i++){wchar_t p[32768];DragQueryFileW(d,i,p,32768);paths.emplace_back(p);}
@@ -974,7 +969,6 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   updates::checker.start(w,false);return 0;
  }
  if(busy){
-  if(dragOut::state==dragOut::State::Preparing&&!dragOut::held())command(CANCELJOB);
   U n=doneBytes,t=totalBytes,now=GetTickCount64();double sec=(now-started)/1000.;int pc=t?int(n*100.0/t):0;
   bool queued=diskTasks::waiting,canResume=resumable,checking=canResume&&savedProgress.checking;
   U written=n-(canResume?min(n,savedProgress.reusedBytes.load()):0);
@@ -993,7 +987,8 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    else msg+=L"    可续解";
   }
   auto phase=outputFiles::phase.load();
-  if(dragOut::state==dragOut::State::Dragging)phase=L"正在拖出文件…";
+  if(dragOut::state==dragOut::State::Dragging)phase=L"拖到文件夹后松开鼠标，按 Esc 取消";
+  if(dragOut::state==dragOut::State::Copying)phase=L"正在复制文件…";
   if(dragOut::state==dragOut::State::Cleaning)phase=L"正在清理临时文件…";
   if(phase)msg=S(phase)+buf;
   if(browsing())msg=browseStatus();

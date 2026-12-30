@@ -1,16 +1,7 @@
 #pragma once
 namespace dragOut {
-constexpr UINT readyMessage=WM_APP+45;
-enum class State{Idle,Preparing,Dragging,Cleaning};
+enum class State{Idle,Dragging,Preparing,Copying,Cleaning};
 inline State state=State::Idle; // 只在窗口线程访问。
-inline bool held(){
- return (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON)?VK_RBUTTON:VK_LBUTTON)&0x8000)!=0;
-}
-inline void release(State next){
- bool captured=state==State::Preparing&&GetCapture()==win;
- state=next;
- if(captured)ReleaseCapture();
-}
 
 // 文件与 PIDL 都归工作线程。同步交给窗口线程做 OLE 拖放，返回后再清理临时目录。
 struct Items{
@@ -33,26 +24,6 @@ struct Items{
   }
  }
 };
-inline atomic<Items*> pending=nullptr;
-inline LRESULT drop(){
- auto items=pending.exchange(nullptr);
- if(!items)return 0;
- bool start=state==State::Preparing&&!cancelTask&&GetCapture()==win&&held();
- release(start?State::Dragging:State::Cleaning);
- if(!start)return 0;
- struct Finish{~Finish(){state=State::Cleaning;}} finish;
- if(FAILED(OleInitialize(nullptr)))return -1;
- struct OleScope{~OleScope(){OleUninitialize();}} oleScope;
- IDataObject* data=nullptr;
- auto hr=items->dataObject(&data);
- if(FAILED(hr)||!data)return -1;
- DWORD effect=0;
- DragAcceptFiles(win,FALSE);
- if(held()&&!cancelTask)hr=SHDoDragDrop(win,data,nullptr,DROPEFFECT_COPY,&effect);
- DragAcceptFiles(win,TRUE);data->Release();
- return FAILED(hr)?-1:hr==DRAGDROP_S_DROP&&effect?1:0;
-}
-
 template<class Deliver>
 bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids,Deliver deliver){
  check(!selected.empty()&&!ids.empty(),L"没有可拖出的文件。");
@@ -98,6 +69,142 @@ bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids
  checkpoint();
  return deliver(items);
 }
+
+// 悬停时只公布文件格式。目标在松手后请求 CF_HDROP 时才唤醒解压线程。
+// 只提供同步交付：Drop 返回前保留私有目录，不把临时路径交给异步复制。
+struct Transfer{
+ Handle request{CreateEventW(nullptr,TRUE,FALSE,nullptr)};
+ Handle ready{CreateEventW(nullptr,TRUE,FALSE,nullptr)};
+ Handle finished{CreateEventW(nullptr,TRUE,FALSE,nullptr)};
+ atomic<Items*> items=nullptr;
+ atomic_bool copied=false,failed=false;
+ Transfer(){check(request.h&&ready.h&&finished.h,L"无法创建拖放任务。");}
+ void run(const Archive& a,const vector<int>& selected,const vector<int>& ids,Result& result){
+  result.msg=L"已取消拖出";
+  HANDLE events[]={finished.h,request.h};
+  if(WaitForMultipleObjects(2,events,FALSE,INFINITE)!=WAIT_OBJECT_0+1){
+   if(failed)result.msg=L"无法拖到此处，请使用“解压选中项”";
+   return;
+  }
+  try{
+   prepare(a,selected,ids,[&](Items& files){
+    items=&files;SetEvent(ready);
+    WaitForSingleObject(finished,INFINITE);
+    items=nullptr;return copied.load();
+   });
+   if(copied)result.msg=L"拖出完成";
+   else if(failed)result.msg=L"复制失败，请检查目标目录";
+  }catch(...){
+   SetEvent(ready);WaitForSingleObject(finished,INFINITE);
+   if(!cancelTask){result.msg=L"拖出失败";throw;}
+  }
+ }
+ // 等待时继续处理窗口绘制、密码提示和取消，不在工作线程调用目标窗口。
+ bool wait(){
+  SetEvent(request);
+  while(!cancelTask){
+   DWORD rc=MsgWaitForMultipleObjectsEx(1,&ready.h,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+   if(rc==WAIT_OBJECT_0)return !cancelTask&&items.load();
+   if(rc!=WAIT_OBJECT_0+1)break;
+   MSG msg;
+   if(!PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))continue;
+   if(msg.message==WM_QUIT){PostQuitMessage(int(msg.wParam));break;}
+   if(msg.message==WM_KEYDOWN&&msg.wParam==VK_ESCAPE){command(CANCELJOB);break;}
+   TranslateMessage(&msg);DispatchMessageW(&msg);
+  }
+  cancelTask=true;return false;
+ }
+};
+
+struct Source final:IDataObject,IDropSource{
+ atomic<ULONG> refs=1;
+ shared_ptr<Transfer> job=make_shared<Transfer>();
+ bool released=false,rendering=false,closed=false,delivered=false;
+ HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** out)override{
+  if(!out)return E_POINTER;
+  *out=nullptr;
+  if(id==IID_IUnknown||id==IID_IDataObject)*out=static_cast<IDataObject*>(this);
+  else if(id==IID_IDropSource)*out=static_cast<IDropSource*>(this);
+  else return E_NOINTERFACE;
+  AddRef();return S_OK;
+ }
+ ULONG STDMETHODCALLTYPE AddRef()override{return ++refs;}
+ ULONG STDMETHODCALLTYPE Release()override{auto n=--refs;if(!n)delete this;return n;}
+ HRESULT STDMETHODCALLTYPE QueryContinueDrag(BOOL escape,DWORD keys)override{
+  if(escape||cancelTask||closed||(keys&MK_RBUTTON))return DRAGDROP_S_CANCEL;
+  if(keys&MK_LBUTTON)return S_OK;
+  released=true;return DRAGDROP_S_DROP;
+ }
+ HRESULT STDMETHODCALLTYPE GiveFeedback(DWORD)override{return DRAGDROP_S_USEDEFAULTCURSORS;}
+ HRESULT STDMETHODCALLTYPE QueryGetData(FORMATETC* f)override{
+  if(!f)return E_POINTER;
+  if(f->cfFormat!=CF_HDROP)return DV_E_FORMATETC;
+  if(!(f->tymed&TYMED_HGLOBAL))return DV_E_TYMED;
+  if(f->dwAspect!=DVASPECT_CONTENT)return DV_E_DVASPECT;
+  return f->lindex==-1?S_OK:DV_E_LINDEX;
+ }
+ HRESULT STDMETHODCALLTYPE GetData(FORMATETC* f,STGMEDIUM* out)override{
+  if(!out)return E_POINTER;
+  *out={};
+  auto hr=QueryGetData(f);if(FAILED(hr))return hr;
+  if(closed||cancelTask)return E_ABORT;
+  if(!released||rendering)return E_PENDING;
+  rendering=true;
+  struct Reset{bool& value;~Reset(){value=false;}} reset{rendering};
+  try{
+   state=State::Preparing;
+   if(!job->wait())return E_ABORT;
+   state=State::Copying;
+   IDataObject* data=nullptr;
+   hr=job->items.load()->dataObject(&data);
+   if(FAILED(hr)||!data){job->failed=true;return E_FAIL;}
+   hr=data->GetData(f,out);data->Release();
+   if(SUCCEEDED(hr))delivered=true;else job->failed=true;
+   return hr;
+  }catch(...){job->failed=true;return E_FAIL;}
+ }
+ HRESULT STDMETHODCALLTYPE EnumFormatEtc(DWORD direction,IEnumFORMATETC** formats)override{
+  if(!formats)return E_POINTER;
+  *formats=nullptr;
+  if(direction!=DATADIR_GET)return E_NOTIMPL;
+  FORMATETC f{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};
+  return SHCreateStdEnumFmtEtc(1,&f,formats);
+ }
+ HRESULT STDMETHODCALLTYPE GetDataHere(FORMATETC*,STGMEDIUM*)override{return DATA_E_FORMATETC;}
+ HRESULT STDMETHODCALLTYPE GetCanonicalFormatEtc(FORMATETC*,FORMATETC* f)override{if(f)f->ptd=nullptr;return E_NOTIMPL;}
+ HRESULT STDMETHODCALLTYPE SetData(FORMATETC*,STGMEDIUM*,BOOL)override{return E_NOTIMPL;}
+ HRESULT STDMETHODCALLTYPE DAdvise(FORMATETC*,DWORD,IAdviseSink*,DWORD*)override{return OLE_E_ADVISENOTSUPPORTED;}
+ HRESULT STDMETHODCALLTYPE DUnadvise(DWORD)override{return OLE_E_ADVISENOTSUPPORTED;}
+ HRESULT STDMETHODCALLTYPE EnumDAdvise(IEnumSTATDATA**)override{return OLE_E_ADVISENOTSUPPORTED;}
+};
+
+template<class Drag>
+void start(shared_ptr<Archive> a,vector<int> selected,vector<int> ids,Drag drag){
+ check(SUCCEEDED(OleInitialize(nullptr)),L"无法初始化文件拖放。");
+ struct OleScope{~OleScope(){OleUninitialize();}} oleScope;
+ auto source=new Source;
+ struct Scope{
+  Source* source;
+  ~Scope(){
+   source->closed=true;
+   if(state!=State::Idle){
+    state=State::Cleaning;
+    DragAcceptFiles(win,TRUE);
+   }
+   SetEvent(source->job->finished);source->Release();
+  }
+ } scope{source};
+ begin(L"正在准备拖出的文件",[a,selected=std::move(selected),ids=std::move(ids),job=source->job](Result& result){
+  job->run(*a,selected,ids,result);
+ });
+ state=State::Dragging;
+ DragAcceptFiles(win,FALSE);
+ DWORD effect=0;
+ auto hr=drag(static_cast<IDataObject*>(source),static_cast<IDropSource*>(source),DROPEFFECT_COPY,&effect);
+ if(FAILED(hr)&&!cancelTask)source->job->failed=true;
+ source->job->copied=hr==DRAGDROP_S_DROP&&(effect&DROPEFFECT_COPY)&&source->delivered;
+}
+
 } // namespace dragOut
 
 void dragSelection(){
@@ -107,18 +214,5 @@ void dragSelection(){
  if(any_of(ids.begin(),ids.end(),[&](int i){auto& e=a->files.at(i);return nameSafety::suspicious(e.name,e.dir);})){
   warning(L"所选文件含有易混淆的名称，请核对实际后缀后使用“解压选中项”。");return;
  }
- begin(L"正在准备拖出的文件",[a,selected=std::move(selected),ids=std::move(ids)](Result& r){
-  try{
-   bool copied=dragOut::prepare(*a,selected,ids,[](dragOut::Items& items){
-    dragOut::pending=&items;
-    auto result=SendMessageW(win,dragOut::readyMessage,0,0);
-    dragOut::pending=nullptr;
-    check(result>=0,L"无法初始化文件拖放。");
-    return result>0;
-   });
-   r.msg=copied?L"拖出完成":L"已取消拖出";
-  }catch(...){if(!cancelTask)throw;r.msg=L"已取消拖出";}
- });
- dragOut::state=dragOut::State::Preparing;
- SetCapture(win);
+ dragOut::start(std::move(a),std::move(selected),std::move(ids),DoDragDrop);
 }
