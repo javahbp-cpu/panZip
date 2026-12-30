@@ -11,6 +11,18 @@ try {
     # 每次使用干净的源目录。受限源码不解包，处理器、解码器和加密模块均不参与链接。
     & tar.exe -xf $Source -C $work --exclude 'CPP/7zip/Compress/Rar*' CPP C
     if ($LASTEXITCODE -or (Get-ChildItem "$work/CPP/7zip/Compress/Rar*")) { throw 'Unexpected 7-Zip sources' }
+    # LPAC 中默认代码页可能与主程序不同。只调整默认 ANSI/OEM 转换，保留显式编码。
+    $common = Join-Path $work 'CPP/Common'
+    Copy-Item -LiteralPath "$PSScriptRoot/decode_codepage.hpp" -Destination $common
+    $file = Join-Path $common 'StringConvert.cpp'
+    $code = Get-Content -LiteralPath $file -Raw -Encoding utf8
+    $code = $code.Replace('#include "StringConvert.h"', "#include `"StringConvert.h`"`n#include `"decode_codepage.hpp`"")
+    foreach ($fn in 'MultiByteToUnicodeString2','UnicodeStringToMultiByte2') {
+        $definition = [regex]("(?m)^(?:static )?void " + $fn + '\([^\n]*UINT codePage[^\n]*\r?\n\{')
+        if (!$definition.IsMatch($code)) { throw "Unknown 7-Zip source layout for $fn" }
+        $code = $definition.Replace($code, ('$0' + "`n  codePage = panZipLocale::resolve(codePage);"), 1)
+    }
+    Set-Content -LiteralPath $file -Value $code -NoNewline -Encoding utf8NoBOM
     $env:PATH = "$bin;$oldPath"
     Push-Location "$work/CPP/7zip/Bundles/Format7zF"
     try {
@@ -34,6 +46,7 @@ try {
     $notice = @"
 7-Zip Copyright (C) 1999-2026 Igor Pavlov.
 7z.dll built by panZip from 7-Zip 26.06 with DISABLE_RAR=1 (GNU LGPL and BSD terms below).
+panZip modification: use the host ANSI/OEM code pages for legacy conversions inside the decoder sandbox.
 7z.exe, 7zG.exe, 7z.sfx and translations are unmodified (GNU LGPL).
 Source: https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz
 Build instructions: https://github.com/javahbp-cpu/panZip/blob/main/src/build_7zip.ps1

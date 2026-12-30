@@ -5,7 +5,7 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import shutil
-from subprocess import Popen, PIPE
+from subprocess import Popen, PIPE, run
 import tempfile
 import time
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
@@ -44,6 +44,29 @@ in_job = api('IsProcessInJob', BOOL, HANDLE, HANDLE, c.POINTER(BOOL))
 memory = api('K32GetProcessMemoryInfo', BOOL, HANDLE, c.POINTER(Memory), DWORD)
 terminate = api('TerminateProcess', BOOL, HANDLE, DWORD)
 close = api('CloseHandle', BOOL, HANDLE)
+advapi = c.WinDLL('advapi32', use_last_error=True)
+open_token = advapi.OpenProcessToken
+open_token.argtypes = HANDLE, DWORD, c.POINTER(HANDLE)
+open_token.restype = BOOL
+token_info = advapi.GetTokenInformation
+token_info.argtypes = HANDLE, DWORD, c.c_void_p, DWORD, c.POINTER(DWORD)
+token_info.restype = BOOL
+
+
+def check_token(process):
+    # 直接核对正在做实际解压的工作进程。Job 本身只提供资源和生命周期限制。
+    token = HANDLE()
+    if not open_token(process, 8, c.byref(token)):  # TOKEN_QUERY
+        raise c.WinError(c.get_last_error())
+    try:
+        for info_class, expected in ((29, 1), (30, 0)):  # TokenIsAppContainer, TokenCapabilities.GroupCount
+            data = (DWORD * 16)()
+            size = DWORD()
+            if not token_info(token, info_class, data, c.sizeof(data), c.byref(size)):
+                raise c.WinError(c.get_last_error())
+            assert size.value >= 4 and data[0] == expected, (info_class, data[0])
+    finally:
+        close(token)
 
 
 def worker(parent, app, interrupt):
@@ -98,6 +121,8 @@ def extract(app, archive, root, expected, interrupt=False):
                 if not workers.get(n):
                     workers[n] = worker(proc, app, interrupt)
                 if workers[n]:
+                    if not worker_peak[n]:
+                        check_token(workers[n])
                     worker_peak[n] = max(worker_peak[n], peak(workers[n]))
                     if interrupt and not stopped and any((root/str(n)).glob('.fz-*/资料/*.bin')):
                         if not terminate(workers[n], 242):
@@ -119,7 +144,7 @@ def extract(app, archive, root, expected, interrupt=False):
                           for p in out.rglob('*') if p.is_file()}
                 assert result == expected and not list(out.glob('.fz-*')), n
                 print(f'ZIP threads={n}, peak working sets CLI {cli_peak[n]/mib:.1f} MiB, '
-                      f'decoder {worker_peak[n]/mib:.1f} MiB, Job and SHA-256 PASS')
+                      f'decoder {worker_peak[n]/mib:.1f} MiB, AppContainer, zero capabilities, Job and SHA-256 PASS')
     finally:
         for handle in workers.values():
             if handle:
@@ -143,6 +168,17 @@ with tempfile.TemporaryDirectory(dir=base/'build') as tmp:
             z.writestr(name, data, ZIP_DEFLATED if i % 4 else ZIP_STORED)
             hashes[name] = sha256(data).digest()
     source_hash = sha256(sample.read_bytes()).digest()
+    # 只改变子进程的环境。无法初始化容器时不得走主进程或无限制的兼容解码。
+    missing = {k: v for k, v in os.environ.items() if k.upper() != 'LOCALAPPDATA'}
+    denied = folder/'no-container'
+    denied.mkdir()
+    (denied/'keep.txt').write_bytes(b'keep')
+    for args in (['--extract', sample, denied], ['--test', sample]):
+        refused = run([exe, *args], env=missing, capture_output=True, timeout=30)
+        message = refused.stderr.decode('utf-16le', 'replace')
+        assert refused.returncode == 1 and '解码沙箱' in message, (refused.returncode, message)
+    assert list(denied.iterdir()) == [denied/'keep.txt'] and (denied/'keep.txt').read_bytes() == b'keep'
+    print('Sandbox unavailable, extraction and test fail closed, no files published PASS')
     extract(exe, sample, folder, hashes)
     target = folder/'interrupted'/'1'
     target.mkdir(parents=True)

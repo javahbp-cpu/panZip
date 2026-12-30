@@ -354,7 +354,7 @@ panZip 默认在打开主窗口时检查更新，之后每 30 分钟检查一次
 <details>
 <summary>Windows 7 能用吗？</summary>
 
-Windows 10、11 和 Windows 7 SP1 x64 共用一个 EXE。Win7 通过了系统接口静态检查，未做实机验收。32 位 Windows 无法运行。
+下载页的 3.5.0 通过了 Windows 7 SP1 x64 静态导入检查，未做实机验收。当前源码的解码功能需要支持低权限应用容器的 Windows 10 或 11 x64。Windows 7 无法运行解码沙箱。32 位 Windows 无法运行主程序。
 
 旧系统要自动更新，需要 TLS 1.2 和有效的根证书。
 
@@ -401,6 +401,16 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 
 ## 构建与测试
 
+### Windows 解码沙箱
+
+当前下载页提供 3.5.0。以下说明适用于从 `main` 编译的 Windows 版本，包含 libdeflate 1.27。
+
+解压、测试、续解、ZIP 修复、预览和内容搜索涉及的解码在[低权限 AppContainer（LPAC）](https://learn.microsoft.com/zh-cn/windows/win32/secauthz/implementing-an-appcontainer) 中运行。每个任务使用独立身份，不授予网络、通用注册表读取或文档库权限。主进程在解码前核对令牌并限制进程数和内存。系统不支持隔离或策略阻止创建容器时，任务会停止并显示原因。
+
+- 内置解码器按卷号和条目序号请求句柄。主进程只提供本次输入的只读句柄及选中条目的暂存文件，负责最终命名、覆盖确认和来源标记。
+- 7-Zip 兼容引擎按路径读取。主进程会在支持 Windows 权限控制的临时盘上复制所需组件和压缩包分卷。解压时还需要临时输出空间。引擎退出后，主进程核对清单并复制普通文件。
+- 沙箱限制解码进程。主窗口、部分格式的目录解析、压缩和最终保存仍使用当前用户的权限。打开解压出的程序或文档前，请先确认来源。
+
 <details>
 <summary>编译 Windows 单文件版</summary>
 
@@ -411,7 +421,7 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 ./src/build.ps1
 ```
 
-脚本会下载并校验 LLVM-MinGW、7-Zip 和所需的 C 库。编译完成后，`panZip.exe` 就在仓库根目录。[构建脚本](./src/build_7zip.ps1) 用 `DISABLE_RAR=1` 从源码编译 `7z.dll`，不解包受限的 RAR 解码源码。打包时会核对 DLL 的 SHA-256，不能直接换成官方完整版。
+脚本会下载并校验 LLVM-MinGW、7-Zip 和所需的 C 库。编译完成后，`panZip.exe` 就在仓库根目录。[构建脚本](./src/build_7zip.ps1) 用 `DISABLE_RAR=1` 从源码编译 `7z.dll`，不解包受限的 RAR 解码源码。脚本还会应用[旧格式代码页适配](./src/decode_codepage.hpp)，让沙箱内的默认 ANSI 和 OEM 编码与主进程一致。打包时会核对 DLL 的 SHA-256。
 
 如需制作安装版，先完成以上构建，然后用 [NSIS 3.13](https://nsis.sourceforge.io/Download) 的 `makensis.exe` 运行：
 
@@ -468,6 +478,7 @@ python src/test_win7.py
 python src/prepare_samples.py
 python src/test.py
 python src/test_formats.py
+python src/test_stability.py
 python src/test_portable.py
 python src/test_resume.py
 python src/test_stream.py
@@ -485,7 +496,7 @@ python src/test_rar.py
 
 `test_win7.py` 使用 [YY-Thunks 的 Win7 接口清单](https://github.com/Chuyu-Team/YY-Thunks/tree/6214e558dcbd9f21c78b51e45787d290701aa4b8/src/YY.Depends.Analyzer/Config)，校验下载摘要、嵌入文件、架构、系统版本和静态导入。
 
-`test_portable.py` 把 EXE 复制到空目录，移除 Java 配置，把 PATH 限定为 System32，再运行格式、并发和清理测试。`test_resume.py` 强制中断测试进程后验证续解结果。`test_tasks.ps1` 在隐藏窗口中检查压缩设置、菜单排序、暂停、继续、停止和重试。`test_seven.py` 把 TEMP 和 TMP 指向一个普通文件，让兼容引擎无法解出，再逐文件比对 7Z 解压结果。`test_pro.ps1` 会尝试用 Defender 扫描一个临时生成的正常 ZIP。
+`test_portable.py` 把 EXE 复制到空目录，移除 Java 配置，把 PATH 限定为 System32，再运行格式、并发和清理测试。`test_resume.py` 强制中断测试进程后验证续解结果。`test_stability.py` 核对实际工作进程的容器令牌、初始化失败和强制中断清理。`test_tasks.ps1` 使用测试文件、临时注册表项和本机回环端口检查权限，再在隐藏窗口中检查压缩设置、菜单排序和任务操作。`test_seven.py` 把 TEMP 和 TMP 指向一个普通文件，让兼容引擎无法解出，再逐文件比对 7Z 解压结果。`test_pro.ps1` 会尝试用 Defender 扫描一个临时生成的正常 ZIP。
 
 </details>
 
@@ -536,6 +547,6 @@ panZip 自有代码采用 [GNU GPL 第 3 版](./LICENSE)（`GPL-3.0-only`）。�
 
 ## 第三方组件
 
-[7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.1](https://github.com/google/brotli/releases/tag/v1.2.1) · [LZ4 1.12.0](https://github.com/lz4/lz4) · [yyjson 0.13.0](https://github.com/ibireme/yyjson)
+[7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.27](https://github.com/ebiggers/libdeflate/releases/tag/v1.27) · [Brotli 1.2.1](https://github.com/google/brotli/releases/tag/v1.2.1) · [LZ4 1.12.0](https://github.com/lz4/lz4) · [yyjson 0.13.0](https://github.com/ibireme/yyjson)
 
 许可声明可在「工具 → 第三方许可」中查看。[下载对应版本的 7-Zip 源码](https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz)。

@@ -1,9 +1,11 @@
 // 隐藏创建实际的任务对话框。仅在本进程中发消息，不操作用户桌面。
+#include <winsock2.h>
 #include "main.cpp"
 #include <iostream>
 #include "test_registry.hpp"
 #include "test_names.hpp"
 #include "test_space.hpp"
+#include "test_sandbox.hpp"
 #include <lz4.h>
 void testArchiveLimits(const P& seven){
  fengzip::DirectoryBudget budget{2,4};
@@ -1387,15 +1389,21 @@ void testTextRetry(const P& root){
  cout<<"Text save cancellation, locked archive, retry, BOM, line endings and backup PASS"<<endl;
 }
 void testLongArchiveSelection(const P& root){
- Stage tmp(root);
- auto dir=tmp.path/L"files";fs::create_directory(dir);
+ // 深层检出时样本路径可能跨过 MAX_PATH。创建和清理用扩展路径，压缩入口仍接收普通路径。
+ Stage tmp(extendedPath(root));
+ auto dir=root/tmp.path.filename()/L"files";fs::create_directory(ioPath(dir));
  vector<P> src;vector<S> remove;
+ auto add=[&](const S& name,const string& data){
+  src.push_back(dir/name);
+  ofstream out(ioPath(src.back()));out<<data;out.close();
+  check(out.good(),L"long selection fixture write");
+ };
  for(unsigned i=0;i<480;++i){
   S name=(i%2?L"-":L" @")+to_wstring(i)+L" 资料 "+S(65,L'x')+L".txt";
-  src.push_back(dir/name);remove.push_back(name);ofstream(src.back())<<i;
+  add(name,to_string(i));remove.push_back(name);
  }
- src.push_back(dir/L"keep.txt");ofstream(src.back())<<"keep";
- auto path=pack(src,tmp.path/L"many.zipx",false,{},PackOptions{1,0});
+ add(L"keep.txt","keep");
+ auto path=pack(src,dir.parent_path()/L"many.zipx",false,{},PackOptions{1,0});
  auto a=inspect(path);
  check(a.files.size()==src.size(),L"large compatibility pack");
  auto backup=modify(a,Edit::Delete,remove);
@@ -1603,6 +1611,7 @@ void testPopup(){
  check(o.text().find(L"0x80070005")!=S::npos,L"invocation HRESULT");
 }
 int wmain(int argc,wchar_t** argv){
+ if(argc>1&&S(argv[1])==L"--sandbox-probe")return sandboxTest::probe(argc,argv);
  if(argc==2&&S(argv[1]).starts_with(L"--popup-"))return popupChild(S(argv[1])==L"--popup-yes");
  namespace t=extraction;
  try{
@@ -1614,8 +1623,12 @@ int wmain(int argc,wchar_t** argv){
   Stage stage(home);localData::storage()=stage.path/L"state";
   check(leafLess(L"目录\\a.txt",L"b.txt")&&!leafLess(L"目录\\A.txt",L"a.txt")&&
         !leafLess(L"z.txt",L"子目录\\c.txt"),L"file leaf sort");
+  sandboxTest::run(stage.path);sandboxTest::content(stage.path);
   testNames(stage.path);testSpaceGuard();
   check(decodeJob::budget(512ull<<20)==(512ull<<20)&&decodeJob::budget(48ull<<30)==(4ull<<30),L"job memory bounds");
+  static_assert(LIBDEFLATE_VERSION_MAJOR==1&&LIBDEFLATE_VERSION_MINOR==27);
+  check(libdeflate_crc32(0,"123456789",9)==0xcbf43926u,L"libdeflate CRC32");
+  cout<<"libdeflate "<<LIBDEFLATE_VERSION_STRING<<" header and CRC32 PASS"<<endl;
   check(yyjson_version()==0x000D00&&LZ4_versionNumber()==11200,L"unexpected linked decoder");
   cout<<"Linked yyjson 0.13.0 and LZ4 1.12.0 PASS"<<endl;
   testLogo();

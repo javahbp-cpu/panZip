@@ -10,12 +10,12 @@ inline void streamZipEntry(ZipReader& reader,const Entry& e,const P& file,bool t
                            ZipWriteQueue& queue,ZipWritePacer& pacer,ZipPartial* partial){
  if(test){reader.stream(e,[](const unsigned char*,DWORD n){doneBytes+=n;});return;}
  if(pacer.space)pacer.space->admit();
- fs::create_directories(file.parent_path());
+ decodeIO::directories(file.parent_path());
  U prefix=partial&&partial->sizes.contains(&e)?partial->sizes.at(&e):0;
  bool direct=!ZipReader::special(e)&&pacer.page&&e.size>=ZipWritePacer::chunk&&e.size<=INT64_MAX-4096;
  auto open=[&](DWORD access){
-  return CreateFileW(file.c_str(),access,0,nullptr,prefix?OPEN_EXISTING:CREATE_NEW,
-      FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN|(direct?FILE_FLAG_NO_BUFFERING:0),nullptr);
+  return decodeIO::output(&e,file,access,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_SEQUENTIAL_SCAN|
+      (direct?FILE_FLAG_NO_BUFFERING:0),prefix!=0);
  };
  DWORD access=GENERIC_WRITE|(prefix?GENERIC_READ:0);
  Handle dest(open(access|DELETE));
@@ -98,7 +98,7 @@ inline void fastExtract(const Archive& a,const vector<const Entry*>& entries,con
  ZipReader reader(a.file);
  ZipWriteQueue queue;ZipWritePacer pacer;
  if(!testing){
-  fs::create_directories(paths.root);pacer.space=space;pacer.start(paths.root);
+  decodeIO::directories(paths.root);pacer.space=space;pacer.start(paths.root);
   FILE_IO_PRIORITY_HINT_INFO hint{IoPriorityHintLow};
   SetFileInformationByHandle(reader.f,FileIoPriorityHintInfo,&hint,sizeof(hint));
  }

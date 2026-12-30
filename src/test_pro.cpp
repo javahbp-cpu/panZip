@@ -236,9 +236,9 @@ void testRarPassword(const P& dir){
     check(rejected,L"wrong directory key");
    }
    int requests=0;
-   requestRarKey=[&]{++requests;return key;};
+   requestArchiveKey=[&]{++requests;return key;};
    auto out=unpack(locked,dir/(S(version)+suffix));
-   requestRarKey={};
+   requestArchiveKey={};
    check(requests==1,L"prompt only once");
    for(S name:{L"a.txt",L"b.txt",L"c.txt",L"d.txt"})
     check(read(out/name)=="This is from "+utf8(name),L"decrypted file");
@@ -276,10 +276,10 @@ void testRarPassword(const P& dir){
  try{unpack(combined,{},true);}catch(const S&){changed=true;}
  check(changed,L"stale RAR part");
  auto data=inspect(base/L"rar5-psw.rar");
- requestRarKey=[]{return Key{};};
+ requestArchiveKey=[]{return Key{};};
  bool cancelled=false;
  try{unpack(data,dir/L"skip-locked");}catch(const S& msg){cancelled=msg==L"操作已取消";}
- requestRarKey={};
+ requestArchiveKey={};
  check(cancelled&&!fs::exists(dir/L"skip-locked"),L"password cancel");
  auto split=inspect(base/L"rar5-vols.part3.rar");
  check(split.rar&&split.rarVolumes.size()==3&&split.files.size()==2,L"volume directory");

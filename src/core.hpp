@@ -82,30 +82,45 @@ string utf8(const S& s){
  string r(WideCharToMultiByte(CP_UTF8,0,s.data(),int(s.size()),nullptr,0,nullptr,nullptr),0);
  if(!r.empty())WideCharToMultiByte(CP_UTF8,0,s.data(),int(s.size()),r.data(),int(r.size()),nullptr,nullptr);return r;
 }
+#include "decode_sandbox.hpp"
+struct Reply{DWORD code;string data;};
+#include "decode_io.hpp"
 namespace outputFiles {
 struct SpaceGuard {
  P parent;
  fengzip::SpaceBudget budget;
  U start(const P& path){
-  parent=path;auto free=fs::space(parent).available;
+  parent=path;auto free=decodeIO::available(parent);
   budget.start(free);return free;
  }
  void admit(U bytes=0,bool allocated=false,bool force=false){
   if(parent.empty())return;
-  check(budget.allow(bytes,[&]{return fs::space(parent).available;},allocated,force),
+  check(budget.allow(bytes,[&]{return decodeIO::available(parent);},allocated,force),
         L"解压过程中磁盘剩余空间不足，已停止写入。请清理空间或更换解压位置。");
  }
 };
 }
 #include "decode_job.hpp"
-struct Reply{DWORD code;string data;};
 struct Stage;
+namespace decodeSandbox {
+struct Components {
+ shared_ptr<Stage> work;
+ P bin,input,output,target;
+ void prepare(PSID sid,const P& source,bool write);
+ void redirect(PSID sid,vector<S>& args);
+ void includeList(vector<S>& args,const Stage& list);
+ void collect(outputFiles::SpaceGuard* disk,const vector<const Entry*>* selected);
+};
+}
 shared_ptr<Stage> engineListFile(vector<S>& args);
-// 参数直接传给引擎，不经过 shell。密码由引擎的图形对话框接收。
+// 参数直接传给引擎，不经过 shell。解码密码只通过输入管道发送。
 Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key key={},bool tar=false,
              const function<void(const unsigned char*,DWORD)>& sink={},const function<void(HANDLE)>& source={},
-             outputFiles::SpaceGuard* space=nullptr){
+             outputFiles::SpaceGuard* space=nullptr,const vector<const Entry*>* selected=nullptr){
  check(!source||(!gui&&!key&&!tar&&!sink),L"压缩管道参数无效。");
+ const bool decode=!args.empty()&&(args[0]==L"x"||args[0]==L"t"||args[0]==L"l");
+ check(!decode||(!gui&&!tar&&!source),decodeSandbox::denied);
+ check(!decodeJob::worker,decodeSandbox::denied);
  if(!tar)ensureEngine(gui?203:201);
  P app=engineDir/(gui?L"7zG.exe":L"7z.exe");
  if(tar){wchar_t sys[MAX_PATH];GetSystemDirectoryW(sys,MAX_PATH);app=P(sys)/L"tar.exe";
@@ -114,6 +129,13 @@ Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key k
  if(key){
   check(!gui&&!tar&&!key->value.empty()&&key->value.size()<=512&&key->value.find_first_of(L"\r\n")==S::npos,L"密码为空或包含不支持的字符。");
   if(find(args.begin(),args.end(),L"-sccUTF-8")==args.end())args.insert(args.begin()+1,L"-sccUTF-8");
+ }
+ decodeSandbox::Profile profile;
+ decodeSandbox::Components files;
+ decodeJob::Group group;
+ if(decode){
+  group.acquire();profile.create();
+  files.redirect(profile.sid,args);app=files.bin/L"7z.exe";
  }
  constexpr size_t maxCommand=32760;
  auto command=[&]{
@@ -128,14 +150,11 @@ Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key k
  shared_ptr<Stage> list;
  if(!tar&&cmd.size()>=maxCommand){
   list=engineListFile(args);
-  if(list)cmd=command();
+  if(list){if(decode)files.includeList(args,*list);cmd=command();}
  }
  check(cmd.size()<maxCommand,L"路径总长度超出限制，请缩短路径或减少选择的项目。");
  STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
  // 子进程创建完成前不让另一个引擎实例继承尚未关闭的管道写端。
- bool decode=!args.empty()&&(args[0]==L"x"||args[0]==L"t"||args[0]==L"l");
- decodeJob::Group group;
- if(decode)group.acquire();
  unique_lock setup(decodeJob::inheritance);
  SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};Handle rd,wr,in,feed;
  if(!gui){
@@ -146,10 +165,16 @@ Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key k
   }else in.h=CreateFileW(L"NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr);
   si.dwFlags=STARTF_USESTDHANDLES;si.hStdInput=in;si.hStdOutput=wr;si.hStdError=wr;
  }
- DWORD flags=(gui?0:CREATE_NO_WINDOW)|(decode?CREATE_SUSPENDED:0);
- check(CreateProcessW(app.c_str(),cmd.data(),nullptr,nullptr,!gui,flags,nullptr,dir.empty()?home.c_str():dir.c_str(),&si,&pi),L"无法启动压缩组件，请检查临时目录权限或系统策略。");
+ if(decode){
+  check(in.h&&in.h!=INVALID_HANDLE_VALUE,L"输入管道不可用。");
+  HANDLE handles[]={in,wr};
+  decodeSandbox::launch(app,cmd,si,handles,2,pi,profile.sid);
+ }else{
+  DWORD flags=gui?0:CREATE_NO_WINDOW;
+  check(CreateProcessW(app.c_str(),cmd.data(),nullptr,nullptr,!gui,flags,nullptr,dir.empty()?home.c_str():dir.c_str(),&si,&pi),L"无法启动压缩组件，请检查临时目录权限或系统策略。");
+ }
  Handle proc(pi.hProcess),th(pi.hThread);wr.close();in.close();setup.unlock();
- if(decode)group.start(proc,th);
+ if(decode)group.start(proc,th,&profile);
  // 密码仅通过当前子进程的输入管道传递，不写入命令行或配置文件。
  if(key){
   auto bytes=utf8(key->value);DWORD n=0;bool ok=WriteFile(feed,bytes.data(),DWORD(bytes.size()),&n,nullptr)&&n==bytes.size();
@@ -196,7 +221,9 @@ Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key k
  if(inputError)rethrow_exception(inputError);
  if(outputError)rethrow_exception(outputError);
  if(cancelTask)checkpoint();
- DWORD rc;GetExitCodeProcess(proc,&rc);return {rc,std::move(out)};
+ DWORD rc=1;check(GetExitCodeProcess(proc,&rc),L"无法读取压缩组件返回值。");
+ if(!rc&&decode)files.collect(space,selected);
+ return {rc,std::move(out)};
 }
 void success(const Reply& r){
  if(r.code==255)throw S(L"操作已取消");
@@ -207,6 +234,7 @@ struct Entry{
  U size=0,packed=0,offset=UINT64_MAX;
  DWORD crc=0;bool dir=false,enc=false,hasCrc=false,link=false,sharedPacked=false,nameClash=false,alsoParent=false;
 };
+inline DWORD decodeIO::indexOf(const Entry* entry){return DWORD(entry-entries);}
 inline bool zipStreamMethod(const Entry& e){
  return e.method==L"Deflate64"||e.method==L"BZip2"||e.method==L"LZMA"||e.method==L"LZMA:eos";
 }
@@ -217,7 +245,7 @@ inline void excludeChildFolder(vector<S>& args,const Entry& e){
 }
 namespace fileIdentity{struct Stamp;}
 struct Archive{
- P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false,tar=false,nameClashes=false,folderClashes=false;int cp=0;
+ P file;vector<Entry> files;U bytes=0;bool fast=false,locked=false,native=false,tar=false,fromEngine=false,nameClashes=false,folderClashes=false;int cp=0;
  U diskSize=0;fs::file_time_type modified;
  optional<S> zipComment; // 直接读到的注释，包括已确认没有注释的空字符串。
  shared_ptr<const fileIdentity::Stamp> sourceStamp;
@@ -264,12 +292,19 @@ bool safePath(const S& name){
 }
 #include "archive_names.hpp"
 S codePage(int cp){return L"-mcp="+to_wstring(cp);}
-Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false,BrowsePage* page=nullptr){
- Archive a;a.file=file;a.cp=cp;a.key=key;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);
+inline vector<S> listArgs(const P& file,int cp){
  vector<S> args={L"l",L"-slt",L"-ba",L"-sccUTF-8",L"-bsp0"};
  if(cp)args.push_back(codePage(cp));
- args.insert(args.end(),{L"--",file.wstring()});
- Reply r=engine(args,false,{},96ull<<20,key);
+ args.insert(args.end(),{L"--",file.wstring()});return args;
+}
+inline vector<S> memberArgs(const P& file,const Entry& e){
+ vector<S> args={L"x",L"-so",L"-spd",L"-ssc",L"-bse0",L"-bsp0"};
+ excludeChildFolder(args,e);
+ args.insert(args.end(),{L"--",file.wstring(),e.name});return args;
+}
+Archive inspectRaw(P file,int cp=0,Key key={},bool salvage=false,BrowsePage* page=nullptr){
+ Archive a;a.file=file;a.cp=cp;a.key=key;a.fromEngine=true;tie(a.diskSize,a.modified)=decodeIO::info(file);
+ Reply r=decodeIO::channel?decodeIO::receive(decodeIO::Op::List):engine(listArgs(file,cp),false,{},96ull<<20,key);
  if(r.code&&r.data.find("password")!=string::npos){check(!key,L"密码不正确或目录不可读取。");a.locked=true;return a;}
  if(r.code==2&&menu::part(file).number)
   throw S(L"无法读取整组分卷。请检查末卷是否齐全，文件是否下载完整。\n")+file.filename().wstring();
@@ -412,6 +447,7 @@ inline U availablePhysicalMemory(){
  return query&&query(&st)?st.ullAvailPhys:512ull<<20;
 }
 #include "zip_directory.hpp"
+namespace decodeJob {void scan(Archive& a);}
 #include "native_read.hpp"
 // 独立 RAR 文件和 7Z 压缩组共用内存预算，串行解码保留给单组和明显不均衡的任务。
 inline unsigned streamWorkers(size_t groups,U total,U longest,U largest,U available){
@@ -424,6 +460,7 @@ inline unsigned streamWorkers(size_t groups,U total,U longest,U largest,U availa
 namespace sevenWin {Archive inspect(const P&,BrowsePage* =nullptr);}
 #include "lha_writer.hpp"
 #include "volumes.hpp"
+#include "decode_compat.hpp"
 bool layered(const P& path){
  S n=lower(path.filename().wstring());
  for(auto suffix:{L".tgz",L".tbz",L".tbz2",L".txz",L".tlz",L".tar.gz",L".tar.bz2",L".tar.xz",L".tar.zst",L".tar.lzma"})if(n.ends_with(suffix))return true;
@@ -479,10 +516,12 @@ Archive inspect(P file,int cp=0,Key key={},BrowsePage* page=nullptr){
 // 普通文件先校验再写入。只在大包的本地固定磁盘上使用文件映射。
 extern "C" int panZipCopyView(void* view,const void* data,DWORD size);
 bool localZipOutput(const P& root){
+ if(decodeIO::channel)return decodeIO::ask(decodeIO::Op::LocalOutput).fast;
  wchar_t volume[MAX_PATH]{};
  return GetVolumePathNameW(root.c_str(),volume,MAX_PATH)&&GetDriveTypeW(volume)==DRIVE_FIXED;
 }
 bool zipFastSeek(const P& source){
+ if(decodeIO::channel)return decodeIO::ask(decodeIO::Op::SourceSeek).fast;
  wchar_t volume[MAX_PATH]{};
  if(!GetVolumePathNameW(source.c_str(),volume,MAX_PATH)||wcslen(volume)!=3||
     volume[1]!=L':'||GetDriveTypeW(volume)!=DRIVE_FIXED)return false;
@@ -520,7 +559,7 @@ struct ZipReader{
  unique_ptr<libdeflate_decompressor,decltype(&libdeflate_free_decompressor)> dec{nullptr,libdeflate_free_decompressor};
  unique_ptr<unsigned char[]> in,out;size_t ic=0,oc=0;
  U windowBase=0,windowBytes=0;
- explicit ZipReader(const P& file):archive(file),f(CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr)){
+ explicit ZipReader(const P& file):archive(file),f(decodeIO::input(file)){
   check(f.h!=INVALID_HANDLE_VALUE,L"无法读取源文件");
  }
  // 直写时让解码结果落在对齐地址上。仍由原始指针持有内存，普通读取无需额外空间。
@@ -563,14 +602,12 @@ struct ZipReader{
  void stream(const Entry& e,const deflateStream::Sink& write,const function<void()>& poll=checkpoint){
   if(special(e)){
    U bytes=0;DWORD crc=0;
-   vector<S> args={L"x",L"-so",L"-spd",L"-ssc",L"-bse0",L"-bsp0"};
-   excludeChildFolder(args,e);
-   args.insert(args.end(),{L"--",archive.wstring(),e.name});
-   success(engine(std::move(args),false,{},0,{},false,
-    [&](const unsigned char* p,DWORD n){
-     poll();check(n<=e.size-bytes,L"ZIP 特殊条目大小异常。");
-     crc=libdeflate_crc32(crc,p,n);write(p,n);bytes+=n;
-    }));
+   auto collect=[&](const unsigned char* p,DWORD n){
+    poll();check(n<=e.size-bytes,L"ZIP 特殊条目大小异常。");
+    crc=libdeflate_crc32(crc,p,n);write(p,n);bytes+=n;
+   };
+   if(decodeIO::channel)success(decodeIO::receive(decodeIO::Op::Member,decodeIO::indexOf(&e),collect));
+   else success(engine(memberArgs(archive,e),false,{},0,{},false,collect));
    check(bytes==e.size&&crc==e.crc,L"CRC 校验失败，特殊条目与目录不符。");return;
   }
   auto start=position(e);
@@ -681,7 +718,7 @@ void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,con
   }
   if(!e->dir){todo.push_back(e);outputBytes+=e->size;maxIn=max(maxIn,e->packed);if(e->method==L"Deflate")maxOut=max(maxOut,e->size);}
  }
- for(auto& dir:dirs){checkpoint();if(space)space->admit();fs::create_directories(dir);}
+ for(auto& dir:dirs){checkpoint();if(space)space->admit();decodeIO::directories(dir);}
  sort(todo.begin(),todo.end(),[](auto l,auto r){return l->offset<r->offset;});
  atomic_size_t pos=0;atomic_bool failed=false;mutex guard;exception_ptr error;
  // 同时限制并发和内存峰值。每个工作线程独立读取文件，避免共享文件指针。
@@ -732,7 +769,7 @@ void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,con
      P path=paths.path(e);
      // 大文件只顺序写入一次，提示系统及时回收已写回的缓存页。
      DWORD attrs=e.size>=(1u<<20)?FILE_FLAG_SEQUENTIAL_SCAN:FILE_ATTRIBUTE_NORMAL;
-     auto create=[&](DWORD access){return CreateFileW(path.c_str(),access,0,nullptr,CREATE_NEW,attrs,nullptr);};
+     auto create=[&](DWORD access){return decodeIO::output(&e,path,access,attrs);};
      DWORD access=GENERIC_WRITE|FILE_WRITE_ATTRIBUTES;
      Handle dest(create(mapped?access|GENERIC_READ|DELETE:access));
      if(dest.h==INVALID_HANDLE_VALUE&&mapped&&GetLastError()==ERROR_ACCESS_DENIED){
@@ -770,20 +807,17 @@ void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,con
 #include "zip_selection.hpp"
 #include "publish.hpp"
 #include "decode_worker.hpp"
-function<Key()> requestRarKey;
+function<Key()> requestArchiveKey;
 P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},bool compat=false,bool gui=true,function<void(P)> scanBeforePublish={},menu::Action output=menu::Smart,const outputFiles::Ask& ask={}){
  ArchiveLock source(a);
- if(!a.key&&(a.rar||a.locked)&&lower(a.file.extension().wstring())==L".rar"){
-  bool encrypted=a.locked||(!subset.empty()?any_of(subset.begin(),subset.end(),[&](int i){return a.files.at(i).enc;}):
-                     any_of(a.files.begin(),a.files.end(),[](const Entry& e){return e.enc;}));
-  if(encrypted){
-   check(gui&&requestRarKey,L"加密 RAR 请在图形界面中输入密码。");
-   checkpoint();auto key=requestRarKey();check(bool(key),L"操作已取消");
-   auto unlocked=inspect(a.file,a.cp,key);
-   return unpack(unlocked,parent,test,subset,compat,gui,scanBeforePublish,output,ask);
-  }
+ // 由主窗口采集密码，兼容解码器无需访问交互桌面或密码库。
+ if(!a.key&&(a.locked||(subset.empty()?any_of(a.files.begin(),a.files.end(),[](const Entry& e){return e.enc;}):
+       any_of(subset.begin(),subset.end(),[&](int i){return a.files.at(i).enc;})))){
+  check(gui&&requestArchiveKey,L"加密文件请在图形界面中输入密码。");
+  checkpoint();auto key=requestArchiveKey();check(bool(key),L"操作已取消");
+  return unpack(inspect(a.file,a.cp,key),parent,test,subset,compat,gui,scanBeforePublish,output,ask);
  }
- check(!a.locked||gui,L"加密目录需要在图形界面中输入密码。");
+ check(!a.locked,L"密码不正确或目录不可读取。");
  unsigned parts=1;
  if(menu::part(a.file).number)volumes::resolve(a.file,&parts);
  vector<const Entry*> list;U sum=0;
@@ -795,14 +829,12 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
   sum+=e->size;longest=max(longest,e->name.size());
  }
  totalBytes=sum;doneBytes=0;workers=0;
- auto prompt=[&]{return gui&&!a.key&&(a.locked||any_of(list.begin(),list.end(),[](auto e){return e->enc;}));};
  unique_ptr<Stage> stage;P temp;string mark;
  outputFiles::SpaceGuard diskSpace;auto space=test?nullptr:&diskSpace;
  diskTasks::Lease lease;
  if(!test){
   auto folder=ioPath(parent);fs::create_directories(folder);
-  // 兼容引擎可能停在密码对话框。等待用户输入期间不占住其他任务的写入机会。
-  if(sum>=bulkZipBytes&&!prompt())lease.acquire(folder,sum);
+  if(sum>=bulkZipBytes)lease.acquire(folder,sum);
   outputFiles::space(sum,diskSpace.start(folder));
   // 多级目录逐层编号后路径可能更长，发布和清理时也要能遍历整棵暂存树。
   if(a.nameClashes||a.folderClashes)folder=extendedPath(std::move(folder));
@@ -833,11 +865,7 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
     if(!covered)args.push_back(e->name);
    }
   }
-  success(engine(std::move(args),prompt(),{},96ull<<20,a.key,false,{},{},space));doneBytes=sum;
-  if(!test)for(auto& file:fs::recursive_directory_iterator(temp)){
-   checkpoint();
-   check(!(GetFileAttributesW(file.path().c_str())&FILE_ATTRIBUTE_REPARSE_POINT),L"不能提取重解析点。");
-  }
+  success(engine(std::move(args),false,{},96ull<<20,a.key,false,{},{},space,&list));doneBytes=sum;
  }
  source.file.close();
  if(space)space->admit(0,false,true);

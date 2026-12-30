@@ -2,8 +2,8 @@
 namespace sevenWin {
 namespace sz=fengzip::seven;
 Archive inspect(const P& path,BrowsePage* page){
- Archive a;a.file=path;a.diskSize=fs::file_size(path);a.modified=fs::last_write_time(path);
- ifstream in(path,ios::binary);
+ Archive a;a.file=path;tie(a.diskSize,a.modified)=decodeIO::info(path);
+ decodeIO::Stream in(path);
  check(bool(in),L"无法读取 7Z 文件。");
  a.seven=make_shared<sz::Archive>(sz::inspect(in,{},checkpoint));
  a.bytes=a.seven->total;a.files.reserve(a.seven->files.size());
@@ -41,7 +41,7 @@ struct StreamDisk {
  explicit StreamDisk(const P& root){pacer.start(root);}
  bool direct(U n)const{
   // 机械盘只有一条写入流。大文件同步顺写，避免退出后仍有成批缓存占用磁头。
-  return !pacer.fast&&pacer.page&&pacer.volume.h&&n>=ZipWritePacer::chunk/2&&n<=INT64_MAX-4096;
+  return !pacer.fast&&pacer.page&&pacer.monitored()&&n>=ZipWritePacer::chunk/2&&n<=INT64_MAX-4096;
  }
  // Windows 延迟回写时，零星的元数据不能代表可持续写速，先按可用内存探测。
  U window()const{
@@ -62,7 +62,7 @@ struct StreamDisk {
   for(;;){
    queue.checkRun();pacer.refresh();
    auto now=ZipWritePacer::Clock::now();
-   if(!pacer.volume.h||now<pacer.retry)return;
+   if(!pacer.monitored()||now<pacer.retry)return;
    // 读请求受影响或队列持续不退时，回到 ZIP 调速器按实测盘速退让。
    if(pacer.pressure||pacer.stalls||now-start>=chrono::duration<double>(pacer.period))
     return pacer.admit(count,wait);
@@ -114,8 +114,8 @@ struct StreamOutput {
   DWORD flags=size>=(1u<<20)?FILE_FLAG_SEQUENTIAL_SCAN:FILE_ATTRIBUTE_NORMAL;
   offset=0;direct=disk&&disk->direct(size);
   auto create=[&]{
-   return CreateFileW(paths.path(a.files[i]).c_str(),GENERIC_WRITE|FILE_WRITE_ATTRIBUTES,0,nullptr,CREATE_NEW,
-                      flags|(direct?FILE_FLAG_NO_BUFFERING:0),nullptr);
+   return decodeIO::output(&a.files[i],paths.path(a.files[i]),GENERIC_WRITE|FILE_WRITE_ATTRIBUTES,
+                           flags|(direct?FILE_FLAG_NO_BUFFERING:0));
   };
   dest.h=create();
   if(dest.h==INVALID_HANDLE_VALUE&&direct&&(GetLastError()==ERROR_INVALID_PARAMETER||GetLastError()==ERROR_NOT_SUPPORTED)){
@@ -176,12 +176,12 @@ unsigned groupWorkers(const sz::Archive& archive,const vector<bool>& selected,
  return streamWorkers(groups.size(),total,longest,largest,available);
 }
 template<class Extract>
-void parallelStreams(const Archive& a,const archiveNames::Destinations& paths,bool testing,size_t tasks,unsigned count,ifstream& first,StreamDisk* disk,outputFiles::SpaceGuard* space,Extract extract){
+void parallelStreams(const Archive& a,const archiveNames::Destinations& paths,bool testing,size_t tasks,unsigned count,istream& first,StreamDisk* disk,outputFiles::SpaceGuard* space,Extract extract){
  atomic_size_t next=0;atomic_bool failed=false;exception_ptr error;
- auto run=[&](ifstream* input){
+ auto run=[&](istream* input){
   try{
-   ifstream local;
-   if(!input){local.open(a.file,ios::binary);check(bool(local),L"无法打开压缩包。");input=&local;}
+   decodeIO::Stream local;
+   if(!input){local.open(a.file);check(bool(local),L"无法打开压缩包。");input=&local;}
    ZipBackground priority(disk!=nullptr);
    StreamOutput out{a,paths,testing,nullptr,disk,space};
    auto poll=[&]{
@@ -210,8 +210,8 @@ void parallelStreams(const Archive& a,const archiveNames::Destinations& paths,bo
  if(error)rethrow_exception(error);
 }
 void parallelGroups(const Archive& a,const archiveNames::Destinations& paths,bool testing,const vector<bool>& selected,
-                    const vector<const sz::Folder*>& groups,unsigned count,ifstream& first,StreamDisk* disk=nullptr,outputFiles::SpaceGuard* space=nullptr){
- parallelStreams(a,paths,testing,groups.size(),count,first,disk,space,[&](ifstream& input,size_t i,StreamOutput& out,const auto& poll){
+                    const vector<const sz::Folder*>& groups,unsigned count,istream& first,StreamDisk* disk=nullptr,outputFiles::SpaceGuard* space=nullptr){
+ parallelStreams(a,paths,testing,groups.size(),count,first,disk,space,[&](istream& input,size_t i,StreamOutput& out,const auto& poll){
   sz::extractFolder(input,*a.seven,*groups[i],selected,ref(out),poll);
  });
 }
@@ -219,7 +219,7 @@ void parallelGroups(const Archive& a,const archiveNames::Destinations& paths,boo
 
 // 两种流式解码器共享文件创建、时间戳、选中提取及内存预览。
 void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P& root,bool testing,string* preview=nullptr,outputFiles::SpaceGuard* space=nullptr){
- ifstream in(a.file,ios::binary);check(bool(in),L"无法打开压缩包。");
+ decodeIO::Stream in(a.file);check(bool(in),L"无法打开压缩包。");
  vector<bool> selected(a.files.size());
  archiveNames::Destinations paths(root,a,entries,testing);
  U bytes=0;
@@ -231,7 +231,7 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
    if(dir!=lastDir){dirs.insert(dir);lastDir=std::move(dir);}
   }
  }
- for(const auto& dir:dirs){checkpoint();if(space)space->admit();fs::create_directories(dir);}
+ for(const auto& dir:dirs){checkpoint();if(space)space->admit();decodeIO::directories(dir);}
  bool bulk=bytes>=bulkZipBytes&&!preview;
  unique_ptr<StreamDisk> disk;
  if(bulk&&!testing){disk=make_unique<StreamDisk>(root);disk->pacer.space=space;}
@@ -254,7 +254,7 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
    if(groups.size()>1){
     workers=unsigned(groups.size());
     return sevenWin::parallelStreams(a,paths,testing,groups.size(),unsigned(groups.size()),in,disk.get(),space,
-     [&](ifstream& input,size_t i,StreamOutput& sink,const auto& poll){
+     [&](istream& input,size_t i,StreamOutput& sink,const auto& poll){
       rarWin::extract(input,a,groups[i],ref(sink),poll);
      });
    }

@@ -34,7 +34,7 @@ function Expand-PanZipDependency([string]$Path, [string]$Destination, [string]$M
     if ($LASTEXITCODE) { throw "Cannot extract $Member" }
 }
 $compiler = Get-PanZipDependency 'compiler-msvcrt.zip' 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-msvcrt-x86_64.zip' 'e390be04258b2d8b18d9c62b4cbdca0e91cc590201f4a3ecf0572a14d5c14278'
-$library = Get-PanZipDependency 'libdeflate.tar.gz' 'https://codeload.github.com/ebiggers/libdeflate/tar.gz/refs/tags/v1.25' 'd11473c1ad4c57d874695e8026865e38b47116bbcb872bfc622ec8f37a86017d'
+$library = Get-PanZipDependency 'libdeflate-1.27.tar.gz' 'https://codeload.github.com/ebiggers/libdeflate/tar.gz/refs/tags/v1.27' 'ba2050017be82bac2b18b0bb0e27f1991fc2365cbe5ad5582e05371c617ab1cb'
 $runtime = Get-PanZipDependency '7zip.exe' 'https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe' '9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec'
 $brotli = Get-PanZipDependency 'brotli-1.2.1.tar.gz' 'https://codeload.github.com/google/brotli/tar.gz/refs/tags/v1.2.1' '98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f'
 $lz4 = Get-PanZipDependency 'lz4-1.12.0.tar.gz' 'https://codeload.github.com/lz4/lz4/tar.gz/refs/tags/v1.12.0' '90da509d3f0e5d4c6457ab1046a32c986a8e0785ab899086df1cffbcc2220954'
@@ -43,7 +43,7 @@ $json = Get-PanZipDependency 'yyjson-0.13.0.tar.gz' 'https://codeload.github.com
 foreach ($part in 'bin','include','lib','x86_64-w64-mingw32','LICENSE.TXT') {
     Expand-PanZipDependency $compiler $build "llvm-mingw-20261215-msvcrt-x86_64/$part"
 }
-Expand-PanZipDependency $library $build 'libdeflate-1.25'
+Expand-PanZipDependency $library $build 'libdeflate-1.27'
 Expand-PanZipDependency $brotli $build 'brotli-1.2.1'
 Expand-PanZipDependency $lz4 $build 'lz4-1.12.0'
 Expand-PanZipDependency $json $build 'yyjson-0.13.0'

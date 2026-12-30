@@ -244,14 +244,6 @@ inline bool textFile(const S& ext){
  static const set<S> texts={L".txt",L".log",L".ini",L".md",L".csv",L".json",L".xml",L".java",L".cpp",L".py",L".yaml",L".yml",L".js",L".html",L".srt",L".css",L".sql",L".properties"};
  return texts.contains(ext);
 }
-inline S decodeText(const string& data){
- if(data.starts_with("\xff\xfe")){
-  S text((data.size()-2)/2,0);memcpy(text.data(),data.data()+2,text.size()*2);return text;
- }
- auto text=decode(data,MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,data.data(),int(data.size()),nullptr,0)?CP_UTF8:936);
- if(!text.empty()&&text.front()==0xfeff)text.erase(0,1);
- return text;
-}
 inline void appendPreviewLines(S& dest,wstring_view text){
  for(auto c:text){if(c==L'\n'&&!dest.ends_with(L"\r"))dest+=L'\r';dest+=c;}
 }
@@ -267,23 +259,16 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  p.sensitive=e.enc||bool(ar.key);
  Reply r{};
  struct ClearBytes{string& bytes;bool active;~ClearBytes(){if(active)wipePreview(bytes);}} cleanup{r.data,p.sensitive};
- if(ar.fast||(zipSelection::candidate(ar)&&zipSelection::readable(ar,e))){
-  ZipReader reader(ar.file);r.data=reader.value(e);
- }else if(ar.tar){
-  tarStream::extract(ar,{&e},{},true,&r.data);
+ if(ar.fast||ar.tar||ar.seven||ar.rar||(zipSelection::candidate(ar)&&zipSelection::readable(ar,e))){
+  decodeJob::run(ar,{&e},{},true,nullptr,nullptr,{decodeJob::Mode::Preview,&r.data});
  }else if(ar.native){
   ifstream in(ar.src(),ios::binary);r.data.resize(e.size);
   check(bool(in.seekg(streamoff(e.offset)).read(r.data.data(),e.size)),L"预览读取失败。");
  }else{
-  if(ar.seven||ar.rar)streamExtract(ar,{&e},{},true,&r.data);
-  else{
-    zipSelection::checkNames(ar,{&e});
-    vector<S> args={L"x",L"-so",L"-spd",L"-ssc",L"-bse0",L"-bsp0"};
-   excludeChildFolder(args,e);
-   if(ar.cp)args.push_back(codePage(ar.cp));
-   args.insert(args.end(),{L"--",ar.src().wstring(),e.name});
-   r=engine(args,false,{},e.size+1,ar.key);
-  }
+  zipSelection::checkNames(ar,{&e});
+  auto args=memberArgs(ar.src(),e);
+  if(ar.cp)args.insert(args.begin()+1,codePage(ar.cp));
+  r=engine(args,false,{},e.size+1,ar.key);
  }
  check(!r.code&&r.data.size()==e.size,L"预览读取失败。");
  p.title=L"预览 · "+nameSafety::label(e.name,false,true);

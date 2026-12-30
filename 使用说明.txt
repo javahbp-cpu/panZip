@@ -1,11 +1,13 @@
 panZip 3.5.0 · Windows x64
 
 启动
-适用于 Windows 10 / 11 x64，另支持 Windows 7 SP1 x64 兼容构建。Win7 已通过系统接口静态检查，尚未做实机验收。32 位 Windows 无法运行主程序。
+解码需要支持低权限应用容器的 Windows 10 / 11 x64。Windows 7 不支持解码沙箱。32 位 Windows 无法运行主程序。
 主窗口和常用对话框跟随 Windows 应用的深浅色设置。支持每台显示器独立缩放的系统会在窗口移到另一块屏幕时重新调整字号和布局。
 安装版双击安装包，默认安装到当前用户的 %LOCALAPPDATA%\Programs\panZip。可从开始菜单启动，在 Windows 的“已安装的应用”中卸载。升级前请先关闭所有 panZip 窗口。从 3.3.3 起，安装包会在写入前检查已安装版本，允许同版重装，拒绝覆盖更新的版本。更早的安装包没有此保护。
 从 3.4.4 起，安装和卸载前会检查主程序、许可证、使用说明、卸载程序和开始菜单快捷方式。若提示文件被占用或权限不足，请关闭相关程序或检查提示路径的权限后重试。
 便携版双击 panZip.exe 即可使用。两种版本均无需管理员权限，解压时请选择自己能写入的文件夹。
+解压、测试、续解、ZIP 修复、预览和内容搜索涉及的解码使用独立沙箱，不授予网络、通用注册表读取或文档库权限。系统不支持沙箱或策略阻止创建时，任务会停止并提示原因。
+内置解码器通过主进程获取本次任务的文件句柄。兼容引擎需要在支持权限控制的临时盘上复制输入、组件和暂存结果，处理大包前请预留足够空间。打开解压出的文件前仍需确认来源。
 普通 ZIP、7Z、TAR 和 TAR.GZ 可直接读写。常见 RAR 由 panZip 自带的解码器读取。加密压缩、分卷和部分特殊格式会临时释放内置组件，退出后自动清理。无需另装 7-Zip、Java 或其他运行库。
 双击打开 ZIP、RAR 或 7Z：点“工具 → 文件关联”，按提示在 Windows 中为需要的格式选择 panZip。移动主程序后请重新设置。要换回其他程序，在 Windows 默认应用中更改即可。
 第一次打开 panZip 后，右键点击文件或文件夹就能看到 panZip 子菜单。Windows 11 请先点“显示更多选项”，也可以按 Shift + F10。菜单只对当前用户生效，不改变默认打开方式。
@@ -106,7 +108,7 @@ panZip 3.5.0 · Windows x64
 • 创建普通 7Z 时，“仅打包”使用 Copy，其余等级使用 LZMA2。小文件可以合并为固实组，较大文件单独成组。加密、分卷、编辑和部分特殊编码仍使用内置 7-Zip。
 
 其他格式
-• Ctrl+N 选择文件，也可点“新建 → 压缩文件夹”。保存时在格式列表选择 ZIP、7Z、ZIPX（LZMA）、TAR、TAR.GZ、TAR.BZ2、TAR.XZ、TGZ、TBZ2、TXZ、GZ、BZ2、XZ、ISO、自解压 EXE 或 LZH（LH7）。GZ、BZ2、XZ 单独使用时只接受单个文件。LZH 受本机传统代码页和单文件 4 GiB 限制。ISO 创建需要系统自带的 tar.exe 支持 ISO 9660。Win7 默认没有该工具，仍可打开 ISO 文件。
+• Ctrl+N 选择文件，也可点“新建 → 压缩文件夹”。保存时在格式列表选择 ZIP、7Z、ZIPX（LZMA）、TAR、TAR.GZ、TAR.BZ2、TAR.XZ、TGZ、TBZ2、TXZ、GZ、BZ2、XZ、ISO、自解压 EXE 或 LZH（LH7）。GZ、BZ2、XZ 单独使用时只接受单个文件。LZH 受本机传统代码页和单文件 4 GiB 限制。ISO 创建需要系统自带的 tar.exe 支持 ISO 9660。打开 ISO 文件无需另装 tar.exe。
 
 密码管理
 • 选择“新建 → 加密压缩文件”或“加密压缩文件夹”，可输入密码或选择已保存条目。ZIP 使用 AES-256，密码限可打印 ASCII。7Z 支持中文密码并加密文件名。
@@ -138,7 +140,7 @@ panZip.exe --repair "D:\受损.zip" "D:\恢复"
 panZip 自有代码采用 GNU 通用公共许可证第 3 版（GPL-3.0-only）。可在程序内“工具 → 使用说明”的末尾查看许可全文。源码见 https://github.com/javahbp-cpu/panZip
 第三方组件保留各自的许可条款。
 在“工具 → 第三方许可”中可查看随程序提供的完整组件声明。
-7-Zip 26.06 © Igor Pavlov。7z.dll 已禁用 RAR 模块，适用 GNU LGPL 和相关 BSD 许可证。
+7-Zip 26.06 © Igor Pavlov。7z.dll 已禁用 RAR 模块，并适配沙箱内的传统代码页，适用 GNU LGPL 和相关 BSD 许可证。
 对应源码 https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz
-libdeflate 1.25、Brotli 1.2.1、yyjson 0.13.0 采用 MIT 许可证。LZ4 1.12.0 库采用 BSD 2-Clause 许可证。
+libdeflate 1.27、Brotli 1.2.1、yyjson 0.13.0 采用 MIT 许可证。LZ4 1.12.0 库采用 BSD 2-Clause 许可证。
 本软件为独立工具，与 Bandisoft 无隶属关系。未包含 Bandizip 程序、密钥或授权文件。

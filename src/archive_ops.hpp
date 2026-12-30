@@ -1,42 +1,29 @@
 #pragma once
 struct Recovery{P path;size_t good=0,failed=0;};
 inline void recoverEntries(const Archive& a,const P& root,Recovery& r){
- auto pending=root.parent_path()/L"checking";
  totalBytes=a.bytes;doneBytes=0;workers=1;
- auto supported=[](const Entry& e){
-  return !e.dir&&!e.enc&&e.offset!=UINT64_MAX&&e.hasCrc&&(e.method==L"Store"||e.method==L"Deflate");
- };
- // 预留原始名称。只有校验成功的条目才实际占用名称，坏条目不会挤掉下一份可恢复的文件。
+ // 只传入支持独立校验的条目。沙箱只写编号暂存文件，主进程给校验成功者分配名称。
  archiveNames::Names names;
  bool clashes=a.nameClashes||a.folderClashes;
- if(clashes)for(auto& e:a.files){checkpoint();if(supported(e))names.reserve(e);}
- ZipReader reader(a.file);
+ vector<const Entry*> list;
  for(auto& e:a.files){
   checkpoint();if(e.dir)continue;
-  if(!supported(e)){++r.failed;continue;}
-  bool stream=ZipReader::streaming(e);
-  const unsigned char* data=nullptr;
-  try{
-   if(stream){
-    // 大文件先在待打包目录外完成解码，校验失败时不让临时内容进入修复包。
-    ZipWriteQueue queue;ZipWritePacer pacer;pacer.start(root);
-    streamZipEntry(reader,e,pending,false,queue,pacer,nullptr);
-   }else data=reader.read(e);
-  }catch(const S& err){
-   if(!err.starts_with(L"CRC")&&!err.starts_with(L"解码失败")&&!err.starts_with(L"ZIP ")&&!err.starts_with(L"读取压缩包"))throw;
-   if(stream)fs::remove(pending);
-   ++r.failed;continue;
-  }
-  P output=root/(clashes?names.assign(e):e.name);
+  if(!zipSelection::byOffset(e)){++r.failed;continue;}
+  if(clashes)names.reserve(e);
+  list.push_back(&e);
+ }
+ if(list.empty())return;
+ Stage pending(root.parent_path());
+ vector<BYTE> state;
+ decodeJob::run(a,list,pending.path,false,nullptr,nullptr,{decodeJob::Mode::Repair,nullptr,nullptr,&state});
+ for(size_t i=0;i<list.size();++i){
+  checkpoint();
+  if(state[i]!=decodeJob::Hit){++r.failed;continue;}
+  auto& e=*list[i];
+  auto file=pending.path/to_wstring(&e-a.files.data());
+  auto output=root/(clashes?names.assign(e):e.name);
   fs::create_directories(output.parent_path());
-  if(stream)check(MoveFileW(pending.c_str(),output.c_str()),L"无法保存已校验的文件。");
-  else{
-   Handle dest(CreateFileW(output.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
-   DWORD written=0;
-   check(dest.h!=INVALID_HANDLE_VALUE&&WriteFile(dest,data,DWORD(e.size),&written,nullptr)&&written==e.size,
-         L"无法写入已校验的文件，请检查权限和磁盘空间。");
-   setZipStamp(dest,e);doneBytes+=e.size;
-  }
+  check(fs::file_size(file)==e.size&&MoveFileW(file.c_str(),output.c_str()),L"无法保存已校验的文件。");
   ++r.good;
  }
 }

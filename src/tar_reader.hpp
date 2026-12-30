@@ -33,7 +33,7 @@ inline S displayTime(U stamp){
 inline S pathText(string_view name,int cp){
  valid(!name.empty()&&name.size()<=131072&&name.find('\0')==string_view::npos);
  auto text=cp?zipDirectory::strictName(name,cp):zipDirectory::fileName(name,false,{});
- if(text.empty()&&!cp)text=zipDirectory::strictName(name,CP_ACP);
+ if(text.empty()&&!cp)text=zipDirectory::strictName(name,decodeIO::channel?panZipLocale::resolve(CP_ACP):GetACP());
  valid(!text.empty());replace(text.begin(),text.end(),L'/',L'\\');
  size_t pos=0;while(text.compare(pos,2,L".\\")==0)pos+=2;
  if(pos)text.erase(0,pos);
@@ -147,12 +147,15 @@ inline S codec(const P& path){
  if(ext==L".tlz"||ext==L".lzma")return L"lzma";
  return L"bzip2";
 }
+inline vector<S> streamArgs(const P& file){
+ return {L"x",L"-t"+codec(file),L"-so",L"-bse0",L"-bsp0",L"--",file.wstring()};
+}
 inline void read(const Archive& a,const Begin& begin,const Sink& write){
  auto type=codec(a.file);
  Parser parser(a.cp,begin,write);
  Sink push=[&](const Byte* p,DWORD bytes){parser.feed(p,bytes);};
  if(type==L"tar"||type==L"gzip"){
-  Handle input(CreateFileW(a.file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
+  Handle input(decodeIO::input(a.file,FILE_FLAG_SEQUENTIAL_SCAN));
   LARGE_INTEGER size{};
   check(input.h!=INVALID_HANDLE_VALUE&&GetFileSizeEx(input,&size)&&U(size.QuadPart)==a.diskSize,L"压缩包已改变或无法读取。");
   if(type==L"tar"){
@@ -170,18 +173,22 @@ inline void read(const Archive& a,const Begin& begin,const Sink& write){
   }else gzipStream::read(input,a.diskSize,push);
  }else{
   // 外层编码交给内置组件。通过管道将字节送进同一 TAR 解析器，避免额外的中间包。
-  success(engine({L"x",L"-t"+type,L"-so",L"-bse0",L"-bsp0",L"--",a.file.wstring()},false,{},0,{},false,push));
+  if(decodeIO::channel)success(decodeIO::receive(decodeIO::Op::Tar,0,push));
+  else success(engine(streamArgs(a.file),false,{},0,{},false,push));
  }
  parser.finish();
 }
 inline Archive inspect(const P& file,int cp){
- Archive a;a.file=file;a.cp=cp;a.tar=true;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);
- U chars=0;bool shared=layered(file);
- read(a,[&](Entry e,U){
-  chars+=e.name.size();
-  check(a.files.size()<524288&&chars<=(32u<<20)&&e.size<=INT64_MAX-a.bytes,L"TAR 目录或文件过大。");
-  e.sharedPacked=shared;a.bytes+=e.size;a.files.push_back(std::move(e));
- },{});
+ Archive a;a.file=file;a.cp=cp;a.tar=true;tie(a.diskSize,a.modified)=decodeIO::info(file);
+ if(decodeJob::enabled)decodeJob::scan(a);
+ else{
+  U chars=0;bool shared=layered(file);
+  read(a,[&](Entry e,U){
+   chars+=e.name.size();
+   check(a.files.size()<524288&&chars<=(32u<<20)&&e.size<=INT64_MAX-a.bytes,L"TAR 目录或文件过大。");
+   e.sharedPacked=shared;a.bytes+=e.size;a.files.push_back(std::move(e));
+  },{});
+ }
  archiveNames::inspect(a,true,L"TAR 包中存在重名路径。");
  return a;
 }
@@ -202,9 +209,9 @@ inline void extract(const Archive& a,const vector<const Entry*>& list,const P& r
   remaining=entry.size;
   if(test)return;
   if(space)space->admit();
-  auto path=paths.path(entry);fs::create_directories(entry.dir?path:path.parent_path());
+  auto path=paths.path(entry);decodeIO::directories(entry.dir?path:path.parent_path());
   if(entry.dir)return;
-  dest.h=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+  dest.h=decodeIO::output(&entry,path,GENERIC_WRITE,FILE_FLAG_SEQUENTIAL_SCAN);
   check(dest.h!=INVALID_HANDLE_VALUE,L"无法创建文件："+entry.name);
  };
  bool single=codec(a.file)==L"gzip"&&!layered(a.file);

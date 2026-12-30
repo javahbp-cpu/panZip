@@ -129,6 +129,8 @@ struct ZipWritePacer:ZipDiskModel {
  static constexpr DWORD pageAlignment=4096;
  ZipWaiter waiter;
  Handle volume;
+ bool remote=false;
+ bool monitored()const{return remote||volume.h;}
  using Clock=chrono::steady_clock;
  Clock::time_point stamp=Clock::now(),sampled=stamp,memSample=stamp,retry{};
  double credit=chunk;
@@ -144,11 +146,24 @@ struct ZipWritePacer:ZipDiskModel {
    sector=physical;
  }
  bool sample(DISK_PERFORMANCE& info){
+  if(remote){
+   auto status=decodeIO::ask(decodeIO::Op::Sample);
+   info=status.disk;return status.monitored;
+  }
   DWORD got=0;
   return volume.h&&volume.h!=INVALID_HANDLE_VALUE&&
    DeviceIoControl(volume,IOCTL_DISK_PERFORMANCE,nullptr,0,&info,sizeof(info),&got,nullptr)&&got>=sizeof(info);
  }
  void start(const P& root){
+  // 受限进程只接收当前输出卷的对齐与负载数据，不直接打开磁盘设备。
+  if(decodeIO::channel){
+   auto status=decodeIO::ask(decodeIO::Op::Disk);
+   fast=status.fast;remote=status.monitored;last=status.disk;sector=status.sector;
+   if(sector&&sector<=pageAlignment&&chunk%sector==0)
+    page.reset(static_cast<unsigned char*>(VirtualAlloc(nullptr,chunk,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE)));
+   memory(availablePhysicalMemory());
+   sampled=memSample=stamp=Clock::now();return;
+  }
   wchar_t path[MAX_PATH]{};
   if(GetVolumePathNameW(root.c_str(),path,MAX_PATH)&&wcslen(path)==3&&path[1]==L':'){
    wchar_t device[]=LR"(\\.\C:)";device[4]=path[0];
@@ -173,7 +188,7 @@ struct ZipWritePacer:ZipDiskModel {
  void refresh(bool polling=false){
   auto now=Clock::now();
   if(now-memSample>=chrono::seconds(1)){memory(availablePhysicalMemory());memSample=now;}
-  if(!volume.h||now<retry||(!polling&&now-sampled<chrono::milliseconds(16)))return;
+  if(!monitored()||now<retry||(!polling&&now-sampled<chrono::milliseconds(16)))return;
   DISK_PERFORMANCE info{};
   if(sample(info)){adjust(info);sampled=now;retry={};}
   else{busy=false;pressure=slowSeconds=stalls=readHold=0;rate=0;retry=now+chrono::milliseconds(250);}
@@ -187,7 +202,7 @@ struct ZipWritePacer:ZipDiskModel {
  // 单路机械盘流式输出。两块能在正常读延迟预算的三分之一内写完时，合并一次请求。
  static constexpr DWORD streamBlock=2*chunk;
  bool mergeStreamBlocks()const{
-  return !fast&&volume.h&&retry==Clock::time_point{}&&!busy&&!pressure&&!stalls&&!last.QueueDepth&&
+  return !fast&&monitored()&&retry==Clock::time_point{}&&!busy&&!pressure&&!stalls&&!last.QueueDepth&&
          serviceRate*readBudget()>=3*streamBlock;
  }
  double debt=0,serviceSeconds=0,serviceRate=0,recovery=0;
@@ -244,7 +259,7 @@ struct ZipWritePacer:ZipDiskModel {
   for(;;){
    wait(0);refresh();
    auto now=Clock::now();
-   if(!volume.h||now<retry)return;
+   if(!monitored()||now<retry)return;
    if(!fits(n)){
     // 低负载下缓存可能长时间不回写。按时间窗分批探测，不能每块都等满整个窗口。
     if(!busy&&!pressure&&!stalls&&last.QueueDepth<=1&&now-start>=chrono::duration<double>(period)){
@@ -413,7 +428,7 @@ void writeBulkZip(ZipWriteQueue& queue,ZipWritePacer& pacer,const P& path,const 
  pacer.refresh();
  bool direct=pacer.direct(DWORD(e.size)),allocated=false;
  if(pacer.space)pacer.space->admit(e.size);
- auto create=[&](DWORD access){return CreateFileW(path.c_str(),access,0,nullptr,CREATE_NEW,FILE_FLAG_SEQUENTIAL_SCAN|(direct?FILE_FLAG_NO_BUFFERING:0),nullptr);};
+ auto create=[&](DWORD access){return decodeIO::output(&e,path,access,FILE_FLAG_SEQUENTIAL_SCAN|(direct?FILE_FLAG_NO_BUFFERING:0));};
  Handle dest(create(GENERIC_WRITE|DELETE));
  if(dest.h==INVALID_HANDLE_VALUE&&direct&&(GetLastError()==ERROR_INVALID_PARAMETER||GetLastError()==ERROR_NOT_SUPPORTED)){
   direct=false;dest.h=create(GENERIC_WRITE|DELETE);

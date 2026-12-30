@@ -25,43 +25,25 @@ inline bool candidate(const P& path){
 // 固实 7Z 和 RAR 内的文本一次解码，整组校验成功后再返回命中项。
 inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
  ArchiveLock lock(a);
- vector<bool> selected(a.files.size()),hits(a.files.size());
- unique_ptr<ZipReader> zip;
+ vector<bool> hits(a.files.size());
+ vector<const Entry*> list;
  const bool indexed=zipSelection::candidate(a);
  for(size_t i=0;i<a.files.size();++i){
   checkpoint();auto& e=a.files[i];
   if(e.dir||e.link||!e.size||!textFile(lower(P(e.name).extension().wstring())))continue;
   if(e.enc||e.size>(2u<<20)){++stats.skipped;continue;}
-  if(a.seven||a.rar||a.tar){selected[i]=true;continue;}
-  try{
-   if(a.fast||(indexed&&zipSelection::byOffset(e))){
-    if(!zip)zip=make_unique<ZipReader>(a.file);
-    auto bytes=zip->value(e);
-    hits[i]=containsNoCase(decodeText(bytes),term);
-   }else{
-    Preview p;preview(a,e,p);hits[i]=containsNoCase(p.text,term);
-   }
-  }catch(const bad_alloc&){throw;}
+  if(a.fast||a.seven||a.rar||a.tar||(indexed&&zipSelection::readable(a,e))){list.push_back(&e);continue;}
+  try{Preview p;preview(a,e,p);hits[i]=containsNoCase(p.text,term);}
+  catch(const bad_alloc&){throw;}
   catch(...){checkpoint();++stats.skipped;}
  }
- if(a.seven||a.rar||a.tar){
-  string bytes;
-  auto match=[&](size_t i,const unsigned char* data,size_t n){
-   bytes.append(reinterpret_cast<const char*>(data),n);
-   if(bytes.size()==a.files[i].size){
-    hits[i]=containsNoCase(decodeText(bytes),term);
-    bytes.clear();
-   }
-  };
-  if(a.tar){
-   vector<const Entry*> items;
-   for(size_t i=0;i<selected.size();i++)if(selected[i])items.push_back(&a.files[i]);
-   if(!items.empty())tarStream::extract(a,items,{},true,nullptr,match);
-   return hits;
+ if(!list.empty()){
+  vector<BYTE> state;
+  decodeJob::run(a,list,{},true,nullptr,nullptr,{decodeJob::Mode::Search,nullptr,&term,&state});
+  for(size_t i=0;i<state.size();++i){
+   if(state[i]==decodeJob::Skipped)++stats.skipped;
+   hits[size_t(list[i]-a.files.data())]=state[i]==decodeJob::Hit;
   }
-  ifstream source(a.file,ios::binary);check(bool(source),L"无法读取压缩包。");
-  if(a.seven)fengzip::seven::extract(source,*a.seven,selected,match,checkpoint);
-  else rarWin::extract(source,a,selected,match);
  }
  return hits;
 }

@@ -562,7 +562,7 @@ S updateSuccess(){
 }
 S aboutText(){
  return L"panZip   "+decode(updates::version)+L"   x64\n\n本版更新\n"+updates::bulletList(currentNotes())+
-        L"\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.25\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。";
+        L"\n\nRAR 和常用 7Z 使用 panZip 解码器\nZIP 并行压缩和解压使用 libdeflate 1.27\n通用压缩引擎为 7-Zip 26.06\n\n许可信息见「工具 → 第三方许可」。";
 }
 void showUpdateProgress(){
  auto& checker=updates::checker;
@@ -1057,7 +1057,7 @@ void showStartupNotice(const P& app,menu::Action action,bool empty,bool synced){
 int runApp(HINSTANCE inst,int show,const vector<S>& args){
  appInst=inst;appearance::dark=appearance::preference();
  auto com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
- requestRarKey=[]{
+ requestArchiveKey=[]{
   Key key;Key* empty=nullptr;
   check(pendingRarKey.compare_exchange_strong(empty,&key),L"请先完成上一次密码输入。");
   SendMessageW(win,RarPassword,0,0);

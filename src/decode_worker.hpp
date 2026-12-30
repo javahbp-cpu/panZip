@@ -1,4 +1,6 @@
 #pragma once
+#include "decode_content.hpp"
+#include "decode_broker.hpp"
 namespace decodeJob {
 // 工作进程只解压到主进程已创建的暂存区。目标命名、覆盖确认、来源标记和发布仍由主进程负责。
 struct Choice{U index,prefix,size;DWORD crc,name;};
@@ -8,11 +10,14 @@ inline DWORD nameCheck(const Entry& entry){
 // TAR 的目录本身就需要一次完整解码。传递已审核的目录，避免子进程多解一次整包。
 struct TarEntry{U size;DWORD crc;unsigned length;};
 struct Request{
- static constexpr DWORD version=0x34002;
+ static constexpr DWORD version=0x35002;
  DWORD magic=version;
- unsigned threads=0;
+ unsigned threads=0,volumes=1;
+ decodeIO::Call io;
  int cp=0;
- bool test=false,resume=false,cache=false,tar=false;
+ Mode mode=Mode::Extract;
+ DWORD payload=0;
+ bool test=false,resume=false,tar=false;
  bool nameClashes=false,folderClashes=false;
  U chars=0;
  U size=0,count=0,files=0;
@@ -24,18 +29,25 @@ struct Request{
  Choice* choices(){return reinterpret_cast<Choice*>(this+1);}
  TarEntry* directory(){return reinterpret_cast<TarEntry*>(choices()+count);}
  wchar_t* names(){return reinterpret_cast<wchar_t*>(directory()+files);}
- static U bytes(U count,U entries,U chars){
-  return sizeof(Request)+count*sizeof(Choice)+entries*sizeof(TarEntry)+chars*sizeof(wchar_t);
+ BYTE* buffer(){return reinterpret_cast<BYTE*>(names()+chars);}
+ static U bytes(U count,U entries,U chars,U extra=0){
+  return sizeof(Request)+count*sizeof(Choice)+entries*sizeof(TarEntry)+chars*sizeof(wchar_t)+extra;
  }
 };
 static_assert(atomic<U>::is_always_lock_free&&atomic_bool::is_always_lock_free&&atomic_int::is_always_lock_free);
 constexpr auto invalid=L"解码任务无效或压缩包已发生变化。";
 struct View{
  Request* r;
- View(HANDLE map,size_t bytes):r(static_cast<Request*>(MapViewOfFile(map,FILE_MAP_ALL_ACCESS,0,0,bytes))){
+ BYTE* tail=nullptr;
+ DWORD length=0;
+ View(HANDLE map,size_t bytes):r(static_cast<Request*>(MapViewOfFile(map,FILE_MAP_READ|FILE_MAP_WRITE,0,0,bytes))){
   check(r!=nullptr,L"无法分配解码任务缓冲区。");
  }
- ~View(){SecureZeroMemory(r->password,sizeof(r->password));UnmapViewOfFile(r);}
+ ~View(){
+  SecureZeroMemory(r->password,sizeof(r->password));
+  if(tail)SecureZeroMemory(tail,length);
+  UnmapViewOfFile(r);
+ }
 };
 template<size_t N> void copyText(wchar_t (&to)[N],const S& from){
  check(from.size()<N,invalid);copy(from.begin(),from.end(),to);to[from.size()]=0;
@@ -55,22 +67,40 @@ inline void execute(Request& r){
  check(r.threads<=fengzip::maxThreads&&!r.file[32767]&&!r.root[32767]&&!r.password[512],invalid);
  requestedThreads=r.threads;
  P file=r.file,root=r.root;
- check(file.is_absolute()&&(r.test||root.is_absolute()),invalid);
+ check(file.is_absolute()&&(r.test||root.is_absolute())&&r.volumes&&r.volumes<=fengzip::zipEntries,invalid);
+ decodeIO::channel=&r.io;
+ decodeIO::inputs.push_back(file);
+ for(unsigned i=1;i<r.volumes;++i)decodeIO::inputs.push_back(rarWin::volumeName(file,i));
  Key key;
  if(*r.password){
   key=make_shared<Secret>();key->value=r.password;
   SecureZeroMemory(r.password,sizeof(r.password));
  }
  Archive a;
- if(r.cache||r.tar){
-  a.file=file;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);a.cp=r.cp;
+ if(r.mode==Mode::Cache||r.mode==Mode::Catalog||r.tar){
+  a.file=file;tie(a.diskSize,a.modified)=decodeIO::info(file);a.cp=r.cp;
   check(a.diskSize==r.size&&a.modified.time_since_epoch().count()==r.modified,invalid);
-  if(r.cache){
-   auto ext=lower(file.extension().native());
-   check(!r.test&&!r.tar&&(ext==L".br"||ext==L".lz4"),invalid);
-   ifstream in(file,ios::binary);check(bool(in),invalid);
-   nativeRead::Sink sink(a,root);nativeRead::readStream(a,in,ext==L".br",sink);
-   return;
+  if(r.mode==Mode::Cache||r.mode==Mode::Catalog){
+   decodeIO::Batch batch;
+   if(r.tar){
+    check(r.test&&r.mode==Mode::Catalog,invalid);
+    tarStream::read(a,[&](const Entry& entry,U stamp){batch.add(entry,stamp);},{});
+   }else{
+    auto ext=lower(file.extension().native());
+    decodeIO::Stream in(file);check(bool(in),invalid);
+    if(ext==L".asar"){
+     check(r.test&&r.mode==Mode::Catalog,invalid);
+     nativeRead::parseAsar(a,in);
+    }else{
+     check(!r.test&&r.mode==Mode::Cache,invalid);
+     nativeRead::Sink sink(a,root);
+     if(ext==L".br"||ext==L".lz4"){nativeRead::readStream(a,in,ext==L".br",sink);return;}
+     check(ext==L".uue"||ext==L".uu"||ext==L".xxe",invalid);
+     nativeRead::readUue(a,in,ext==L".xxe",sink);
+    }
+    for(auto& entry:a.files)batch.add(entry,entry.offset);
+   }
+   batch.flush();return;
   }
   a.tar=true;a.nameClashes=r.nameClashes;a.folderClashes=r.folderClashes;
   a.files.reserve(r.files);
@@ -85,7 +115,9 @@ inline void execute(Request& r){
    pos+=length;a.bytes+=e.size;
   }
   check(pos==r.chars,invalid);
- }else a=inspect(file,r.cp,key);
+ }else if(r.mode==Mode::Repair)a=inspectRaw(file,0,{},true);
+ else a=readArchiveDirectory(file,r.volumes>1?r.volumes:0,r.cp,key,nullptr);
+ decodeIO::entries=a.files.data();
  check(a.diskSize==r.size&&a.modified.time_since_epoch().count()==r.modified&&a.files.size()==r.files&&
        !a.locked&&(!r.resume||a.fast),invalid);
  vector<const Entry*> list;list.reserve(r.count);
@@ -101,6 +133,26 @@ inline void execute(Request& r){
    partial.sizes.emplace(e,prefix);
   }
  }
+ if(r.mode==Mode::Preview){
+  check(r.test&&list.size()==1&&list[0]->size==r.payload,invalid);
+  string bytes;
+  struct Clear{string& data;~Clear(){if(!data.empty())SecureZeroMemory(data.data(),data.size());}} clear{bytes};
+  previewBytes(a,*list[0],bytes);
+  if(!bytes.empty())memcpy(r.buffer(),bytes.data(),bytes.size());
+  return;
+ }
+ if(r.mode==Mode::Search){
+  check(r.test&&r.payload>=r.count&&(r.payload-r.count)%sizeof(wchar_t)==0,invalid);
+  U len=r.payload-r.count;
+  S term(reinterpret_cast<const wchar_t*>(r.buffer()),len/sizeof(wchar_t));
+  findText(a,list,term,r.buffer()+len);
+  return;
+ }
+ if(r.mode==Mode::Repair){
+  check(!r.test&&r.payload==r.count,invalid);
+  recover(a,list,root,r.buffer());return;
+ }
+ check(r.mode==Mode::Extract,invalid);
  outputFiles::SpaceGuard disk;
  if(!r.test)disk.start(root);
  decode(a,list,root,r.test,r.resume?&partial:nullptr,r.test?nullptr:&disk);
@@ -109,7 +161,7 @@ inline void execute(Request& r){
 inline int child(const vector<S>& args,const function<S()>& describe){
  if(args.size()!=3)return 2;
  auto bytes=stoull(args[2]);
- if(bytes<sizeof(Request)||bytes>Request::bytes(fengzip::zipEntries,fengzip::zipEntries,32u<<20))return 2;
+ if(bytes<sizeof(Request)||bytes>Request::bytes(fengzip::zipEntries,fengzip::zipEntries,32u<<20,maxTransfer))return 2;
  Handle mapping(reinterpret_cast<HANDLE>(uintptr_t(stoull(args[1]))));
  DWORD flags=0;BOOL assigned=FALSE;
  if(!GetHandleInformation(mapping,&flags)||!(flags&HANDLE_FLAG_INHERIT)||
@@ -117,7 +169,10 @@ inline int child(const vector<S>& args,const function<S()>& describe){
  SetHandleInformation(mapping,HANDLE_FLAG_INHERIT,0);
  View view(mapping,bytes);auto& r=*view.r;
  if(r.magic!=Request::version||r.count>fengzip::zipEntries||r.files>fengzip::zipEntries||
-    r.chars>(32u<<20)||bytes!=Request::bytes(r.count,r.tar?r.files:0,r.chars))return 2;
+    r.chars>(32u<<20)||r.payload>maxTransfer||bytes!=Request::bytes(r.count,r.tar?r.files:0,r.chars,r.payload))return 2;
+ Handle token;DWORD app=0,size=0;
+ if(!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token.h)||
+    !GetTokenInformation(token,TokenIsAppContainer,&app,sizeof(app),&size)||!app)return 2;
  worker=true;
  SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX|SEM_NOOPENFILEERRORBOX);
  try{
@@ -135,36 +190,43 @@ inline int child(const vector<S>& args,const function<S()>& describe){
   r.done=doneBytes.load();r.running=workers.load();r.success=true;return 0;
  }catch(...){copyText(r.error,describe().substr(0,1023));return 1;}
 }
-inline void launch(HANDLE map,size_t bytes,PROCESS_INFORMATION& pi,HANDLE marker){
- // 主程序被强制结束时，子进程也持有续解锁，防止另一窗口提前接管目录。
- Handle lease;
- if(marker)check(DuplicateHandle(GetCurrentProcess(),marker,GetCurrentProcess(),&lease.h,SYNCHRONIZE,TRUE,0),invalid);
- HANDLE handles[]={map,lease.h};
- STARTUPINFOEXW si{};si.StartupInfo.cb=sizeof(si);
- SIZE_T n=0;InitializeProcThreadAttributeList(nullptr,1,0,&n);
- vector<unsigned char> storage(n);
- si.lpAttributeList=reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
- auto cmd=quote(executable.native())+L" --decode-worker "+to_wstring(uintptr_t(map))+L" "+to_wstring(bytes);
- check(InitializeProcThreadAttributeList(si.lpAttributeList,1,0,&n),invalid);
- bool ok=UpdateProcThreadAttribute(si.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,handles,
-                             marker?sizeof(handles):sizeof(map),nullptr,nullptr)&&
-  CreateProcessW(executable.c_str(),cmd.data(),nullptr,nullptr,TRUE,
-                 EXTENDED_STARTUPINFO_PRESENT|CREATE_NO_WINDOW|CREATE_SUSPENDED,nullptr,home.c_str(),&si.StartupInfo,&pi);
- DeleteProcThreadAttributeList(si.lpAttributeList);
- check(ok,L"无法启动独立解码进程，请检查程序权限。");
+inline void launch(HANDLE map,size_t bytes,PROCESS_INFORMATION& pi,HANDLE marker,decodeIO::Broker& broker,
+                   Request& request,PSID sid){
+ auto inherit=[](HANDLE object,Handle& copy,DWORD access){
+  check(DuplicateHandle(GetCurrentProcess(),object,GetCurrentProcess(),&copy.h,access,TRUE,0),invalid);
+ };
+ // 工作进程只继承一个读写映射、两个单向事件和可选的只同步续解锁。
+ Handle shared,notify,ready,lease;
+ inherit(map,shared,FILE_MAP_READ|FILE_MAP_WRITE);
+ inherit(broker.request,notify,EVENT_MODIFY_STATE);inherit(broker.reply,ready,SYNCHRONIZE);
+ if(marker)inherit(marker,lease,SYNCHRONIZE);
+ request.io.request=notify;request.io.reply=ready;
+ HANDLE handles[]={shared,notify,ready,lease};
+ auto cmd=quote(executable.native())+L" --decode-worker "+to_wstring(uintptr_t(shared.h))+L" "+to_wstring(bytes);
+ decodeSandbox::launch(executable,cmd,{},handles,marker?4:3,pi,sid);
 }
 inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,bool test,
-                ZipPartial* partial,outputFiles::SpaceGuard* space,bool cache=false){
- if(!enabled||worker||(a.inner&&!cache))return decode(a,list,root,test,partial,space);
+                ZipPartial* partial,outputFiles::SpaceGuard* space,Transfer extra={}){
+ // 缓存已在沙箱解码，后续只按已核对的范围复制明文字节。
+ if(extra.results)extra.results->assign(list.size(),Skipped);
+ if(!enabled||worker||(a.inner&&extra.mode==Mode::Extract)){
+  if(extra.preview)return previewBytes(a,*list.at(0),*extra.preview);
+  if(extra.term)return findText(a,list,*extra.term,extra.results->data());
+  if(extra.mode==Mode::Repair)return recover(a,list,root,extra.results->data());
+  return decode(a,list,root,test,partial,space);
+ }
  checkpoint();
  check(list.size()<=fengzip::zipEntries,invalid);
- // 在子进程重新打开源包前保持只读锁。密码和选择清单只进入匿名共享内存。
- Handle source(CreateFileW(a.file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));
- check(source.h!=INVALID_HANDLE_VALUE,invalid);
+ // 主进程锁定输入，密码和选择清单只进入匿名共享内存。
+ decodeIO::Broker broker(a,root,list,test,partial,extra.mode);
+ broker.catalog.target=extra.catalog;
  U chars=0;
  if(a.tar)for(auto& e:a.files)chars+=e.name.size();
  check(chars<=(32u<<20)&&a.files.size()<=fengzip::zipEntries,invalid);
- auto bytes=Request::bytes(list.size(),a.tar?a.files.size():0,chars);
+ U payload=extra.preview?list.at(0)->size:extra.results?list.size():0;
+ if(extra.term)payload+=extra.term->size()*sizeof(wchar_t);
+ check(payload<=maxTransfer,invalid);
+ auto bytes=Request::bytes(list.size(),a.tar?a.files.size():0,chars,payload);
  Handle mapping(CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,DWORD(bytes),nullptr));
  check(mapping.h,L"无法创建解码任务。");
  View view(mapping,bytes);
@@ -172,9 +234,13 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
  copyText(r.file,fs::absolute(a.file).native());
  if(!test)copyText(r.root,fs::absolute(root).native());
  if(a.key)copyText(r.password,a.key->value);
+ r.volumes=unsigned(broker.sources.size());
  r.threads=requestedThreads;r.cp=a.cp;r.size=a.diskSize;r.modified=a.modified.time_since_epoch().count();
  r.count=list.size();r.files=a.files.size();r.test=test;r.resume=partial!=nullptr;
- r.tar=a.tar;r.chars=chars;r.cache=cache;
+ r.tar=a.tar;r.chars=chars;r.mode=extra.mode;r.payload=DWORD(payload);
+ // 父进程单独保存输出边界，绝不按子进程可改写的长度或指针读取结果。
+ view.tail=r.buffer();view.length=DWORD(payload);
+ if(extra.term)memcpy(view.tail,extra.term->data(),extra.term->size()*sizeof(wchar_t));
  if(a.tar){
   // 保留父进程对完整目录的判断。工作进程按原名校验输入，只对选中的输出重新编号。
   r.nameClashes=a.nameClashes;r.folderClashes=a.folderClashes;
@@ -190,40 +256,66 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
   if(i%1024==0)checkpoint();
   r.choices()[i]={U(e-a.files.data()),partial&&partial->sizes.contains(e)?partial->sizes.at(e):0,e->size,e->crc,nameCheck(*e)};
  }
- Group group;group.acquire();PROCESS_INFORMATION pi{};
+ bool external=broker.needsEngine();
+ decodeSandbox::Profile profile;
+ Group group;group.acquire(external?2:1);profile.create();
+ if(external)broker.prepare(group,list);
+ PROCESS_INFORMATION pi{};
  {
   lock_guard lock(inheritance);
-  check(SetHandleInformation(mapping,HANDLE_FLAG_INHERIT,HANDLE_FLAG_INHERIT),invalid);
-  launch(mapping,bytes,pi,partial?partial->marker:nullptr);SetHandleInformation(mapping,HANDLE_FLAG_INHERIT,0);
+  launch(mapping,bytes,pi,partial?partial->marker:nullptr,broker,r,profile.sid);
  }
  Handle process(pi.hProcess),thread(pi.hThread);
- group.start(process,thread);
+ group.start(process,thread,&profile);
  U initial=doneBytes.load(),reused=partial&&partial->reused?partial->reused->load():0;
  auto report=[&]{
   doneBytes=initial+r.done.load();workers=r.running.load();
   if(partial&&partial->reused)*partial->reused=reused+r.used.load();
  };
- unsigned stopping=0;
- for(;;){
-  auto status=WaitForSingleObject(process,20);
-  if(status==WAIT_OBJECT_0)break;
-  check(status==WAIT_TIMEOUT,L"无法读取解码进度。");
-  r.pause=pausedTask.load();r.stop=cancelTask.load();
-  if(!r.pause)report();
-  if(r.stop&&++stopping>=150){TerminateProcess(process,255);WaitForSingleObject(process,INFINITE);break;}
- }
+ HANDLE events[]={process,broker.request};
+ ULONGLONG stopping=0;
+ try{
+  for(;;){
+   auto status=WaitForMultipleObjects(2,events,FALSE,20);
+   if(status==WAIT_OBJECT_0)break;
+   check(status==WAIT_TIMEOUT||status==WAIT_OBJECT_0+1,L"无法读取解码进度。");
+   r.pause=pausedTask.load();r.stop=cancelTask.load();
+   if(!r.pause)report();
+   if(cancelTask){
+    if(!stopping)stopping=GetTickCount64();
+    if(GetTickCount64()-stopping>=3000)checkpoint();
+   }
+   if(status==WAIT_OBJECT_0+1)broker.respond(r.io,process);
+  }
+ }catch(...){TerminateProcess(process,255);WaitForSingleObject(process,INFINITE);throw;}
  report();checkpoint();
  DWORD rc=1;
- if(!GetExitCodeProcess(process,&rc)||rc||!r.success){
-  r.error[1023]=0;
-  throw S(*r.error?r.error:L"解码进程意外停止，可能内存不足。请关闭其他任务后重试。");
+ if(!GetExitCodeProcess(process,&rc)||rc||!r.success||broker.helper.h){
+  S error(r.error,find(r.error,r.error+1023,L'\0'));
+  throw error.empty()?S(L"解码进程意外停止，可能内存不足。请关闭其他任务后重试。"):error;
  }
+ if(extra.preview)extra.preview->assign(reinterpret_cast<const char*>(view.tail),view.length);
+ if(extra.results){
+  auto end=view.tail+view.length;
+  copy(end-list.size(),end,extra.results->begin());
+  for(auto status:*extra.results)check(status<=Hit,invalid);
+ }
+ broker.verify(list,extra.results);
 }
 }
-inline void nativeRead::cacheStream(Archive& a,bool br){
+inline void decodeJob::scan(Archive& a){
+ auto ext=lower(a.file.extension().native());
+ if(a.tar||ext==L".asar"){
+  run(a,{},{},true,nullptr,nullptr,{Mode::Catalog,nullptr,nullptr,nullptr,&a});
+  if(a.tar&&ext==L".gz"&&!layered(a.file))check(a.files.size()==1,invalid);
+  return;
+ }
+ bool stream=ext==L".br"||ext==L".lz4";
  a.inner=make_shared<Stage>(fs::temp_directory_path(),0,true);
- decodeJob::run(a,{},a.inner->path,false,nullptr,nullptr,true);
- a.tarFile=a.inner->path/L"stream.bin";a.bytes=fs::file_size(a.tarFile);
- check(a.bytes<=maxDecodedBytes,L"解码缓存超过限制。");
- streamInfo(a,br);
+ run(a,{},a.inner->path,false,nullptr,nullptr,{Mode::Cache,nullptr,nullptr,nullptr,stream?nullptr:&a});
+ a.tarFile=a.inner->path/L"stream.bin";
+ auto size=fs::file_size(a.tarFile);
+ check(size<=nativeRead::maxDecodedBytes,L"解码缓存超过限制。");
+ if(stream){a.bytes=size;nativeRead::streamInfo(a,ext==L".br");}
+ else check(!a.files.empty()&&size==a.bytes,invalid);
 }

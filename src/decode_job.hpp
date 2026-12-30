@@ -13,10 +13,12 @@ inline unsigned slots(U bytes){return unsigned(clamp<U>(bytes/(768*mib),2,4));}
 inline U taskLimit(){auto n=capacity();return n/slots(n);}
 struct Group{
  Handle task;
+ bool pair=false;
  // 不同启动器可能已经分别在各自的 Windows 作业中，不能再共享同一父作业。
  // 用有名称的独立作业原子占用额度。最后一个句柄关闭时，系统收回额度并清理该任务。
- void acquire(){
-  if(worker)return;
+ void acquire(unsigned processes=1){
+  check(!worker&&(processes==1||processes==2),decodeSandbox::denied);
+  pair=processes==2;
   auto total=capacity();auto count=slots(total);
   for(unsigned attempt=0;;++attempt){
    for(unsigned i=0;i<count;++i){
@@ -28,7 +30,8 @@ struct Group{
     if(error==ERROR_ALREADY_EXISTS){task.close();continue;}
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
     info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_JOB_MEMORY|JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|
-                                           JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+                                           JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION|JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+    info.BasicLimitInformation.ActiveProcessLimit=processes;
     info.JobMemoryLimit=total/count;
     check(SetInformationJobObject(task,JobObjectExtendedLimitInformation,&info,sizeof(info)),
           L"系统不允许设置解码内存上限。");
@@ -39,11 +42,18 @@ struct Group{
    checkpoint();Sleep(80);
   }
  }
- void start(HANDLE process,HANDLE thread){
+ void start(HANDLE process,HANDLE thread,decodeSandbox::Profile* retire=nullptr){
   try{
-   if(!worker){
-    check(AssignProcessToJobObject(task,process),L"系统不允许为解码进程设置资源限制。");
+   check(task.h&&AssignProcessToJobObject(task,process),L"系统不允许为解码进程设置资源限制。");
+   if(pair){
+    // 两路管道共用一个内存额度，各自的子作业只容纳当前进程。只有主进程能加入另一端。
+    Handle leaf(CreateJobObjectW(nullptr,nullptr));
+    JOBOBJECT_BASIC_LIMIT_INFORMATION one{};
+    one.LimitFlags=JOB_OBJECT_LIMIT_ACTIVE_PROCESS;one.ActiveProcessLimit=1;
+    check(leaf.h&&SetInformationJobObject(leaf,JobObjectBasicLimitInformation,&one,sizeof(one))&&
+          AssignProcessToJobObject(leaf,process),decodeSandbox::denied);
    }
+   if(retire)retire->retire();
    check(ResumeThread(thread)!=DWORD(-1),L"启动解码进程失败。");
   }catch(...){TerminateProcess(process,255);WaitForSingleObject(process,INFINITE);throw;}
  }

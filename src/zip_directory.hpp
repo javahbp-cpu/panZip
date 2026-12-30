@@ -38,7 +38,7 @@ inline bool comment(string_view raw,bool utf,S& result){
 }
 // 先试固定长度的无注释结尾。只有尾部不匹配才回看最多 65535 字节。
 // 注释也可能含有 PK 标志，长度必须恰好覆盖到文件末尾。
-inline bool readEnd(ifstream& in,U& limit,unsigned char (&end)[22],S& text){
+inline bool readEnd(istream& in,U& limit,unsigned char (&end)[22],S& text){
  constexpr DWORD signature=0x06054b50;
  if(!in.seekg(streamoff(limit)).read(reinterpret_cast<char*>(end),22))return false;
  if(dword(end)==signature&&!word(end+20))return true;
@@ -68,9 +68,9 @@ inline S dosStamp(unsigned date,unsigned time){
  return value;
 }
 inline optional<Archive> read(const P& file,BrowsePage* page=nullptr){
- Archive a;a.file=file;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);
+ Archive a;a.file=file;tie(a.diskSize,a.modified)=decodeIO::info(file);
  if(a.diskSize<22||a.diskSize>INT64_MAX)return {};
- ifstream in(file,ios::binary);
+ decodeIO::Stream in(file);
  unsigned char end[22];
  U limit=a.diskSize-22;
  if(!readEnd(in,limit,end,a.zipComment.emplace())||dword(end+4))return {};

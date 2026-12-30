@@ -36,7 +36,7 @@ S member(string_view text,bool encoded=false){
  // GBK 双字节字符的尾字节可能是 0x5c，必须解码后再检查分隔符。
  check(name.find(L'\\')==S::npos&&safePath(name),L"不安全的归档路径。");return name;
 }
-void parseAsar(Archive& a,ifstream& in){
+void parseAsar(Archive& a,istream& in){
  uint32_t h[4]={};in.read((char*)h,sizeof(h));
  check(in&&h[0]==4&&h[3]>=2&&h[3]<=(32u<<20)&&h[1]>=h[3]+8&&h[2]==h[1]-4&&U(h[1])+8<=a.diskSize,L"ASAR 文件头损坏。");
  const U base=8ull+h[1];
@@ -74,7 +74,7 @@ struct Sink{
  Archive& a;ofstream out;Handle cache;U limit=maxDecodedBytes,refresh=0;
  Sink(Archive& archive,const P& root):a(archive){
   a.tarFile=root/L"stream.bin";
-  cache.h=CreateFileW(a.tarFile.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+  cache.h=decodeIO::output(nullptr,a.tarFile,GENERIC_WRITE,FILE_FLAG_SEQUENTIAL_SCAN);
   check(cache.h!=INVALID_HANDLE_VALUE,L"无法创建解码缓存。");
  }
  explicit Sink(Archive& archive):a(archive){
@@ -84,7 +84,7 @@ struct Sink{
  void write(const void* data,size_t n){
   // 缓存可能写很久，定期复核临时盘，避免其他任务用掉最初的剩余空间。
   if(n&&a.bytes>=refresh){
-   U available=fs::space(a.tarFile.parent_path()).available;
+   U available=decodeIO::available(a.tarFile.parent_path());
    U spare=available>512ull<<20?available-(512ull<<20):0;
    limit=min(limit,a.bytes+min(spare,maxDecodedBytes-a.bytes));
    refresh=a.bytes+(64ull<<20);
@@ -101,7 +101,7 @@ void streamInfo(Archive& a,bool br){
  Entry e;e.name=a.file.stem().wstring();check(safePath(e.name),L"无效输出名称。");
  e.method=br?L"Brotli":L"LZ4";e.offset=0;e.size=a.bytes;e.packed=a.diskSize;a.files.push_back(e);
 }
-void readStream(Archive& a,ifstream& in,bool br,Sink& sink){
+void readStream(Archive& a,istream& in,bool br,Sink& sink){
  // 按上游的主版本 8 位、次版本 12 位、修订号 12 位检查实际链接的解码器。
  if(br)check(BrotliDecoderVersion()>=0x01002001u,L"Brotli 解码器版本过旧，请更新 panZip。");
  unique_ptr<BrotliDecoderState,decltype(&BrotliDecoderDestroyInstance)> decoder(
@@ -139,7 +139,7 @@ unsigned digit(unsigned char ch,bool xx){
  }
  check(ch>=32&&ch<=96,L"UUE 编码异常。");return (ch-32)&63;
 }
-void readUue(Archive& a,ifstream& in,bool xx,Sink& sink){
+void readUue(Archive& a,istream& in,bool xx,Sink& sink){
  string line;set<S> names;Entry e;bool active=false;
  fengzip::DirectoryBudget budget{200000,16ull<<20};
  auto nextLine=[&]{
@@ -170,12 +170,11 @@ void readUue(Archive& a,ifstream& in,bool xx,Sink& sink){
  }
  check(!active&&!a.files.empty()&&!in.bad(),L"未发现完整的编码文件。");
 }
-void cacheStream(Archive& a,bool br);
 Archive inspect(const P& file,const S& ext){
- Archive a;a.file=file;a.native=true;a.diskSize=fs::file_size(file);a.modified=fs::last_write_time(file);
- ifstream in(file,ios::binary);check(bool(in),L"无法打开文件。");
+ Archive a;a.file=file;a.native=true;tie(a.diskSize,a.modified)=decodeIO::info(file);
+ if(decodeJob::enabled){decodeJob::scan(a);return a;}
+ decodeIO::Stream in(file);check(bool(in),L"无法打开文件。");
  if(ext==L".asar")parseAsar(a,in);
- else if(decodeJob::enabled&&(ext==L".br"||ext==L".lz4"))cacheStream(a,ext==L".br");
  else{
   Sink sink(a);
   if(ext==L".br"||ext==L".lz4")readStream(a,in,ext==L".br",sink);
@@ -185,20 +184,24 @@ Archive inspect(const P& file,const S& ext){
  return a;
 }
 void extract(const Archive& a,const vector<const Entry*>& files,const P& dest,bool test,outputFiles::SpaceGuard* space=nullptr){
- ifstream in(a.src(),ios::binary);in.exceptions(ios::badbit|ios::failbit);vector<char> buf(256*1024);
+ decodeIO::Stream in(a.src());in.exceptions(ios::badbit|ios::failbit);vector<char> buf(256*1024);
  workers=1;
  for(auto e:files){
   checkpoint();if(space)space->admit();auto path=dest/e->name;
-  if(!test)fs::create_directories(e->dir?path:path.parent_path());
+  if(!test)decodeIO::directories(e->dir?path:path.parent_path());
   if(e->dir)continue;
-  ofstream out;
+  Handle out;
   if(!test){
-   check(!fs::exists(path),L"输出文件重名。");out.exceptions(ios::badbit|ios::failbit);out.open(path,ios::binary);
+   out.h=decodeIO::output(e,path,GENERIC_WRITE,FILE_FLAG_SEQUENTIAL_SCAN);
+   check(out.h!=INVALID_HANDLE_VALUE,L"输出文件重名或无法写入。");
   }
   in.seekg(streamoff(e->offset));
   for(U left=e->size;left;){
    checkpoint();auto n=min<U>(left,buf.size());in.read(buf.data(),n);
-   if(!test){if(space)space->admit(n);out.write(buf.data(),n);}
+   if(!test){
+    if(space)space->admit(n);DWORD written=0;
+    check(WriteFile(out,buf.data(),n,&written,nullptr)&&written==n,L"写入文件失败，请检查剩余空间。");
+   }
    doneBytes+=n;left-=n;
   }
   if(!test)out.close();

@@ -63,8 +63,9 @@ struct OldCipher{
  void init(const S& password){
   SecretBytes<256> bytes;
   BOOL replaced=FALSE;
-  int len=WideCharToMultiByte(CP_OEMCP,0,password.data(),int(password.size()),
-         reinterpret_cast<char*>(bytes.data),255,nullptr,GetOEMCP()==CP_UTF8?nullptr:&replaced);
+  UINT encoding=decodeIO::channel?panZipLocale::resolve(CP_OEMCP):GetOEMCP();
+  int len=WideCharToMultiByte(encoding,0,password.data(),int(password.size()),
+         reinterpret_cast<char*>(bytes.data),255,nullptr,encoding==CP_UTF8?nullptr:&replaced);
   check(len>0&&!replaced,L"旧版 RAR 密码超长或含当前系统无法表示的字符。");
   auto p=bytes.data;
   if(version==20){

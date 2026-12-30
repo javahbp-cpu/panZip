@@ -10,6 +10,7 @@ inline P volumeName(const P& first,size_t i){
  P p=first;return p.replace_extension(S(1,wchar_t(L'r'+i/100))+to_wstring(100+i%100).substr(1));
 }
 inline void regular(const P& file){
+ if(decodeIO::channel){decodeIO::volume(file);return;}
  DWORD attrs=GetFileAttributesW(file.c_str());
  check(attrs!=INVALID_FILE_ATTRIBUTES,L"缺少 RAR 分卷或无法读取："+file.filename().wstring());
  check(!(attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)),L"RAR 分卷不能是文件夹或链接。");
@@ -56,10 +57,10 @@ inline Archive inspect(const P& path,int cp,Key key,unsigned parts,BrowsePage* p
  try{
   do{
    auto file=volumeName(path,index->volumes);regular(file);
-   auto size=fs::file_size(file);auto modified=fs::last_write_time(file);
+   auto [size,modified]=decodeIO::info(file);
    if(!index->volumes){a.diskSize=size;a.modified=modified;}
    a.rarVolumes.emplace_back(size,modified);
-   ifstream in(file,ios::binary);check(bool(in),L"无法读取 RAR 文件。");
+   decodeIO::Stream in(file);check(bool(in),L"无法读取 RAR 文件。");
    fengzip::rar::appendVolume(*index,in,size,poll,open);
   }while(index->more);
   if(parts)check(parts>1&&parts==index->volumes,L"RAR 分卷数与目录不符，请检查分卷是否齐全。");
@@ -106,18 +107,19 @@ inline vector<vector<bool>> groups(const fengzip::rar::Archive& a,const vector<b
  }
  return result;
 }
-inline void extract(ifstream& first,const Archive& a,const vector<bool>& selected,const fengzip::rar::Writer& write,
+inline void extract(istream& first,const Archive& a,const vector<bool>& selected,const fengzip::rar::Writer& write,
                     const fengzip::rar::Poll& poll=checkpoint){
- ifstream next;size_t active=SIZE_MAX;
+ decodeIO::Stream next;size_t active=SIZE_MAX;
  auto volume=[&](size_t i)->istream&{
   if(active!=i){
    auto file=volumeName(a.file,i);regular(file);
    auto [size,modified]=a.rarVolumes.at(i);
-   check(fs::file_size(file)==size&&fs::last_write_time(file)==modified,L"RAR 分卷已变化，请重新打开。");
-   if(i){next=ifstream(file,ios::binary);check(bool(next),L"无法读取 RAR 分卷。");}
+   check(decodeIO::info(file)==make_pair(size,modified),L"RAR 分卷已变化，请重新打开。");
+   if(i){next.open(file);check(bool(next),L"无法读取 RAR 分卷。");}
    active=i;
   }
-  return i?next:first;
+  if(i)return next;
+  return first;
  };
  try{
   auto beforeGrow=[&]{

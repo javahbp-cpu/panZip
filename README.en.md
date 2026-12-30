@@ -346,7 +346,7 @@ Use **菜单设置** to make changes. If files are missing, choose **修复**. I
 <details>
 <summary>Which versions of Windows are supported?</summary>
 
-Windows 10 and 11 x64 are the main targets. The same EXE passes static import checks for Windows 7 SP1 x64. Older systems need TLS 1.2 for updates. Creating ISO files requires a system `tar.exe` with ISO 9660 support.
+Release 3.5.0 passes static import checks for Windows 7 SP1 x64. Decoding in current source builds requires Windows 10 or 11 x64 with LPAC support. Windows 7 cannot run this sandbox. Older systems need TLS 1.2 for updates. Creating ISO files requires a system `tar.exe` with ISO 9660 support.
 
 </details>
 
@@ -383,12 +383,22 @@ This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction 
 
 ## Build and test
 
+### Windows decoder sandbox
+
+The download links still point to 3.5.0. The following applies to Windows builds from `main`, which include libdeflate 1.27.
+
+Extraction, testing, resume, ZIP recovery and the decoding stages of previews and content searches run in [less privileged AppContainers (LPAC)](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer). Each task uses a separate identity without network, general registry read or document library capabilities. The parent verifies the token and applies process and memory limits before the decoder starts. If isolation is unavailable, the task stops with an error.
+
+- Native decoders request handles by volume and entry number. The parent supplies read-only inputs and selected staging files, then handles naming, overwrite decisions and Mark of the Web.
+- The 7-Zip compatibility engine needs paths. The parent copies the required components and archive volumes to a temporary volume that supports Windows ACLs. Allow extra space for temporary output. After the engine exits, the parent checks the selection and copies regular files back.
+- The window, some directory parsers, archive creation and publication run as the current user. Check the source before opening extracted programs or documents.
+
 <details>
 <summary>Build and test the Windows executable</summary>
 
 From the repository root on Windows 10 or 11 x64, run PowerShell 7 with the system `tar.exe` available. The preparation script downloads and verifies LLVM-MinGW, 7-Zip and the C libraries. Python 3.9 or later is required for the tests.
 
-The [build script](./src/build_7zip.ps1) excludes the restricted RAR decoder sources and builds `7z.dll` with `DISABLE_RAR=1`. Packaging checks the DLL's SHA-256 and rejects the stock DLL.
+The [build script](./src/build_7zip.ps1) excludes the restricted RAR decoder sources and builds `7z.dll` with `DISABLE_RAR=1`. It applies a [code page adapter](./src/decode_codepage.hpp) so the sandbox uses the host ANSI and OEM encodings for legacy formats. Packaging verifies the rebuilt DLL against its pinned SHA-256.
 
 ```powershell
 ./src/prepare.ps1
@@ -397,6 +407,7 @@ python src/test_win7.py
 python src/prepare_samples.py
 python src/test.py
 python src/test_formats.py
+python src/test_stability.py
 python src/test_portable.py
 python src/test_resume.py
 python src/test_stream.py
@@ -409,6 +420,8 @@ python src/test_seven.py
 python src/test_rar.py
 ./src/test_pro.ps1
 ```
+
+`test_stability.py` checks the live decoder token, sandbox startup failure and interrupted extraction. `test_tasks.ps1` checks isolation against a test file, temporary registry key and local loopback listener.
 
 To build the installer after building `panZip.exe`, pass the [NSIS 3.13](https://nsis.sourceforge.io/Download) compiler to the packaging script:
 
@@ -465,6 +478,6 @@ Third-party components retain their own license terms. The 7-Zip components bund
 
 ## Third-party components
 
-[7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.25](https://github.com/ebiggers/libdeflate) · [Brotli 1.2.1](https://github.com/google/brotli/releases/tag/v1.2.1) · [LZ4 1.12.0](https://github.com/lz4/lz4) · [yyjson 0.13.0](https://github.com/ibireme/yyjson)
+[7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.27](https://github.com/ebiggers/libdeflate/releases/tag/v1.27) · [Brotli 1.2.1](https://github.com/google/brotli/releases/tag/v1.2.1) · [LZ4 1.12.0](https://github.com/lz4/lz4) · [yyjson 0.13.0](https://github.com/ibireme/yyjson)
 
 See **工具 → 第三方许可** for license notices. [Matching 7-Zip source archive](https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz).
