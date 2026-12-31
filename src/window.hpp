@@ -1084,11 +1084,18 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
   int width=min<int>(px(1010),r.right-r.left-px(32)),height=min<int>(px(645),r.bottom-r.top-px(36));
   auto w=CreateWindowExW(0,wc.lpszClassName,decoderTitle(L"panZip").c_str(),WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,(r.right+r.left-width)/2,(r.bottom+r.top-height)/2,width,height,nullptr,nullptr,inst,nullptr);
   check(w,L"无法打开主窗口。");
-  if(action!=menu::Customize){ShowWindow(w,show);UpdateWindow(w);SetTimer(w,updates::timer,1000,nullptr);}
+  if(action!=menu::Customize){ShowWindow(w,show);UpdateWindow(w);}
  }
  auto event=action==menu::Root||action==menu::Open?integration::ShellEvent::OpenApp:integration::ShellEvent::ExplorerCommand;
  bool synced=integration::syncShell(executable,event);
  showStartupNotice(executable,action,args.empty(),synced);
+ if(!shellTask&&action!=menu::Customize){
+  if(associations::takeOffer(executable,args.empty()&&IsWindowVisible(win)&&!IsIconic(win))){
+   try{associations::show(win,true);}catch(...){warning(failure());}
+  }
+  // 等首次设置对话框关闭再检查更新，避免两个提示相互遮挡。
+  SetTimer(win,updates::timer,1000,nullptr);
+ }
  if(action==menu::Customize){menuEditor::show();DestroyWindow(win);}
  else if(action!=menu::Root){
   try{

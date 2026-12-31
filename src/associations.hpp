@@ -65,13 +65,39 @@ bool pointsElsewhere(const P& app) noexcept{
  }catch(...){}
  return false;
 }
-void show(HWND parent){
+bool shellCopy(const P& app){
+ return lower(app.parent_path().parent_path().wstring())==lower(integration::folder().parent_path().wstring());
+}
+bool takeOffer(const P& app,bool emptyLaunch) noexcept{
+ if(!emptyLaunch)return false;
+ try{
+  // 同一用户的安装版、便携版和后续升级共用一次提示。菜单副本不占用这次机会。
+  const S key=S(menu::settings)+L"\\AssociationPrompt";
+  if(integration::hasKey(key)||shellCopy(app)||!get(registeredApps,L"panZip").empty())return false;
+  // 原子创建，避免同时启动两个窗口时重复询问。无法记录就跳过。
+  HKEY marker=nullptr;DWORD disposition=0;
+  if(RegCreateKeyExW(HKEY_CURRENT_USER,key.c_str(),0,nullptr,0,KEY_QUERY_VALUE,nullptr,&marker,&disposition)!=ERROR_SUCCESS)return false;
+  RegCloseKey(marker);
+  if(disposition!=REG_CREATED_NEW_KEY)return false;
+  // 用户可能已经通过 Windows 的“打开方式”直接选过这个 EXE。
+  for(auto ext:extensions){
+   wchar_t path[32768];DWORD length=DWORD(size(path));
+   if(AssocQueryStringW(ASSOCF_NOTRUNCATE,ASSOCSTR_EXECUTABLE,ext,L"open",path,&length)!=S_OK||
+      lower(path)!=lower(app.native()))return true;
+  }
+ }catch(...){}
+ return false;
+}
+void show(HWND parent,bool first=false){
  // 菜单副本会随升级或移除而清理，不能用作长期关联目标。
- auto shell=integration::folder().parent_path();
- check(lower(executable.parent_path().parent_path().wstring())!=lower(shell.wstring()),
+ check(!shellCopy(executable),
        L"请直接运行下载的 panZip.exe，再选择「工具 → 文件关联」。");
- if(MessageBoxW(parent,L"将 panZip 添加到 ZIP、RAR 和 7Z 的打开方式？\n\n请在 Windows 设置中选择默认应用。移动程序后需重新设置。",
-                L"文件关联",MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK)return;
+ if(first){
+  if(chooseAction(parent,L"panZip",L"双击压缩包时用 panZip 打开？",
+      L"可在 Windows 设置中选择 ZIP、RAR 或 7Z。以后也可以从「工具 → 文件关联」设置。",
+      {{IDYES,L"去设置"},{IDNO,L"暂不设置"}},IDNO)!=IDYES)return;
+ }else if(MessageBoxW(parent,L"将 panZip 添加到 ZIP、RAR 和 7Z 的打开方式？\n\n请在 Windows 设置中选择默认应用。移动程序后需重新设置。",
+                     L"文件关联",MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK)return;
  registerApp(executable);
  SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);
  if(IsWindows10OrGreater()){

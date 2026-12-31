@@ -337,11 +337,22 @@ void testShellSync(const P& root){
 }
 void testAssociations(const P& root){
  using namespace associations;
+ P app=root/L"中文 & spaces/panZip.exe",moved=root/L"new location/便携.exe";
+ {
+  TestRegistry firstLaunch;
+  check(!takeOffer(app,false)&&!takeOffer(integration::folder()/L"panZip.exe",true),
+        L"archive launch and shell copy skip the prompt");
+  check(takeOffer(app,true)&&!takeOffer(app,true)&&!takeOffer(moved,true),
+        L"offer once per user across launches and copies");
+  check(get(registeredApps,L"panZip").empty()&&get(capabilities,L"Executable").empty(),
+        L"first launch without consent does not register panZip");
+ }
  TestRegistry registry;
  S choice=L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.zip\\UserChoice";
  put(choice,L"ProgId",L"Other.App");put(classes+L".zip",nullptr,L"Other.Zip");
- P app=root/L"中文 & spaces/panZip.exe",moved=root/L"new location/便携.exe";
  registerApp(app);registerApp(app);registerApp(moved);
+ check(!takeOffer(moved,true)&&!takeOffer(app,true),L"skip existing registration");
+ cout<<"First launch: no file or shell prompt, once per user, no unsolicited registration PASS"<<endl;
  check(get(registeredApps,L"panZip")==capabilities,L"registered application");
  for(auto ext:extensions){
   S id=get(capabilities+L"\\FileAssociations",ext);
