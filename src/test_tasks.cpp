@@ -112,7 +112,7 @@ void testUpdateDownload(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.5.4"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.5.5"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -623,10 +623,12 @@ void testFirstPage(HWND w,const vector<P>& files){
   command(CLEAR);
  }
  load(rar);pump();auto old=current;
+ navigation::remember(L"item");
  SetWindowTextW(query,L"absent");
  load(zip);pump(true);auto priorId=reading->id;
  command(CANCELJOB);pump();
  check(!cancelTask&&current==old&&field(query)==L"absent"&&visible.empty(),L"restore on cancellation");
+ command(navigation::Back);check(field(query)==L"item",L"navigation restored on cancellation");
  load(zip);SendMessageW(w,FirstPage,priorId,0);check(!browsing(),L"stale first page ignored");
  pump(true);dropped({files.back()});pump();
  check(!reading&&current&&current->file==files.back(),L"switch while loading");
@@ -673,6 +675,26 @@ void testFolderView(HWND w){
  SetWindowTextW(query,(deep+L"乙").c_str());check(visible==vector<int>{9},L"filter longer than 1023");
  displayArchive(sample);selectRow(7);command(VIEW);
  check(visible==vector<int>{8}&&field(query)==deep+L"甲\\",L"long folder view");
+ auto initial=dpi;
+ for(int level:{96,120,144,192}){
+  RECT narrow{0,0,MulDiv(520,level,96),MulDiv(320,level,96)};
+  SendMessageW(w,WM_DPICHANGED,MAKELONG(level,level),(LPARAM)&narrow);
+  RECT prev{},next{};
+  for(auto id:{int(navigation::Back),int(navigation::Up),int(navigation::First),navigation::First+1,navigation::First+2,59}){
+   auto button=GetDlgItem(w,id);
+   check((GetWindowLongW(button,GWL_STYLE)&WS_VISIBLE)&&GetWindowRect(button,&next)&&next.right>next.left&&
+         next.left>=prev.right,L"compact navigation bounds");
+   prev=next;
+  }
+  check(navigation::crumbs[1].end==S::npos&&field(navigation::crumbs[2].button)==L"甲",L"deep path overflow");
+  auto levels=navigation::hiddenLevels();
+  check(levels.size()==6&&levels.front()==181&&levels.back()==deep.size(),L"all hidden parents in order");
+ }
+ RECT normal{0,0,MulDiv(900,initial,96),MulDiv(600,initial,96)};
+ SendMessageW(w,WM_DPICHANGED,MAKELONG(initial,initial),(LPARAM)&normal);
+ SendMessageW(navigation::up,BM_CLICK,0,0);
+ check(folderPrefix==deep&&selection()==vector<int>{7},L"implicit parent and child selection");
+ command(navigation::Back);check(folderPrefix==deep+L"甲\\",L"back after up");
  add(L"same.txt");add(L"same.txt");
  sample->files[10].nameClash=sample->files[11].nameClash=true;
  displayArchive(sample);SetWindowTextW(query,L"same.txt");selectRow(1);sortByName();
@@ -681,7 +703,59 @@ void testFolderView(HWND w){
  info.item.mask=LVIF_TEXT;info.item.iItem=1;info.item.pszText=name;info.item.cchTextMax=64;
  SendMessageW(w,WM_NOTIFY,0,LPARAM(&info));
  check(S(name)==L"[#12] same.txt",L"duplicate original ordinal after sorting");
- command(CLEAR);check(folderPrefix.empty(),L"folder reset");
+ add(L"Docs\\目录",true);add(L"Docs\\目录\\A&B",true);add(L"Docs\\目录\\A&B\\test.txt");
+ displayArchive(sample);
+ check(!IsWindowEnabled(navigation::back)&&!IsWindowEnabled(navigation::up),L"root controls");
+ auto enterRow=[&](int index){
+  auto row=find(visible.begin(),visible.end(),index);
+  check(row!=visible.end(),L"directory visible");
+  ListView_SetItemState(listBox,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
+  selectRow(int(row-visible.begin()));
+  NMHDR click{};click.hwndFrom=listBox;click.code=NM_DBLCLK;
+  SendMessageW(w,WM_NOTIFY,0,LPARAM(&click));
+ };
+ SetWindowTextW(query,L"dOcS");auto matches=visible;
+ enterRow(12);enterRow(13);
+ check(folderPrefix==L"Docs\\目录\\A&B\\"&&visible==vector<int>{14}&&
+       field(navigation::crumbs[3].button)==L"A&B",L"nested archive breadcrumb");
+ check(!navigation::shortcut({query,WM_KEYDOWN,VK_BACK})&&
+       !navigation::shortcut({listBox,WM_XBUTTONUP,MAKEWPARAM(0,XBUTTON2)}),L"edit and forward button unaffected");
+ command(navigation::shortcut({listBox,WM_KEYDOWN,VK_BACK}));
+ check(folderPrefix==L"Docs\\目录\\"&&selection()==vector<int>{13},L"backspace returns to selected directory");
+ command(navigation::shortcut({listBox,WM_XBUTTONUP,MAKEWPARAM(0,XBUTTON1)}));
+ check(folderPrefix.empty()&&field(query)==L"dOcS"&&visible==matches&&selection()==vector<int>{12}&&
+       visible.at(ListView_GetSelectionMark(listBox))==12,L"mouse back restores search and selection");
+ enterRow(13);sortByName();
+ SendMessageW(navigation::crumbs[1].button,BM_CLICK,0,0);
+ check(folderPrefix==L"Docs\\"&&selection()==vector<int>{12},L"jump to ancestor");
+ SendMessageW(w,WM_APPCOMMAND,WPARAM(listBox),MAKELPARAM(0,APPCOMMAND_BROWSER_BACKWARD));
+ check(folderPrefix==L"Docs\\目录\\A&B\\",L"browser back restores nested path");
+ command(navigation::shortcut({listBox,WM_SYSKEYDOWN,VK_UP,1L<<29}));
+ check(folderPrefix==L"Docs\\目录\\",L"Alt+Up uses parent not search");
+ busy=true;controls();command(navigation::Back);
+ check(folderPrefix==L"Docs\\目录\\"&&!IsWindowEnabled(navigation::back)&&!IsWindowEnabled(navigation::up),L"busy navigation disabled");
+ busy=false;controls();
+ SendMessageW(navigation::crumbs[0].button,BM_CLICK,0,0);
+ check(folderPrefix.empty()&&field(query).empty()&&selection()==vector<int>{0},L"root breadcrumb");
+ command(navigation::shortcut({listBox,WM_SYSKEYDOWN,VK_LEFT,1L<<29}));
+ check(folderPrefix==L"Docs\\目录\\",L"Alt+Left restores folder");
+ for(int i=0;i<120;++i)add(L"item"+to_wstring(i));
+ add(L"item000",true);add(L"item000\\child.txt");
+ displayArchive(sample);SetWindowTextW(query,L"item");
+ ListView_EnsureVisible(listBox,120,FALSE);
+ int top=ListView_GetTopIndex(listBox);
+ enterRow(135);SendMessageW(navigation::back,BM_CLICK,0,0);
+ check(top>0&&ListView_GetTopIndex(listBox)==top&&selection()==vector<int>{135},L"restore scrolled search");
+ enterRow(135);sortByName();command(navigation::Back);
+ // 文件名排序会把子目录里的 child.txt 也排到前面，按原始条目验证焦点。
+ int focused=ListView_GetNextItem(listBox,-1,LVNI_FOCUSED);
+ check(focused>=0&&focused!=120&&visible.at(focused)==135&&selection()==vector<int>{135},L"back follows entry after sort");
+ enterRow(135);selectRow(0);SetWindowTextW(query,L"new search");command(navigation::Back);
+ check(folderPrefix==L"item000\\"&&selection()==vector<int>{136},L"back from manual search");
+ displayArchive(make_shared<Archive>());command(navigation::Back);
+ check(navigation::history.empty()&&field(query).empty()&&!IsWindowEnabled(navigation::back),L"history isolated by archive");
+ command(CLEAR);check(folderPrefix.empty()&&!(GetWindowLongW(navigation::up,GWL_STYLE)&WS_VISIBLE),L"folder reset");
+ cout<<"Back, parent, breadcrumbs, deep paths, search history and navigation shortcuts PASS"<<endl;
  cout<<"Exact folder view, long filters, full selection, sort focus and anchor PASS"<<endl;
 }
 void testHelpBook(){

@@ -7,7 +7,7 @@
 #include "choice.hpp"
 
 namespace updates {
-constexpr char version[]="3.5.4";
+constexpr char version[]="3.5.5";
 constexpr size_t limit=64u<<20;
 constexpr wchar_t settings[]=L"Software\\FengZip";
 constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/panZip/releases/download/";
@@ -178,7 +178,7 @@ string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned
   // WinHTTP 的默认代理可能是直连。优先采用当前用户已启用的手动代理及例外列表。
   WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg{};
   bool manual=WinHttpGetIEProxyConfigForCurrentUser(&cfg)&&cfg.lpszProxy&&*cfg.lpszProxy;
-  Http opened(WinHttpOpen(L"panZip/3.5.4",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+  Http opened(WinHttpOpen(L"panZip/3.5.5",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                            manual?cfg.lpszProxy:nullptr,manual?cfg.lpszProxyBypass:nullptr,0),WinHttpCloseHandle);
   GlobalFree(cfg.lpszProxy);GlobalFree(cfg.lpszProxyBypass);GlobalFree(cfg.lpszAutoConfigUrl);
   check(opened&&WinHttpSetTimeouts(opened.get(),3500,4000,5000,5000),error);

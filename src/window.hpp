@@ -82,11 +82,17 @@ void saveText(const Archive& a,const shared_ptr<Preview>& p,Result& out){
  out.opened=make_shared<Archive>(inspect(a.file));
 }
 jthread task;
+struct BrowseLocation{
+ S filter;
+ bool folder;
+ int entry,top;
+};
 struct DirectoryRead{
  // 消息队列里只放序号。即使切换文件时消息迟到，首屏也随对应任务释放。
  WPARAM id=0;
  mutex guard;
  shared_ptr<Archive> pending,previous;
+ vector<BrowseLocation> history;
  bool shown=false;
  S filter;
  bool folder=false;
@@ -103,8 +109,11 @@ HWND child(LPCWSTR cls,LPCWSTR text,DWORD style,int id,DWORD ex=0){
    HWND c=CreateWindowExW(ex,cls,text,WS_CHILD|WS_VISIBLE|style,0,0,1,1,win,(HMENU)(INT_PTR)id,appInst,nullptr);
    SendMessageW(c,WM_SETFONT,(WPARAM)body,TRUE);return c;
 }
+void refresh(bool keepRows=false);
+#include "archive_navigation.hpp"
 // 首页只创建可见控件，第一次打开压缩包时再准备列表和搜索框。
 void archiveControls(){
+  navigation::create();
   pathBar=child(L"EDIT",L"",ES_AUTOHSCROLL|ES_READONLY,58);
   query=child(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,59);
   for(auto c:{query,pathBar}){
@@ -154,7 +163,8 @@ void layout(){
   ShowWindow(b,id==CANCELJOB?(busy?SW_SHOW:SW_HIDE):SW_SHOW);
  }
  bool empty=!current;
- for(auto c:{pathBar,query,listBox})if(c)ShowWindow(c,empty?SW_HIDE:SW_SHOW);
+ for(auto c:{query,listBox})if(c)ShowWindow(c,empty?SW_HIDE:SW_SHOW);
+ if(pathBar)navigation::arrange(width);
  for(auto c:{welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks}){ShowWindow(c,empty?SW_SHOW:SW_HIDE);EnableWindow(c,!busy);}
  HomeLayout homeLayout(width,height);
  int i=0,cols=homeLayout.columns;
@@ -163,7 +173,6 @@ void layout(){
   ++i;
  }
  if(listBox&&!empty){
-  MoveWindow(pathBar,px(14),px(80),width-px(235),px(20),TRUE);
   MoveWindow(query,width-px(206),px(80),px(192),px(20),TRUE);
   MoveWindow(listBox,0,px(109),width,height-px(141),TRUE);
   int widths[]={max(px(170),width*32/100),px(107),px(107),px(165),px(97),0};
@@ -236,11 +245,14 @@ void sortColumn(int key){
  ListView_SetSelectionMark(listBox,mark);sortingList=false;
  InvalidateRect(listBox,nullptr,FALSE);listStatus();
 }
-void refresh(bool keepRows=false){
- if(!current)vector<int>().swap(visible);else visible.clear();
+void refresh(bool keepRows){
  if(!listBox){if(!current){setStatus(L"就绪");return;}archiveControls();}
  S key=field(query);
- if(!current||key!=folderPrefix)folderPrefix.clear();
+ if(!current||key!=folderPrefix){
+  if(current&&!busy&&!folderPrefix.empty())navigation::remember(folderPrefix);
+  folderPrefix.clear();
+ }
+ if(!current)vector<int>().swap(visible);else visible.clear();
  if(current){
   if(key.empty())visible.reserve(current->files.size());
   for(size_t i=0;i<current->files.size();i++){
@@ -254,6 +266,7 @@ void refresh(bool keepRows=false){
  if(!keepRows)ListView_SetItemState(listBox,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
  ListView_SetItemCountEx(listBox,(int)visible.size(),keepRows?LVSICF_NOSCROLL:0);InvalidateRect(listBox,nullptr,TRUE);
  SetWindowTextW(pathBar,current?current->file.c_str():L"");
+ navigation::arrange(arranged.cx);
  listStatus();
 }
 void controls(){
@@ -270,6 +283,7 @@ S decoderTitle(const S& title){
  return decodeSandbox::legacy()?L"【兼容模式 · 解码无沙箱保护】"+title:title;
 }
 void displayArchive(shared_ptr<Archive> a,int order=-1,const S& filter={},bool folder=false){
+ navigation::history.clear();
  current=std::move(a);sortKey=order;
  folderPrefix=folder?filter:S{};
  SetWindowTextW(win,decoderTitle(current?current->file.filename().wstring()+L"  -  panZip":L"panZip").c_str());
@@ -281,6 +295,7 @@ void showFirstPage(WPARAM id){
  {lock_guard hold(reading->guard);page=std::move(reading->pending);}
  if(!page)return;
  reading->previous=current;reading->order=sortKey;
+ reading->history=std::move(navigation::history);
  if(query)reading->filter=field(query);
  reading->folder=!folderPrefix.empty();
  reading->shown=true;
@@ -317,7 +332,10 @@ void finish(Result* item){
  auto scan=std::move(reading);
  if(scan&&(cancelTask||!r->opened||!r->error.empty())){
   // 首屏仅供浏览，取消或后续校验失败必须撤回；先回收旧任务，再打开新的文件。
-  if(scan->shown)displayArchive(std::move(scan->previous),scan->order,scan->filter,scan->folder);
+  if(scan->shown){
+   displayArchive(std::move(scan->previous),scan->order,scan->filter,scan->folder);
+   navigation::history=std::move(scan->history);
+  }
   controls();
   bool cancelled=cancelTask.exchange(false);
   if(scan->after==DirectoryRead::Exit){PostMessageW(win,WM_CLOSE,0,0);return;}
@@ -593,6 +611,7 @@ void command(int id){
   if(reading&&id==CLEAR&&reading->after!=DirectoryRead::Exit){reading->after=DirectoryRead::Home;command(CANCELJOB);}
   if(!(reading&&id==OPEN&&!cancelTask)&&!(browsing()&&id==FINDITEM))return;
  }
+ if(navigation::handles(id)){navigation::go(id);return;}
  if(id>=THREAD_BASE&&id<=THREAD_BASE+int(fengzip::maxThreads)){
   requestedThreads=id-THREAD_BASE;
   setStatus(requestedThreads?L"ZIP 解压和测试最多使用 "+to_wstring(requestedThreads)+L" 个工作线程":L"ZIP 解压线程已设为自动");
@@ -646,9 +665,7 @@ void command(int id){
   auto rc=DialogBoxParamW(appInst,MAKEINTRESOURCEW(105),win,archiveSearch::dialogProc,(LPARAM)&d);
   check(rc!=-1,L"无法打开搜索窗口。");
   if(rc==IDOK&&d.opened){
-   current=d.opened;sortKey=-1;if(query)SetWindowTextW(query,L"");
-   SetWindowTextW(win,decoderTitle(current->file.filename().wstring()+L"  -  panZip").c_str());
-   refresh();controls();
+   displayArchive(d.opened);controls();
    ListView_SetItemState(listBox,d.target,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
    ListView_EnsureVisible(listBox,d.target,FALSE);SetFocus(listBox);
   }
@@ -696,7 +713,7 @@ void command(int id){
   if(!fs::is_directory(p))p=p.parent_path();
   if(fs::is_directory(p))ShellExecuteW(win,L"open",p.c_str(),nullptr,nullptr,SW_SHOW);return;
  }
- if(id==CLEAR){current.reset();if(query&&GetWindowTextLengthW(query))SetWindowTextW(query,L"");if(!iconCache.empty())resetIcons();SetWindowTextW(win,decoderTitle(L"panZip").c_str());refresh();controls();return;}
+ if(id==CLEAR){displayArchive(nullptr);if(!iconCache.empty())resetIcons();controls();return;}
  if(id==RECOVER){recoverDialog();return;}
  if(!current){if(id)command(OPEN);return;}
  auto a=current;
@@ -744,7 +761,7 @@ void command(int id){
  if(id==VIEW||id==ARCHIVE_EDIT){
   if(id==ARCHIVE_EDIT)editable(*a);
   auto v=selection();if(v.size()!=1){warning(L"请选择一张图片或一个文本文件。");return;}
-  int i=v[0];if(a->files[i].dir){folderPrefix=a->files[i].name+L"\\";SetWindowTextW(query,folderPrefix.c_str());return;}
+  int i=v[0];if(a->files[i].dir){navigation::enter(a->files[i].name+L"\\",i);return;}
   begin(L"读取预览",[a,i,id](Result& r){r.view=make_shared<Preview>();r.view->editing=id==ARCHIVE_EDIT;preview(*a,a->files[i],*r.view);});return;
  }
  if(id==TEST||id==EXTRACT||id==QUICK||id==CHOSEN||id==COMPAT||id==SCANNED){
@@ -806,6 +823,14 @@ void paintButton(DRAWITEMSTRUCT* info){
  auto bg=!disabled&&down?color(RGB(213,231,243),RGB(51,78,100)):!disabled&&hot?color(RGB(235,243,248),surface):color(RGB(255,255,255),canvas);
  FillRect(dc,&rc,brush(dc,bg));SetBkMode(dc,TRANSPARENT);
  auto old=SelectObject(dc,body);
+ if(navigation::handles(id)){
+  SetTextColor(dc,disabled?color(RGB(155,162,169),muted):color(RGB(37,91,139),accent));
+  auto label=field(info->hwndItem);
+  if(id>navigation::First)label=L"›  "+label;
+  if(navigation::isCurrent(id))SetTextColor(dc,color(RGB(30,42,54),text));
+  DrawTextW(dc,label.c_str(),-1,&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+  SelectObject(dc,old);return;
+ }
  SetTextColor(dc,disabled?color(RGB(166,175,184),RGB(113,123,132)):id==EXTRACT?color(RGB(0,128,111),RGB(85,207,182)):id==OPEN?color(RGB(184,115,13),RGB(241,182,92)):id==CANCELJOB?color(RGB(187,61,41),RGB(255,144,122)):color(RGB(48,85,120),accent));
  RECT top=rc;top.top+=px(2);top.bottom=px(37);
  drawClassicIcon(dc,id,top);
@@ -883,13 +908,16 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    DrawTextW(dc,L"拖入压缩包查看内容，拖入文件或文件夹创建压缩包",-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
    SelectObject(dc,old);
   }else{
-   RECT box{px(10),px(75),rc.right-px(217),px(102)};FrameRect(dc,&box,brush);
+   RECT box{px(navigation::Left),px(75),rc.right-px(217),px(102)};FrameRect(dc,&box,brush);
    RECT search{rc.right-px(210),px(75),rc.right-px(10),px(102)};FrameRect(dc,&search,brush);
    RECT line{0,px(108),rc.right,px(108)+1};FillRect(dc,&line,brush);
   }
   DeleteObject(brush);EndPaint(w,&ps);return 0;
  }
  case WM_DRAWITEM:paintButton((DRAWITEMSTRUCT*)b);return TRUE;
+ case WM_APPCOMMAND:
+  if(GET_APPCOMMAND_LPARAM(b)==APPCOMMAND_BROWSER_BACKWARD&&current){command(navigation::Back);return TRUE;}
+  break;
  case WM_COMMAND:
   if(LOWORD(a)==59&&HIWORD(a)==EN_CHANGE){if(listBox)refresh();return 0;}
   if(LOWORD(a)==61){if(!lastResult.empty())command(REVEAL);return 0;}
@@ -1135,8 +1163,10 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
  MSG msg;
  while(GetMessageW(&msg,nullptr,0,0)>0){
   if(shellTask&&IsDialogMessageW(win,&msg))continue;
-  if(!shellTask&&msg.message==WM_KEYDOWN){
+  int nav=shellTask?0:navigation::shortcut(msg);
+  if(nav||(!shellTask&&msg.message==WM_KEYDOWN)){
    try{
+    if(nav){command(nav);continue;}
     bool ctrl=GetKeyState(VK_CONTROL)<0;
     if(ctrl&&msg.wParam=='A'&&msg.hwnd==listBox){ListView_SetItemState(listBox,-1,LVIS_SELECTED,LVIS_SELECTED);continue;}
     if(msg.hwnd==listBox&&(msg.wParam==VK_F2||msg.wParam==VK_DELETE||(ctrl&&msg.wParam==VK_RETURN))){command(msg.wParam==VK_F2?ARCHIVE_RENAME:msg.wParam==VK_DELETE?ARCHIVE_DELETE:ARCHIVE_EDIT);continue;}
