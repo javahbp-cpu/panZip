@@ -3,6 +3,8 @@
 #include <winhttp.h>
 #include <array>
 #include <cmath>
+#include <condition_variable>
+#include <list>
 #include <yyjson.h>
 #include "update_key.hpp"
 #include "choice.hpp"
@@ -145,7 +147,7 @@ inline void transferred(BOOL ok,const wchar_t* step){
  if(!ok)throw RequestFailure{GetLastError(),step};
 }
 template<class Send> string requestWithRetry(const S& url,stop_token stop,Send send,
-                                             size_t expected=0,atomic<unsigned>* received=nullptr){
+                                             size_t expected=0,atomic<unsigned>* received=nullptr,atomic_bool* alternateUsed=nullptr){
  const bool manifest=url==manifestUrl||url==legacyManifestUrl;
  const bool package=received&&expected&&expected<=limit&&(url.starts_with(releases)||url.starts_with(giteeReleases))&&url.ends_with(L"/panZip.exe");
  for(int attempt=0;;++attempt){
@@ -163,6 +165,8 @@ template<class Send> string requestWithRetry(const S& url,stop_token stop,Send s
    if(attempt||(!manifest&&!package)||!transient)
     throw S(L"更新请求失败（")+e.step+L"，WinHTTP "+to_wstring(e.code)+L"）。请稍后重试。";
   }
+  // 低速并行下载和断线重试共用一次换源机会。
+  if(package&&alternateUsed&&alternateUsed->exchange(true))throw S(L"更新下载中断。");
   if(package)received->store(retryingDownload);
   for(int i=0;i<6&&!stop.stop_requested();++i)Sleep(50);
  }
@@ -172,6 +176,7 @@ struct DownloadSession{
  Http session{nullptr,WinHttpCloseHandle};
  map<S,Http> servers;
  bool retried=false;
+ atomic_bool* alternateUsed=nullptr;
  static constexpr auto error=L"无法连接更新服务，请检查网络和系统 TLS 支持。";
  string download(S url,size_t cap,stop_token stop,atomic<unsigned>* received=nullptr);
  private:
@@ -183,7 +188,7 @@ string DownloadSession::download(S url,size_t cap,stop_token stop,atomic<unsigne
   retried=retry;
   if(retry){servers.clear();session.reset();}
   return request(retry&&received?alternate(url):url,cap,stop,received,started);
- },cap,received);
+ },cap,received,alternateUsed);
 }
 string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned>* received,ULONGLONG started){
  check(!stop.stop_requested(),L"更新已取消或超时。");
@@ -292,21 +297,6 @@ Release chooseSource(const Probe& github,const Probe& gitee){
  if(a.tag!=b.tag)return parse(a.tag)>parse(b.tag)?a:b;
  check(a.sha==b.sha&&a.size==b.size,L"两个下载源的同版文件不一致，已停止更新。");
  return a.notes.empty()||gitee.finished<=github.finished?b:a;
-}
-template<class Get> Release checkSources(Version installed,Get get,string& channel){
- // 只并行读取小清单。各源独立连接、验签，拿到的版本不同时优先新版。
- Probe github,gitee;
- auto probe=[&](Probe& p,bool mirror){
-  try{
-   p.release=mirror?giteeRelease(get):latest(Version{},get);
-   p.finished=GetTickCount64();
-  }catch(...){p.error=failure();}
- };
- jthread other([&]{probe(gitee,true);});
- probe(github,false);other.join();
- auto rel=chooseSource(github,gitee);
- channel=rel.tag;
- return parse(rel.tag)>installed?rel:Release{};
 }
 template<class Get> Package fetch(const Release& rel,Get get){
  Package pkg{rel,get(S(rel.gitee?giteeReleases:releases)+L"v"+decode(rel.tag)+L"/panZip.exe",rel.size)};
@@ -494,7 +484,119 @@ struct DownloadProgress{
   return text+L"    约剩 "+to_wstring(seconds)+L" 秒";
  }
 };
-struct Checker{
+// 连续两个采样周期都慢且还要等很久，才花额外流量试另一个站点。
+struct SlowTransfer{
+ ULONGLONG tick;
+ unsigned last=0,slow=0;
+ bool sample(ULONGLONG now,unsigned bytes,unsigned total){
+  if(bytes>=total-total/10||bytes<last)return false;
+  auto elapsed=now-tick;
+  if(elapsed<2000)return false;
+  auto rate=U(bytes-last)*1000/elapsed;
+  tick=now;last=bytes;
+  slow=rate<128*1024&&total-bytes>rate*15?slow+1:0;
+  return slow>=2;
+ }
+};
+using Transport=function<string(DownloadSession&,S,size_t,stop_token,atomic<unsigned>*)>;
+struct SourceRequests{
+ // 每路请求只持有本轮的状态。慢请求退出前不能触碰下一轮的连接、窗口或进度条。
+ struct Lane{
+  Probe probe;
+  unique_ptr<DownloadSession> session;
+  atomic<unsigned> bytes=0;
+  string data;
+ };
+ struct Round{
+  mutex guard;
+  condition_variable changed;
+  Lane lanes[2];
+  atomic_bool alternateUsed=false;
+ };
+ struct Task{atomic_bool done=false;jthread thread;};
+ list<Task> pending;
+ Transport get=[](DownloadSession& session,S url,size_t cap,stop_token stop,atomic<unsigned>* bytes){
+  return session.download(std::move(url),cap,stop,bytes);
+ };
+ unique_ptr<DownloadSession> network;
+ Release checkSources(Version installed,stop_token stop,string& channel){
+  auto round=make_shared<Round>();
+  auto& a=round->lanes[0].probe;
+  auto& b=round->lanes[1].probe;
+  startLane(round,0,{});
+  startLane(round,1,{});
+  stop_callback cancel(stop,[&]{lock_guard guard(round->guard);round->changed.notify_one();});
+  unique_lock lock(round->guard);
+  auto both=[&]{return stop.stop_requested()||(a.finished&&b.finished);};
+  round->changed.wait(lock,[&]{return both()||!a.release.tag.empty()||!b.release.tag.empty();});
+  // 有新版立即返回。首站没更新时只给另一站很短的同步余量。
+  if(!both()&&parse(a.finished?a.release.tag:b.release.tag)<=installed)
+   round->changed.wait_for(lock,chrono::milliseconds(500),both);
+  check(!stop.stop_requested(),L"更新已取消或超时。");
+  auto rel=chooseSource(a,b);
+  network=std::move(round->lanes[rel.gitee].session);
+  channel=rel.tag;
+  return parse(rel.tag)>installed?rel:Release{};
+ }
+ Package downloadApproved(const Release& offer,stop_token stop,atomic<unsigned>& progress){
+  auto round=make_shared<Round>();
+  auto& first=round->lanes[0];
+  auto& second=round->lanes[1];
+  first.session=std::move(network);
+  startLane(round,0,offer);
+  SlowTransfer speed{GetTickCount64()};
+  bool racing=false;
+  unique_lock lock(round->guard);
+  for(;;){
+   check(!stop.stop_requested(),L"更新已取消或超时。");
+   for(auto& lane:round->lanes){
+    if(lane.probe.finished&&!lane.data.empty()){
+     progress=offer.size;
+     return {offer,std::move(lane.data)};
+    }
+   }
+   if(first.probe.finished&&(!racing||second.probe.finished))throw first.probe.error;
+   auto bytes=first.probe.finished?0:first.bytes.load();
+   if(!racing&&speed.sample(GetTickCount64(),bytes,offer.size)&&!round->alternateUsed.exchange(true)){
+    auto alternateOffer=offer;alternateOffer.gitee=!offer.gitee;
+    startLane(round,1,alternateOffer);
+    racing=true;
+   }
+   progress=racing&&!second.probe.finished?max(bytes,second.bytes.load()):bytes;
+   round->changed.wait_for(lock,chrono::milliseconds(150));
+  }
+ }
+ void startLane(shared_ptr<Round> round,int index,Release offer){
+  auto& task=pending.emplace_back();
+  task.thread=jthread([round,index,offer=std::move(offer),read=get,&task](stop_token stop){
+   auto& lane=round->lanes[index];
+   Probe result;
+   try{
+    if(!lane.session)lane.session=make_unique<DownloadSession>();
+    auto getFile=[&](S url,size_t cap){
+     return read(*lane.session,std::move(url),cap,stop,offer.tag.empty()?nullptr:&lane.bytes);
+    };
+    if(offer.tag.empty())result.release=index?giteeRelease(getFile):latest(Version{},getFile);
+    else{
+     lane.session->alternateUsed=&round->alternateUsed;
+     lane.data=fetch(offer,getFile).data;
+    }
+   }catch(...){result.error=failure();}
+   {
+    lock_guard lock(round->guard);
+    result.finished=max<ULONGLONG>(1,GetTickCount64());
+    lane.probe=std::move(result);
+   }
+   round->changed.notify_one();
+   task.done=true;
+  });
+ }
+ void stopRequests(){
+  for(auto& task:pending)task.thread.request_stop();
+  pending.remove_if([](const Task& task){return task.done.load();});
+ }
+};
+struct Checker:SourceRequests{
  Package pkg;
  Release offer{};
  string dismissed,channel;
@@ -502,12 +604,6 @@ struct Checker{
  S error;
  bool manual=false,discard=false,ready=false,asking=false,approved=false;
  DownloadProgress progress;
- unique_ptr<DownloadSession> network,mirrorNetwork;
- function<string(S,size_t,stop_token,atomic<unsigned>*)> get=[this](S url,size_t cap,stop_token stop,atomic<unsigned>* received){
-  auto& source=giteeUrl(url)?mirrorNetwork:network;
-  if(!source)source=make_unique<DownloadSession>();
-  return source->download(std::move(url),cap,stop,received);
- };
  bool downloading()const{return approved&&!discard&&worker.joinable();}
  jthread worker;
  // 只在用户确认后才将已验签的版本交给下载线程，不再次读取可能已变化的 latest。
@@ -515,10 +611,10 @@ struct Checker{
   error.clear();
   worker=jthread([this,window,installed](stop_token stop){
    try{
-    auto read=[&](const S& url,size_t cap){return get(url,cap,stop,approved?&progress.received:nullptr);};
-    if(approved)pkg=fetch(offer,read);
-    else{local=installed;offer=checkSources(installed,read,channel);}
+    if(approved)pkg=downloadApproved(offer,stop,progress.received);
+    else{local=installed;offer=checkSources(installed,stop,channel);}
    }catch(...){error=failure();}
+   stopRequests();
    if(window)PostMessageW(window,resultMessage,0,0);
   });
  }
@@ -526,7 +622,7 @@ struct Checker{
   if(ready||asking)return;
   if(worker.joinable()){manual|=user;return;}
   if(!user&&!enabled())return;
-  manual=user;discard=approved=false;pkg={};offer={};channel.clear();network.reset();mirrorNetwork.reset();
+  manual=user;discard=approved=false;pkg={};offer={};channel.clear();network.reset();
   run(window,installed);
  }
  void cancel(){
@@ -538,7 +634,6 @@ struct Checker{
   worker.join();
   // 线程退出后才交接句柄。仅同意本次更新才会交还下载线程，其他出口立即释放。
   auto session=std::move(network);
-  auto mirrorSession=std::move(mirrorNetwork);
   if(discard||(!manual&&!enabled())){pkg={};return {};}
   if(!error.empty())return manual||approved?error:S{};
   if(approved){
@@ -561,13 +656,13 @@ struct Checker{
   if(answer==IDNO)return skip(offer.tag)?L"已跳过此版本，可随时手动检查更新":L"未更新，无法保存跳过设置";
   if(answer!=IDYES||discard||(!manual&&!enabled()))return L"已取消更新";
   approved=true;dismissed.clear();progress.reset(GetTickCount64());
-  if(offer.gitee)mirrorNetwork=std::move(mirrorSession);else network=std::move(session);
+  network=std::move(session);
   run(window,{});
   return L"正在下载 panZip "+decode(offer.tag)+L"…";
  }
  void close(){
   if(worker.joinable()){worker.request_stop();worker.join();}
-  network.reset();mirrorNetwork.reset();
+  pending.clear();network.reset();
   if(approved&&ready&&!discard&&(manual||enabled()))install(pkg);
  }
 };

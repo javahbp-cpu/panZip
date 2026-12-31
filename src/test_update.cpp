@@ -12,6 +12,73 @@ template<class F>void reject(F fn){
  try{fn();}catch(const S&){return;}
  throw S(L"unexpected acceptance");
 }
+void testSourceRace(Version installed,const Release& rel,const string& text,const string& app){
+ const string json=string(R"({"prerelease":false,"tag_name":"v)")+rel.tag+R"("})";
+ // 模拟同步 WinHTTP 调用仍堵在网络里。先放行 Gitee，直到拿到结果才让 GitHub 返回。
+ for(bool current:{false,true}){
+  Handle entered(CreateEventW(nullptr,TRUE,FALSE,nullptr)),release(CreateEventW(nullptr,TRUE,FALSE,nullptr));
+  atomic_bool stopped=false;
+  Checker c;
+  c.get=[&](DownloadSession&,S url,size_t,stop_token stop,atomic<unsigned>* bytes)->string{
+   check(!bytes,L"no EXE before consent");
+   if(url==manifestUrl){
+    SetEvent(entered);WaitForSingleObject(release,4000);stopped=stop.stop_requested();
+    return text;
+   }
+   check(WaitForSingleObject(entered,2000)==WAIT_OBJECT_0,L"primary not started");
+   return url==giteeLatest?json:text;
+  };
+  auto start=GetTickCount64();
+  c.start(nullptr,true,current?parse(rel.tag):installed);
+  c.finish(nullptr,[](HWND,const Release&){return IDCANCEL;});
+  auto elapsed=GetTickCount64()-start;
+  SetEvent(release);c.close();
+  check(elapsed<2000&&stopped&&c.channel==rel.tag&&(current?c.offer.tag.empty():c.offer.gitee),
+        L"unresponsive GitHub must not delay a signed answer");
+  cout<<"Blocked GitHub, signed Gitee "<<(current?"current":"upgrade")<<" in "<<elapsed<<" ms PASS"<<endl;
+ }
+ SlowTransfer speed{0};
+ check(!speed.sample(2000,1024,rel.size)&&!speed.sample(4000,600000,rel.size)&&
+       !speed.sample(6000,601024,rel.size)&&speed.sample(8000,602048,rel.size),L"two consecutive slow windows");
+ SlowTransfer end{0};
+ check(!end.sample(2000,rel.size-50,rel.size)&&!end.sample(4000,rel.size-20,rel.size),L"near completion");
+ SlowTransfer halfway{0};
+ check(!halfway.sample(2000,rel.size/2,rel.size)&&!halfway.sample(4000,rel.size/2,rel.size)&&
+       halfway.sample(6000,rel.size/2,rel.size),L"stalled after half the package");
+ for(bool corrupt:{false,true}){
+  Handle started(CreateEventW(nullptr,TRUE,FALSE,nullptr));
+  atomic<int> calls=0;
+  Checker c;
+  c.offer=rel;c.offer.gitee=true;c.approved=c.manual=true;
+  c.get=[&](DownloadSession&,S url,size_t cap,stop_token stop,atomic<unsigned>* bytes)->string{
+   ++calls;
+   S suffix=L"v"+decode(rel.tag)+L"/panZip.exe";
+   check(bytes&&cap==app.size(),L"pin size");
+   if(url==S(giteeReleases)+suffix){
+    bytes->store(4096);
+    check(WaitForSingleObject(started,8000)==WAIT_OBJECT_0,L"slow download not detected");
+    if(corrupt){Sleep(200);return app;}
+    for(int i=0;i<200&&!stop.stop_requested();i++)Sleep(10);
+    throw S(L"slow connection");
+   }
+   check(url==S(releases)+suffix,L"pin alternate URL");
+   SetEvent(started);
+   return corrupt?string(cap,'x'):app;
+  };
+  c.run(nullptr,{});
+  c.finish(nullptr);
+  check(c.ready&&c.pkg.data==app&&calls==2&&c.progress.received==rel.size,L"only a complete verified copy wins");
+  c.cancel();c.close();
+ }
+ atomic_bool claimed=true;
+ atomic<unsigned> received=0;
+ int attempts=0;
+ reject([&]{requestWithRetry(S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe",{},[&](bool)->string{
+  ++attempts;throw RequestFailure{ERROR_WINHTTP_TIMEOUT,L"接收数据"};
+ },rel.size,&received,&claimed);});
+ check(attempts==1,L"no third transfer after slow-source fallback");
+ cout<<"Slow transfer, verified alternative, corrupt alternative, original recovery and retry budget PASS"<<endl;
+}
 void testMirrors(Version installed,const Release& rel,const string& text,const string& app){
  S path=S(giteeReleases)+L"v"+decode(rel.tag)+L"/";
  auto json=string(R"({"prerelease":false,"tag_name":"v)")+rel.tag+R"(","url":"https://example.invalid/"})";
@@ -21,9 +88,13 @@ void testMirrors(Version installed,const Release& rel,const string& text,const s
   throw S(L"offline");
  };
  string channel;
- auto offer=checkSources(installed,mirror,channel);
+ Checker mirrors;
+ mirrors.get=[&](DownloadSession&,S url,size_t cap,stop_token,atomic<unsigned>*){return mirror(url,cap);};
+ auto offer=mirrors.checkSources(installed,{},channel);
+ mirrors.stopRequests();
  check(offer.gitee&&channel==rel.tag&&offer.notes==rel.notes,L"Gitee only and verified notes");
- check(checkSources(parse(rel.tag),mirror,channel).tag.empty(),L"no download on same mirror version");
+ check(mirrors.checkSources(parse(rel.tag),{},channel).tag.empty(),L"no download on same mirror version");
+ mirrors.close();
  auto copy=fetch(offer,[&](S url,size_t cap){
   check(url==path+L"panZip.exe"&&cap==rel.size&&alternate(url)==S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe"&&
         alternate(alternate(url))==url,L"switch source with pinned version");
@@ -49,7 +120,7 @@ void testMirrors(Version installed,const Release& rel,const string& text,const s
  check(chooseSource(a,b).gitee,L"stale primary ignored");
  Checker dual;
  atomic<int> downloads=0;
- dual.get=[&](S url,size_t cap,stop_token,atomic<unsigned>* received){
+ dual.get=[&](DownloadSession&,S url,size_t cap,stop_token,atomic<unsigned>* received){
   if(received){++downloads;check(url==path+L"panZip.exe",L"confirmed mirror only");return app;}
   return mirror(url,cap);
  };
@@ -91,26 +162,38 @@ int wmain(int argc,wchar_t** argv){
   executable=fs::absolute(argv[0]);home=executable.parent_path();
   auto installed=fileVersion(executable);
   // 只读网络测试在隔离 HKCU 之前运行，保留系统中实际的用户代理设置。
-  if(S(argv[1]).find(L"live.update")!=S::npos){
+  if(fs::path(argv[1]).filename()==L"race.update"){
    Checker online;
-   auto mirror=giteeRelease([&](S url,size_t cap){return online.get(url,cap,{},nullptr);});
+   auto start=GetTickCount64();
+   online.start(nullptr,true,installed);
+   auto status=online.finish(nullptr,[](HWND,const Release&){return IDYES;});
+   auto checked=GetTickCount64();
+   check(online.downloading()&&online.offer.tag==expected&&online.offer.notes==verify(loadFile(argv[3])).notes,status);
+   cout<<"Live signed offer via "<<(online.offer.gitee?"Gitee":"GitHub")<<" in "<<checked-start<<" ms"<<endl;
+   status=online.finish(nullptr);
+   check(online.ready&&online.pkg.data==loadFile(argv[2]),status);
+   cout<<"Live confirmed download and verification in "<<GetTickCount64()-checked<<" ms PASS"<<endl;
+   online.cancel();online.close();
+  }
+  if(S(argv[1]).find(L"live.update")!=S::npos){
+   DownloadSession online,mirrorSession;
+   auto mirror=giteeRelease([&](S url,size_t cap){return mirrorSession.download(url,cap,{},nullptr);});
    check(mirror.tag==expected&&mirror.notes==verify(loadFile(argv[3])).notes,L"live Gitee notes");
    atomic<unsigned> mirrorBytes=0;
-   auto fromMirror=fetch(mirror,[&](S url,size_t cap){return online.get(url,cap,{},&mirrorBytes);});
-   check(!online.mirrorNetwork->retried&&fromMirror.data==loadFile(argv[2])&&mirrorBytes==mirror.size,L"live Gitee package");
+   auto fromMirror=fetch(mirror,[&](S url,size_t cap){return mirrorSession.download(url,cap,{},&mirrorBytes);});
+   check(!mirrorSession.retried&&fromMirror.data==loadFile(argv[2])&&mirrorBytes==mirror.size,L"live Gitee package");
    cout<<"Gitee signed channel "<<mirror.tag<<" bytes "<<mirrorBytes.load()<<" PASS"<<endl;
    atomic<unsigned> bytesRead=0;
-   auto get=[&](S url,size_t cap){return online.get(url,cap,{},url==manifestUrl||url==legacyManifestUrl?nullptr:&bytesRead);};
+   auto get=[&](S url,size_t cap){return online.download(url,cap,{},url==manifestUrl||url==legacyManifestUrl?nullptr:&bytesRead);};
    auto offer=latest(installed,get);
    check(offer.tag==expected&&!offer.notes.empty()&&offer.notes==verify(loadFile(argv[3])).notes,L"live release notes");
-   auto session=online.network->session.get();
-   auto server=online.network->servers.at(L"github.com").get();
+   auto session=online.session.get();
+   auto server=online.servers.at(L"github.com").get();
    auto live=fetch(offer,get);
-   if(!online.network->retried)
-    check(session&&online.network->session.get()==session&&server&&online.network->servers.at(L"github.com").get()==server,L"reuse GitHub connection");
-   cout<<"Signed channel "<<offer.tag<<" bytes "<<bytesRead.load()<<"/"<<offer.size<<" retry "<<online.network->retried<<endl;
+   if(!online.retried)
+    check(session&&online.session.get()==session&&server&&online.servers.at(L"github.com").get()==server,L"reuse GitHub connection");
+   cout<<"Signed channel "<<offer.tag<<" bytes "<<bytesRead.load()<<"/"<<offer.size<<" retry "<<online.retried<<endl;
    check(get(legacyManifestUrl,512)==loadFile(argv[1]),L"legacy manifest mismatch");
-   online.close();check(!online.network&&!online.mirrorNetwork,L"release live sessions");
    check(bytesRead==live.data.size()&&live.data==loadFile(argv[2]),L"live download mismatch");cout<<"GitHub update, signed notes and legacy manifest PASS"<<endl;
   }
   TestRegistry isolated;
@@ -169,10 +252,10 @@ int wmain(int argc,wchar_t** argv){
    check(count==1,L"no retry on cancel");
    cout<<"Manifest retry, limit, diagnostic code, TLS failure, unapproved EXE exclusion and cancel PASS"<<endl;
   }
-  Checker offline;stop_source stopped;stopped.request_stop();
-  reject([&]{offline.get(manifestUrl,manifestLimit,stopped.get_token(),nullptr);});
-  check(offline.network&&!offline.network->session&&offline.network->servers.empty(),L"cancel before opening WinHTTP");
-  offline.close();check(!offline.network,L"close clears session");
+  DownloadSession offline;stop_source stopped;stopped.request_stop();
+  reject([&]{offline.download(manifestUrl,manifestLimit,stopped.get_token(),nullptr);});
+  check(!offline.session&&offline.servers.empty(),L"cancel before opening WinHTTP");
+  Checker closed;closed.network=make_unique<DownloadSession>();closed.close();check(!closed.network,L"close clears session");
   if(S(argv[1])==L"--check-asset"){
    auto rel=verify(loadFile(argv[2]));
    Package sample{rel,download(S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe",rel.size,{})};
@@ -181,6 +264,7 @@ int wmain(int argc,wchar_t** argv){
   auto legacy=loadFile(argv[1]),text=loadFile(argv[3]),app=loadFile(argv[2]);
   auto plain=verify(legacy),rel=verify(text);
   testMirrors(installed,rel,text,app);
+  testSourceRace(installed,rel,text,app);
   check(plain.notes.empty()&&!rel.notes.empty()&&plain.tag==rel.tag&&plain.size==rel.size&&plain.sha==rel.sha,
         L"both manifests must describe the same executable");
   check(rel.tag==expected&&fileVersion(argv[2])==parse(expected)&&parse(expected)>installed&&
@@ -220,7 +304,7 @@ int wmain(int argc,wchar_t** argv){
   auto pkg=fetch(latest(installed,mock),mock);pkg.validate();
   pkg.data.back()^=1;reject([&]{pkg.validate();});pkg.data.pop_back();reject([&]{pkg.validate();});
   cout<<"version, settings, HTTPS, signature, hash, truncation and no downgrade PASS"<<endl;
-  auto transport=[&](S url,size_t cap,stop_token,atomic<unsigned>* received){
+  auto transport=[&](DownloadSession&,S url,size_t cap,stop_token,atomic<unsigned>* received){
    if(giteeUrl(url))throw S(L"mirror offline");
    check((url==manifestUrl)==(received==nullptr),L"progress applies to EXE only");
    auto data=mock(url,cap);if(received)received->store(unsigned(data.size()));return data;
@@ -247,13 +331,13 @@ int wmain(int argc,wchar_t** argv){
   check(calls==1&&skipped(rel.tag)&&!skipped("99.0.1")&&!fs::exists(pending(home,rel.sha)),L"skip without binary");
   // 注入离线传输，检查清单和 EXE 两个线程只在用户同意后交接本轮会话。
   DownloadSession* opened=nullptr;
-  checker.get=[&](S url,size_t cap,stop_token token,atomic<unsigned>* received){
+  checker.get=[&](DownloadSession& session,S url,size_t cap,stop_token token,atomic<unsigned>* received){
    if(giteeUrl(url))throw S(L"mirror offline");
    if(url==manifestUrl){
-    check(!checker.network,L"do not carry sessions across checks");
-    checker.network=make_unique<DownloadSession>();opened=checker.network.get();
-   }else check(opened&&checker.network.get()==opened,L"same session after approval");
-   return transport(url,cap,token,received);
+    check(!session.retried,L"do not carry sessions across checks");
+    session.retried=true;opened=&session;
+   }else check(session.retried&&opened==&session,L"same session after approval");
+   return transport(session,url,cap,token,received);
   };
   checker.start(nullptr,false,installed);checker.finish(nullptr,never);
   checker.start(nullptr,true,installed);checker.finish(nullptr,[](HWND,const Release&){return IDCANCEL;});

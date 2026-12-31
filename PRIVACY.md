@@ -4,7 +4,7 @@
 
 panZip 在本机读取、搜索和解压文件。程序不向项目维护者发送压缩包、文件名、密码、搜索词或使用统计。
 
-**更新检查**　主窗口默认在启动时和之后每 30 分钟通过 HTTPS 检查更新。从 3.5.6 起，程序同时查询 Gitee 和 GitHub。两个站点及其下载服务会收到 IP 地址、请求路径和包含 panZip 版本的用户代理。确认更新后才下载程序。下载中断时可能改从另一个站点下载同一版本。取消勾选「工具 → 自动检查更新」即可关闭定时检查。右键和命令行压缩、解压不检查更新。[Gitee 个人信息保护政策](https://gitee.com/terms) · [GitHub 隐私声明](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)
+**更新检查**　主窗口默认在启动时和之后每 30 分钟通过 HTTPS 检查更新。从 3.5.6 起，程序同时查询 Gitee 和 GitHub。两个站点及其下载服务会收到 IP 地址、请求路径和包含 panZip 版本的用户代理。确认更新后才下载程序。下载中断时可从另一站重新下载。持续低速时，程序可能同时从两站下载同一版本，采用先通过校验的文件，这会额外消耗流量。取消勾选「工具 → 自动检查更新」即可关闭定时检查。右键和命令行压缩、解压不检查更新。[Gitee 个人信息保护政策](https://gitee.com/terms) · [GitHub 隐私声明](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)
 
 **本机数据**　只有主动保存的密码才写入当前用户的 Windows 凭据管理器。可在密码管理窗口删除。复制密码会写入系统剪贴板。解压进度和临时文件保存在本地。
 
@@ -24,7 +24,7 @@ panZip 在本机读取、搜索和解压文件。程序不向项目维护者发�
 
 panZip processes archives and searches locally. It sends no archive contents, filenames, passwords, search terms or usage analytics to the maintainer.
 
-By default, the main window checks for updates over HTTPS on startup and every 30 minutes. Starting with 3.5.6, it checks both Gitee and GitHub. Both sites and their download providers receive the IP address, requested path and a user agent with the panZip version. The executable downloads only after confirmation. An interrupted download may restart from the other site for the same version. Turn off **工具 → 自动检查更新** to stop scheduled checks. Shell and command-line archive tasks skip update checks. See [Gitee’s privacy policy](https://gitee.com/terms) and the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+By default, the main window checks for updates over HTTPS on startup and every 30 minutes. Starting with 3.5.6, it checks both Gitee and GitHub. Both sites and their download providers receive the IP address, requested path and a user agent with the panZip version. The executable downloads only after confirmation. An interrupted download may restart from the other site. If a download stays slow, panZip may download the same version from both sites and use the first verified copy. This can use extra data. Turn off **工具 → 自动检查更新** to stop scheduled checks. Shell and command-line archive tasks skip update checks. See [Gitee’s privacy policy](https://gitee.com/terms) and the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 Explicitly saved passwords use Windows Credential Manager. You can remove them in the password manager. Copying a password puts it on the system clipboard. Temporary files and extraction progress stay on the device.
 

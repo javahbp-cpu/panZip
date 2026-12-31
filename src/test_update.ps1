@@ -2,6 +2,7 @@ param(
  [string]$Exe=(Join-Path $PSScriptRoot '../panZip.exe'),
  [string]$Manifest=(Join-Path $PSScriptRoot '../build/panZip.update'),
  [switch]$Live,
+ [switch]$LiveRace,
  [switch]$Legacy,
  [ValidatePattern('^\d+\.\d+\.\d+$')][string]$ChannelVersion,
  [ValidatePattern('^\d+\.\d+\.\d+$')][string]$FromVersion
@@ -40,7 +41,7 @@ try {
  if($LASTEXITCODE){throw 'fixture build'}
  $info=(Get-Item -LiteralPath $fixture).VersionInfo
  if(($info.FileMajorPart,$info.FileMinorPart,$info.FileBuildPart -join '.') -ne $oldVersion){throw 'fixture version'}
- $inputFile=Join-Path $dir $(if($Live){'live.update'}else{'test.update'})
+ $inputFile=Join-Path $dir $(if($Live){'live.update'}elseif($LiveRace){'race.update'}else{'test.update'})
  Copy-Item -LiteralPath $manifestPath -Destination $inputFile
  $expected=(Get-FileHash -LiteralPath $exePath).Hash
  $before=(Get-FileHash -LiteralPath $fixture).Hash
