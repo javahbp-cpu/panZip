@@ -12,6 +12,56 @@ template<class F>void reject(F fn){
  try{fn();}catch(const S&){return;}
  throw S(L"unexpected acceptance");
 }
+void testMirrors(Version installed,const Release& rel,const string& text,const string& app){
+ S path=S(giteeReleases)+L"v"+decode(rel.tag)+L"/";
+ auto json=string(R"({"prerelease":false,"tag_name":"v)")+rel.tag+R"(","url":"https://example.invalid/"})";
+ auto mirror=[&](const S& url,size_t cap)->string{
+  if(url==giteeLatest&&cap==metadataLimit)return json;
+  if(url==path+L"panZip.v2.update"&&cap==manifestLimit)return text;
+  throw S(L"offline");
+ };
+ string channel;
+ auto offer=checkSources(installed,mirror,channel);
+ check(offer.gitee&&channel==rel.tag&&offer.notes==rel.notes,L"Gitee only and verified notes");
+ check(checkSources(parse(rel.tag),mirror,channel).tag.empty(),L"no download on same mirror version");
+ auto copy=fetch(offer,[&](S url,size_t cap){
+  check(url==path+L"panZip.exe"&&cap==rel.size&&alternate(url)==S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe"&&
+        alternate(alternate(url))==url,L"switch source with pinned version");
+  return app;
+ });
+ check(copy.data==app,L"mirror package");
+ reject([&]{fetch(offer,[&](S,size_t){return string(app.size(),'x');});});
+ reject([]{split(L"https://gitee.com.invalid/x",true);});
+ reject([]{split(L"https://foruda.gitee.com/x");});
+ reject([]{split(L"https://github.com/x",true);});
+ check(split(L"https://foruda.gitee.com/x",true).path==L"/x",L"Gitee delivery host");
+ for(string bad:{"{}", "null","<html>",R"({"prerelease":false,"tag_name":"v1.2.3/other"})",
+                 R"({"prerelease":true,"tag_name":"v1.2.3"})",R"({"prerelease":false,"tag_name":"v0.0.1"})"})
+  reject([&]{giteeRelease([&](S url,size_t){return url==giteeLatest?bad:text;});});
+ reject([&]{giteeRelease([&](S url,size_t){return url==giteeLatest?json:text+"x";});});
+ Probe a{rel,{},12},b{offer,{},8};
+ check(chooseSource(a,b).gitee,L"faster Gitee");
+ a.finished=5;check(!chooseSource(a,b).gitee,L"faster GitHub");
+ b.release.sha.back()^=1;reject([&]{chooseSource(a,b);});
+ b.release=offer;b.release.tag="0.0.1";b.finished=1;
+ check(!chooseSource(a,b).gitee,L"stale mirror ignored");
+ b.release=offer;a.release.tag="0.0.1";a.finished=0;
+ check(chooseSource(a,b).gitee,L"stale primary ignored");
+ Checker dual;
+ atomic<int> downloads=0;
+ dual.get=[&](S url,size_t cap,stop_token,atomic<unsigned>* received){
+  if(received){++downloads;check(url==path+L"panZip.exe",L"confirmed mirror only");return app;}
+  return mirror(url,cap);
+ };
+ dual.start(nullptr,true,installed);
+ dual.finish(nullptr,[](HWND,const Release&){return IDCANCEL;});
+ check(!downloads&&!dual.ready,L"mirror requires consent");
+ dual.start(nullptr,true,installed);
+ dual.finish(nullptr,[](HWND,const Release&){return IDYES;});dual.finish(nullptr);
+ check(downloads==1&&dual.ready&&dual.pkg.data==app,L"one approved mirror download");
+ dual.cancel();dual.close();
+ cout<<"Gitee, offline primary, pinned switch, signed metadata, conflicts, consent and single download PASS"<<endl;
+}
 void testReplacement(const P& app,const Release& rel){
  auto target=home/L"被占用的旧版.exe",source=pending(home,rel.sha);
  fs::copy_file(executable,target);fs::copy_file(app,source);
@@ -43,6 +93,12 @@ int wmain(int argc,wchar_t** argv){
   // 只读网络测试在隔离 HKCU 之前运行，保留系统中实际的用户代理设置。
   if(S(argv[1]).find(L"live.update")!=S::npos){
    Checker online;
+   auto mirror=giteeRelease([&](S url,size_t cap){return online.get(url,cap,{},nullptr);});
+   check(mirror.tag==expected&&mirror.notes==verify(loadFile(argv[3])).notes,L"live Gitee notes");
+   atomic<unsigned> mirrorBytes=0;
+   auto fromMirror=fetch(mirror,[&](S url,size_t cap){return online.get(url,cap,{},&mirrorBytes);});
+   check(!online.mirrorNetwork->retried&&fromMirror.data==loadFile(argv[2])&&mirrorBytes==mirror.size,L"live Gitee package");
+   cout<<"Gitee signed channel "<<mirror.tag<<" bytes "<<mirrorBytes.load()<<" PASS"<<endl;
    atomic<unsigned> bytesRead=0;
    auto get=[&](S url,size_t cap){return online.get(url,cap,{},url==manifestUrl||url==legacyManifestUrl?nullptr:&bytesRead);};
    auto offer=latest(installed,get);
@@ -54,7 +110,7 @@ int wmain(int argc,wchar_t** argv){
     check(session&&online.network->session.get()==session&&server&&online.network->servers.at(L"github.com").get()==server,L"reuse GitHub connection");
    cout<<"Signed channel "<<offer.tag<<" bytes "<<bytesRead.load()<<"/"<<offer.size<<" retry "<<online.network->retried<<endl;
    check(get(legacyManifestUrl,512)==loadFile(argv[1]),L"legacy manifest mismatch");
-   online.close();check(!online.network,L"release live session");
+   online.close();check(!online.network&&!online.mirrorNetwork,L"release live sessions");
    check(bytesRead==live.data.size()&&live.data==loadFile(argv[2]),L"live download mismatch");cout<<"GitHub update, signed notes and legacy manifest PASS"<<endl;
   }
   TestRegistry isolated;
@@ -124,6 +180,7 @@ int wmain(int argc,wchar_t** argv){
   }
   auto legacy=loadFile(argv[1]),text=loadFile(argv[3]),app=loadFile(argv[2]);
   auto plain=verify(legacy),rel=verify(text);
+  testMirrors(installed,rel,text,app);
   check(plain.notes.empty()&&!rel.notes.empty()&&plain.tag==rel.tag&&plain.size==rel.size&&plain.sha==rel.sha,
         L"both manifests must describe the same executable");
   check(rel.tag==expected&&fileVersion(argv[2])==parse(expected)&&parse(expected)>installed&&
@@ -164,6 +221,7 @@ int wmain(int argc,wchar_t** argv){
   pkg.data.back()^=1;reject([&]{pkg.validate();});pkg.data.pop_back();reject([&]{pkg.validate();});
   cout<<"version, settings, HTTPS, signature, hash, truncation and no downgrade PASS"<<endl;
   auto transport=[&](S url,size_t cap,stop_token,atomic<unsigned>* received){
+   if(giteeUrl(url))throw S(L"mirror offline");
    check((url==manifestUrl)==(received==nullptr),L"progress applies to EXE only");
    auto data=mock(url,cap);if(received)received->store(unsigned(data.size()));return data;
   };
@@ -190,6 +248,7 @@ int wmain(int argc,wchar_t** argv){
   // 注入离线传输，检查清单和 EXE 两个线程只在用户同意后交接本轮会话。
   DownloadSession* opened=nullptr;
   checker.get=[&](S url,size_t cap,stop_token token,atomic<unsigned>* received){
+   if(giteeUrl(url))throw S(L"mirror offline");
    if(url==manifestUrl){
     check(!checker.network,L"do not carry sessions across checks");
     checker.network=make_unique<DownloadSession>();opened=checker.network.get();

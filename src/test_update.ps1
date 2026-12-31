@@ -24,7 +24,7 @@ try {
  $rc=Join-Path $dir 'old.rc'
  $res=Join-Path $dir 'old.res'
  # 默认模拟上一正式版，Legacy 仍保留仅含中文版本资源的旧程序。
- $oldVersion=if($Legacy){'1.6.0'}elseif($FromVersion){$FromVersion}else{'3.5.4'}
+ $oldVersion=if($Legacy){'1.6.0'}elseif($FromVersion){$FromVersion}else{'3.5.5'}
  if([version]$oldVersion -ge [version](Get-Item -LiteralPath $exePath).VersionInfo.ProductVersion){throw 'The update fixture must be older than the signed EXE'}
  Write-Output "Testing update from $oldVersion to $((Get-Item -LiteralPath $exePath).VersionInfo.ProductVersion)"
  $meta=(Get-Content ../src/app.rc -Raw) -replace '(?s)^.*?1 VERSIONINFO','1 VERSIONINFO'

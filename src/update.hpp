@@ -3,16 +3,21 @@
 #include <winhttp.h>
 #include <array>
 #include <cmath>
+#include <yyjson.h>
 #include "update_key.hpp"
 #include "choice.hpp"
 
 namespace updates {
-constexpr char version[]="3.5.5";
+constexpr char version[]="3.5.6";
 constexpr size_t limit=64u<<20;
 constexpr wchar_t settings[]=L"Software\\FengZip";
 constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/panZip/releases/download/";
 constexpr wchar_t manifestUrl[]=L"https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.v2.update";
 constexpr wchar_t legacyManifestUrl[]=L"https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.update";
+constexpr wchar_t giteeLatest[]=L"https://gitee.com/api/v5/repos/hu_bao_pan/panZip/releases/latest";
+constexpr wchar_t giteeReleases[]=L"https://gitee.com/hu_bao_pan/panZip/releases/download/";
+constexpr size_t metadataLimit=64u<<10;
+bool giteeUrl(const S& url){return url==giteeLatest||url.starts_with(giteeReleases);}
 constexpr size_t manifestLimit=1024;
 struct MissingManifest{};
 using Version=array<unsigned,3>;
@@ -92,7 +97,7 @@ S bulletList(const vector<S>& notes){
  }
  return result;
 }
-struct Release{string tag,sha;unsigned size=0;vector<S> notes;};
+struct Release{string tag,sha;unsigned size=0;vector<S> notes;bool gitee=false;};
 // v1 供旧版读取。v2 把更新内容和目标程序放进同一份签名，不能单独替换说明。
 Release verify(string_view text){
  check(text.size()<=manifestLimit,L"更新清单过大。");
@@ -117,16 +122,23 @@ Release verify(string_view text){
 }
 using Http=unique_ptr<void,decltype(&WinHttpCloseHandle)>;
 struct Url{S host,path;};
-Url split(const S& url){
+Url split(const S& url,bool gitee=false){
  URL_COMPONENTS c{sizeof(c)};c.dwHostNameLength=c.dwUrlPathLength=c.dwExtraInfoLength=DWORD(-1);
  check(url.size()<16384&&WinHttpCrackUrl(url.c_str(),0,0,&c)&&c.nScheme==INTERNET_SCHEME_HTTPS&&c.nPort==443,L"更新链接不安全。");
  S host(c.lpszHostName,c.dwHostNameLength),path(c.lpszUrlPath,c.dwUrlPathLength);
- check(host==L"github.com"||host==L"release-assets.githubusercontent.com"||host==L"objects.githubusercontent.com",L"更新下载站点不受信任。");
+ // 跳转也限定在当前下载源，切换源时从固定的版本地址重新请求。
+ check(gitee?(host==L"gitee.com"||host==L"foruda.gitee.com"):
+       (host==L"github.com"||host==L"release-assets.githubusercontent.com"||host==L"objects.githubusercontent.com"),L"更新下载站点不受信任。");
  if(c.dwExtraInfoLength)path.append(c.lpszExtraInfo,c.dwExtraInfoLength);
  return {host,path};
 }
-// 已确认的 EXE 下载可以在连接中断或提前到达 EOF 时从头再试一次。
-// HTTP 状态、证书错误和完整文件的校验失败不重试，仍使用用户确认的那份清单。
+// 换源只替换固定前缀，版本号、文件大小和摘要仍取自用户确认的签名清单。
+S alternate(const S& url){
+ bool mirror=url.starts_with(giteeReleases);
+ wstring_view base=mirror?giteeReleases:releases;
+ check(url.starts_with(base)&&url.ends_with(L"/panZip.exe"),L"更新文件地址无效。");
+ return S(mirror?releases:giteeReleases)+url.substr(base.size());
+}
 constexpr unsigned retryingDownload=UINT_MAX; // 超出更新包大小上限，仅用于进度提示。
 struct RequestFailure{DWORD code;const wchar_t* step;};
 inline void transferred(BOOL ok,const wchar_t* step){
@@ -135,7 +147,7 @@ inline void transferred(BOOL ok,const wchar_t* step){
 template<class Send> string requestWithRetry(const S& url,stop_token stop,Send send,
                                              size_t expected=0,atomic<unsigned>* received=nullptr){
  const bool manifest=url==manifestUrl||url==legacyManifestUrl;
- const bool package=received&&expected&&expected<=limit&&url.starts_with(releases)&&url.ends_with(L"/panZip.exe");
+ const bool package=received&&expected&&expected<=limit&&(url.starts_with(releases)||url.starts_with(giteeReleases))&&url.ends_with(L"/panZip.exe");
  for(int attempt=0;;++attempt){
   check(!stop.stop_requested(),L"更新已取消或超时。");
   try{
@@ -146,7 +158,8 @@ template<class Send> string requestWithRetry(const S& url,stop_token stop,Send s
   catch(const RequestFailure& e){
    check(!stop.stop_requested(),L"更新已取消或超时。");
    bool transient=e.code==ERROR_WINHTTP_TIMEOUT||e.code==ERROR_WINHTTP_CANNOT_CONNECT||
-    e.code==ERROR_WINHTTP_CONNECTION_ERROR||e.code==ERROR_WINHTTP_NAME_NOT_RESOLVED||e.code==ERROR_WINHTTP_RESEND_REQUEST;
+    e.code==ERROR_WINHTTP_CONNECTION_ERROR||e.code==ERROR_WINHTTP_NAME_NOT_RESOLVED||e.code==ERROR_WINHTTP_RESEND_REQUEST||
+    e.code==ERROR_WINHTTP_INVALID_SERVER_RESPONSE;
    if(attempt||(!manifest&&!package)||!transient)
     throw S(L"更新请求失败（")+e.step+L"，WinHTTP "+to_wstring(e.code)+L"）。请稍后重试。";
   }
@@ -159,7 +172,7 @@ struct DownloadSession{
  Http session{nullptr,WinHttpCloseHandle};
  map<S,Http> servers;
  bool retried=false;
- static constexpr auto error=L"无法连接 GitHub，请检查网络和系统 TLS 支持。";
+ static constexpr auto error=L"无法连接更新服务，请检查网络和系统 TLS 支持。";
  string download(S url,size_t cap,stop_token stop,atomic<unsigned>* received=nullptr);
  private:
  string request(S url,size_t cap,stop_token stop,atomic<unsigned>* received,ULONGLONG started);
@@ -169,7 +182,7 @@ string DownloadSession::download(S url,size_t cap,stop_token stop,atomic<unsigne
  return requestWithRetry(url,stop,[&](bool retry){
   retried=retry;
   if(retry){servers.clear();session.reset();}
-  return request(url,cap,stop,received,started);
+  return request(retry&&received?alternate(url):url,cap,stop,received,started);
  },cap,received);
 }
 string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned>* received,ULONGLONG started){
@@ -178,7 +191,7 @@ string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned
   // WinHTTP 的默认代理可能是直连。优先采用当前用户已启用的手动代理及例外列表。
   WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg{};
   bool manual=WinHttpGetIEProxyConfigForCurrentUser(&cfg)&&cfg.lpszProxy&&*cfg.lpszProxy;
-  Http opened(WinHttpOpen(L"panZip/3.5.5",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+  Http opened(WinHttpOpen(L"panZip/3.5.6",manual?WINHTTP_ACCESS_TYPE_NAMED_PROXY:WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                            manual?cfg.lpszProxy:nullptr,manual?cfg.lpszProxyBypass:nullptr,0),WinHttpCloseHandle);
   GlobalFree(cfg.lpszProxy);GlobalFree(cfg.lpszProxyBypass);GlobalFree(cfg.lpszAutoConfigUrl);
   check(opened&&WinHttpSetTimeouts(opened.get(),3500,4000,5000,5000),error);
@@ -186,10 +199,10 @@ string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned
   check(WinHttpSetOption(opened.get(),WINHTTP_OPTION_SECURE_PROTOCOLS,&tls,sizeof(tls)),error);
   session=std::move(opened);
  }
- const bool requestNotes=url==manifestUrl;
+ const bool requestNotes=url==manifestUrl,mirror=giteeUrl(url);
  auto active=[&]{check(!stop.stop_requested()&&GetTickCount64()-started<120000,L"更新已取消或超时。");};
  for(int redirect=0;redirect<5;redirect++){
-  active();auto u=split(url);
+  active();auto u=split(url,mirror);
   auto& server=servers.try_emplace(u.host,nullptr,WinHttpCloseHandle).first->second;
   if(!server)server.reset(WinHttpConnect(session.get(),u.host.c_str(),443,0));
   transferred(bool(server),L"连接服务器");
@@ -206,7 +219,9 @@ string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned
    url.assign(location.data(),n/sizeof(wchar_t));continue;
   }
   if(requestNotes&&code==404)throw MissingManifest{};
-  check(code==200,L"GitHub 暂未提供可用更新，请稍后重试。");
+  if(received&&(code==403||code==404||code==408||code==429||code>=500))
+   throw RequestFailure{ERROR_WINHTTP_INVALID_SERVER_RESPONSE,L"下载更新"};
+  check(code==200,L"更新服务暂时不可用，请稍后重试。");
   string data;char buf[65536];
   if(received&&cap<=limit)data.reserve(cap);
   for(;;){
@@ -254,8 +269,47 @@ template<class Get> Release latest(Version installed,Get get,string* channel=nul
  if(channel)*channel=rel.tag;
  return parse(rel.tag)>installed?rel:Release{};
 }
+// Gitee 不提供 latest/download。只读 API 的版本号，不使用响应中提供的任意下载链接。
+template<class Get> Release giteeRelease(Get get){
+ auto json=get(giteeLatest,metadataLimit);
+ unique_ptr<yyjson_doc,decltype(&yyjson_doc_free)> doc(yyjson_read(json.data(),json.size(),0),yyjson_doc_free);
+ auto root=yyjson_doc_get_root(doc.get()),tag=yyjson_obj_get(root,"tag_name");
+ check(yyjson_is_str(tag)&&yyjson_get_len(tag)<=18&&yyjson_is_false(yyjson_obj_get(root,"prerelease")),L"Gitee 发行版信息无效。");
+ string name(yyjson_get_str(tag),yyjson_get_len(tag));
+ check(name.starts_with('v'),L"Gitee 版本号无效。");parse(string_view(name).substr(1));
+ auto rel=verify(get(S(giteeReleases)+decode(name)+L"/panZip.v2.update",manifestLimit));
+ check(!rel.notes.empty()&&name=="v"+rel.tag,L"Gitee 更新清单与发行版不一致。");
+ rel.gitee=true;return rel;
+}
+struct Probe{Release release;S error;ULONGLONG finished=0;};
+Release chooseSource(const Probe& github,const Probe& gitee){
+ auto& a=github.release;auto& b=gitee.release;
+ if(a.tag.empty()){
+  if(b.tag.empty())throw S(L"GitHub：")+github.error+L"　Gitee："+gitee.error;
+  return b;
+ }
+ if(b.tag.empty())return a;
+ if(a.tag!=b.tag)return parse(a.tag)>parse(b.tag)?a:b;
+ check(a.sha==b.sha&&a.size==b.size,L"两个下载源的同版文件不一致，已停止更新。");
+ return a.notes.empty()||gitee.finished<=github.finished?b:a;
+}
+template<class Get> Release checkSources(Version installed,Get get,string& channel){
+ // 只并行读取小清单。各源独立连接、验签，拿到的版本不同时优先新版。
+ Probe github,gitee;
+ auto probe=[&](Probe& p,bool mirror){
+  try{
+   p.release=mirror?giteeRelease(get):latest(Version{},get);
+   p.finished=GetTickCount64();
+  }catch(...){p.error=failure();}
+ };
+ jthread other([&]{probe(gitee,true);});
+ probe(github,false);other.join();
+ auto rel=chooseSource(github,gitee);
+ channel=rel.tag;
+ return parse(rel.tag)>installed?rel:Release{};
+}
 template<class Get> Package fetch(const Release& rel,Get get){
- Package pkg{rel,get(S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe",rel.size)};
+ Package pkg{rel,get(S(rel.gitee?giteeReleases:releases)+L"v"+decode(rel.tag)+L"/panZip.exe",rel.size)};
  pkg.validate();return pkg;
 }
 S hex(string_view data){
@@ -448,10 +502,11 @@ struct Checker{
  S error;
  bool manual=false,discard=false,ready=false,asking=false,approved=false;
  DownloadProgress progress;
- unique_ptr<DownloadSession> network;
+ unique_ptr<DownloadSession> network,mirrorNetwork;
  function<string(S,size_t,stop_token,atomic<unsigned>*)> get=[this](S url,size_t cap,stop_token stop,atomic<unsigned>* received){
-  if(!network)network=make_unique<DownloadSession>();
-  return network->download(std::move(url),cap,stop,received);
+  auto& source=giteeUrl(url)?mirrorNetwork:network;
+  if(!source)source=make_unique<DownloadSession>();
+  return source->download(std::move(url),cap,stop,received);
  };
  bool downloading()const{return approved&&!discard&&worker.joinable();}
  jthread worker;
@@ -462,7 +517,7 @@ struct Checker{
    try{
     auto read=[&](const S& url,size_t cap){return get(url,cap,stop,approved?&progress.received:nullptr);};
     if(approved)pkg=fetch(offer,read);
-    else{local=installed;offer=latest(installed,read,&channel);}
+    else{local=installed;offer=checkSources(installed,read,channel);}
    }catch(...){error=failure();}
    if(window)PostMessageW(window,resultMessage,0,0);
   });
@@ -471,7 +526,7 @@ struct Checker{
   if(ready||asking)return;
   if(worker.joinable()){manual|=user;return;}
   if(!user&&!enabled())return;
-  manual=user;discard=approved=false;pkg={};offer={};channel.clear();network.reset();
+  manual=user;discard=approved=false;pkg={};offer={};channel.clear();network.reset();mirrorNetwork.reset();
   run(window,installed);
  }
  void cancel(){
@@ -483,6 +538,7 @@ struct Checker{
   worker.join();
   // 线程退出后才交接句柄。仅同意本次更新才会交还下载线程，其他出口立即释放。
   auto session=std::move(network);
+  auto mirrorSession=std::move(mirrorNetwork);
   if(discard||(!manual&&!enabled())){pkg={};return {};}
   if(!error.empty())return manual||approved?error:S{};
   if(approved){
@@ -504,12 +560,14 @@ struct Checker{
   if(answer!=IDYES)dismissed=offer.tag;
   if(answer==IDNO)return skip(offer.tag)?L"已跳过此版本，可随时手动检查更新":L"未更新，无法保存跳过设置";
   if(answer!=IDYES||discard||(!manual&&!enabled()))return L"已取消更新";
-  approved=true;dismissed.clear();progress.reset(GetTickCount64());network=std::move(session);run(window,{});
+  approved=true;dismissed.clear();progress.reset(GetTickCount64());
+  if(offer.gitee)mirrorNetwork=std::move(mirrorSession);else network=std::move(session);
+  run(window,{});
   return L"正在下载 panZip "+decode(offer.tag)+L"…";
  }
  void close(){
   if(worker.joinable()){worker.request_stop();worker.join();}
-  network.reset();
+  network.reset();mirrorNetwork.reset();
   if(approved&&ready&&!discard&&(manual||enabled()))install(pkg);
  }
 };
