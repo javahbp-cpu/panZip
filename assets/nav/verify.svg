@@ -1,17 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="140" height="48" viewBox="0 0 140 48">
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="36" viewBox="0 0 140 36">
   <style>
-    rect.panel { fill: #ffffff; stroke: #d7dfe4 }
-    g { color: #0b726c }
-    text { fill: #233c46 }
-    @media (prefers-color-scheme: dark) {
-      rect.panel { fill: #182329; stroke: #34464c }
-      g { color: #63d1c3 }
-      text { fill: #e1edf0 }
-    }
+    text { fill: #24292f }
+    @media (prefers-color-scheme: dark) { text { fill: #e6edf3 } }
   </style>
-  <rect class="panel" x="2.5" y="2.5" width="135" height="43" rx="7"/>
-  <g transform="translate(11 14) scale(.83)" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-    <path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM8 11l3 3 5-5"/>
-  </g>
-  <text x="81" y="29" text-anchor="middle" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="14" font-weight="500">文件校验值</text>
+  <svg x="20" y="9" width="18" height="18" viewBox="0 0 24 24">
+    <path fill="#27845e" d="M12 1 21 4v7q0 7-9 12-9-5-9-12V4Z"/>
+    <path fill="#40a578" d="M12 1v22q-9-5-9-12V4Z"/>
+    <path stroke="white" stroke-width="2.4" fill="none" d="m7 11 3.5 3.5 6.5-7"/>
+  </svg>
+  <text x="46" y="23" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="14">文件校验值</text>
 </svg>
