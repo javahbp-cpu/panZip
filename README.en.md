@@ -43,111 +43,61 @@
 
 </details>
 
-<a id="compare"></a>
-
-## What changed between two archives?
-
-Last week's warehouse report came as a ZIP. This week's is a 7Z. Open **工具 → 对比压缩包** and drag the two files into the old and new slots. The list shows additions, changes and deletions.
-
-![Comparing two weekly reports, with one new file, three edits and one deletion](./assets/panzip-compare.png)
-
-Click **提取新增和修改** to save the four new or edited spreadsheets in a separate folder. The original files stay in place.
-
-<details>
-<summary>How does panZip compare files?</summary>
-
-It compares paths, file sizes and CRCs. It ignores timestamps, comments and empty folders. Nonempty files of the same size without a usable checksum are marked for review and excluded from automatic extraction.
-
-</details>
-
-<a id="windows-setup"></a>
-
-## Install and uninstall on Windows
-
-Double-click [panZip-3.5.4-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip-3.5.4-x64-Setup.exe) to run the Chinese-language setup wizard. It installs for the current user under `%LOCALAPPDATA%\Programs\panZip` by default, with no admin rights required. Launch panZip from the Start menu and uninstall it from Windows **Installed apps**.
-
-The installer has no Authenticode signature, so Windows may show an unknown publisher. Run `Get-FileHash .\panZip-3.5.4-x64-Setup.exe -Algorithm SHA256` and compare with the checksum on the [installer release page](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4) before running it.
-
-**Updated in 3.5.4**　The help guide now answers common questions step by step. Open **工具 → 使用说明** and search for **断点续解** to learn how to resume a ZIP extraction. [View screenshot](./assets/panzip-help.png)
-
-**Open archives by double-clicking**　Choose **去设置** on first launch to set panZip as the default for ZIP, RAR or 7Z in Windows. You can also do this later under **工具 → 文件关联**.
-
-Updating from 3.5.0 also brings libdeflate 1.27 and the [decoder sandbox](#windows-decoder-sandbox) on Windows 10 and 11. Windows 7 SP1, 8 and 8.1 use compatibility mode without sandbox protection.
-
-**Drag to extract**　Drag files from an archive to your desktop or a folder and release the mouse to start extraction.
-
-<details>
-<summary>Fixes and tips for the 3.4 series</summary>
-
-**Fixed in 3.4.6**　You can use ordinary Windows paths to open, extract, resume or create ZIP archives in deeply nested folders. When you keep both copies of a long filename, rename an entry or save edited text, panZip leaves room for numbering and backup extensions. Existing backups stay intact.
-
-ZIP repair now keeps each recoverable file that passes its CRC check, even when several entries share a name. It numbers conflicting names and keeps folders such as `Docs` and `docs` separate. The repaired archive is saved as a new `.recover.zip` file. The original stays unchanged.
-
-**Name conflicts across formats since 3.4.5**　When a 7Z, RAR, TAR or compressed TAR archive contains both a file named `docs` and a folder named `docs/`, panZip now extracts both. It also keeps `Docs` and `docs` separate. Standard extraction numbers the later item, skipping names already in use. When you keep both copies of a long filename, panZip shortens the base name to fit the number and keeps extensions such as `.tar.gz` intact.
-
-panZip reads file lists directly from ZIPX, JAR, APK, XPI and CBZ archives that use Store or Deflate. If a confirmed update download is interrupted or incomplete, panZip retries once from the start. Separate messages identify incomplete downloads and SHA-256 mismatches.
-
-**ZIP extraction and setup checks since 3.4.4**　For ZIP archives, panZip has kept conflicting files and folders separate since 3.4.4. Chinese and multiline comments retain their text and line breaks. The installer and uninstaller check program files and Start menu shortcuts before making changes. If a file stays locked, close the program using it and try again.
-
-**Duplicate names since 3.4.3**　If a ZIP contains two copies of `report.txt`, selecting the second copy previews, extracts or drags out that copy. The `[#number]` beside a duplicate name is the original entry number and stays the same after sorting. Extracting both files keeps both copies and skips names already in use, such as `report (2).txt`. This works with stored and Deflate ZIP entries. If the compatibility engine cannot tell identical names apart, select the entire group or extract the whole archive.
-
-Large directories and compatibility formats open faster. If another application locks the archive while you edit text with `Ctrl + Enter`, panZip reopens the editor with your unsaved text. Copy it or retry after releasing the lock.
-
-**File operations since 3.4.2**　Reopen the archive if it was changed or replaced. Double-clicking `Docs` shows just that folder. Typing a search still covers the entire archive. Sorting and closing a preview preserve your selection. Use `F2` to change just the case of a name.
-
-**Editing safeguards since 3.4.1**　Dragging out, deleting and renaming entries match paths by case. Before replacing the archive, panZip checks its full entry list and the sizes and available CRCs of untouched entries. If an older version dropped files during an edit, copy the `.bak` file beside the archive, remove the `.bak` extension from the copy and check its contents.
-
-The compatibility engine handles long lists of paths when packing, extracting or deleting files. Comparing large archives also takes less time and memory.
-
-**Protections introduced in 3.4.0**　For a name like `invoice.pdf.exe`, panZip highlights `.exe` and asks you to confirm before extraction. Windows decoder processes share a memory budget. panZip checks free disk space during extraction and restricts access to temporary copies used for editing and drag-out.
-
-Files extracted to NTFS inherit the archive’s Mark of the Web, including any download URL stored in `Zone.Identifier`. This also applies to Explorer commands, split archives, resumed ZIP extraction and repaired ZIPs. FAT32 and exFAT cannot store the stream.
-
-</details>
-
-**Upgrading with the installer**
-
-Close all panZip windows, install into the same folder, then launch panZip once from the Start menu to refresh an enabled Explorer menu. If Open With still points to another copy of panZip, use **工具 → 文件关联** to change it.
-
-Installers from 3.3.3 onward check the registered version and the installed executable before writing files. You can reinstall the same version. Older installers lack downgrade protection. For the portable edition, close panZip and replace the copy of `panZip.exe` you use with [version 3.5.4](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe).
-
 <a id="quick-start"></a>
 
-## Open ZIP, RAR and 7Z files
+## <img src="./assets/sections/start.svg" width="26" height="26" align="absmiddle" alt=""> Quick start
 
-Launch panZip from the Start menu or run the portable [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe), then drop an archive into the window. Press `Ctrl + F` to find a file or `F4` to preview an image or text.
+Drop a ZIP, RAR or 7Z into panZip. To extract just a few files, select them and drag them to a folder or the desktop. Extraction starts when you release the mouse.
 
-To extract a few files, drag them to a folder in File Explorer and release the mouse. Press `Esc` while dragging to cancel. After you release the mouse, you can still cancel in panZip while it prepares temporary copies. Large files need extra disk space for those copies.
-
-For large ZIP, 7Z and RAR archives, scroll and search the first entries while the rest load. Once the full list is ready, search results update automatically and you can preview or extract files.
+| Task | Action |
+| --- | --- |
+| Find a file | Press <kbd>Ctrl</kbd> + <kbd>F</kbd> and type its name |
+| Preview an image or text | Double-click the file or press <kbd>F4</kbd> |
+| Extract everything | Choose **解压到** and check the destination and space required |
+| Extract several archives | Press <kbd>Ctrl</kbd> + <kbd>J</kbd>, add the archives, choose a folder and click **开始** |
+| Check for damage | Open the archive and press <kbd>F5</kbd> |
+| Scan for malware | Choose **病毒扫描** to scan the archive with Microsoft Defender |
 
 <details>
-<summary>Where will smart extraction put my files?</summary>
+<summary>How do I extract just the search results?</summary>
 
-A single image in `photos.zip` goes straight into the destination. Loose photos go into a new `photos` folder. Repeated outer folders such as `reports/reports/` collapse into one when there are no other files at the outer level. To keep the original layout, choose **解压到同名文件夹** in Explorer.
+Search filters the list. **解压到** still extracts the whole archive. Select the files you want, then right-click and choose **解压选中项** or drag them out.
 
-For output of 2 GiB or more, panZip can suggest a separate drive with enough space. You choose the destination. The main window and common dialogs follow the Windows theme and display scaling.
+Press <kbd>Esc</kbd> while dragging to cancel. After you release the mouse, you can still click **取消** while panZip prepares temporary copies. Large files need extra disk space.
 
-![Viewing a 7Z archive of spreadsheets in panZip](./assets/panzip-7z.png)
+You can search the first entries while a large archive loads. Once the list is complete, the results refresh and you can preview or extract files.
 
 </details>
 
-| Task | What to do |
-| --- | --- |
-| Open archives by double-clicking | Choose **工具 → 文件关联** and set defaults in Windows |
-| Extract everything | Choose **解压到** and check the output location and required space |
-| Extract multiple archives | Drop them into the window or use the Explorer context menu |
-| Create ZIP, 7Z or TAR.GZ | Press `Ctrl + N`, add files and choose a format |
-| Check an archive for damage | Select **检查完整性** or press `F5` |
-| Scan for malware | Select **病毒扫描** to scan the archive with Microsoft Defender. **工具 → 扫描后解压** also scans the extracted files |
+<details>
+<summary>Where can I find a command?</summary>
+
+Open **工具 → 使用说明** and search for a keyword such as **密码** (password) or **分卷** (split volumes). The [full guide](./使用说明.txt) and Windows interface are in Chinese.
+
+<p align="center"><img src="./assets/panzip-help.png" width="680" alt="The help window with its searchable list of topics"></p>
+
+</details>
 
 <a id="batch"></a>
 
-### Batch extraction from Windows Explorer
+## <img src="./assets/sections/menu.svg" width="26" height="26" align="absmiddle" alt=""> Extract from File Explorer
 
-Run panZip once to enable the menu for your Windows account. Select the archives, press `Shift + F10` and choose **panZip → 解压到同名文件夹**. Each archive goes into its own folder. The progress window closes when the job finishes.
+Open panZip once. Select multiple archives in Explorer, press <kbd>Shift</kbd> + <kbd>F10</kbd> and choose **panZip → 解压到同名文件夹**. Each archive gets its own folder. The progress window closes when extraction finishes.
 
-On Windows 11, right-click and choose **Show more options**. Windows 10 shows panZip in the classic menu. File associations stay as they were.
+On Windows 11, right-click and choose **Show more options**. On Windows 10, look for panZip directly in the context menu.
+
+<details>
+<summary>Which extraction option should I use for photos.zip?</summary>
+
+| Explorer command | What you get on the desktop |
+| --- | --- |
+| 解压到当前文件夹 | The files and folders go straight onto the desktop |
+| 解压到同名文件夹 | Everything goes inside a new **photos** folder |
+| 智能解压 | A single photo goes on the desktop. Several loose photos go into a **photos** folder |
+
+Smart extraction also shortens `photos/photos/group.jpg` to `photos/group.jpg` if the outer folder contains nothing else.
+
+</details>
 
 <details>
 <summary>Customize the Explorer menu</summary>
@@ -158,11 +108,24 @@ Open **工具 → 自定义右键菜单**, uncheck commands you rarely use and m
 
 </details>
 
+<details>
+<summary>Missing Explorer menu or unresponsive command?</summary>
+
+1. Open **工具 → 右键菜单诊断** and click **开始复现**.
+2. Select a local ZIP in Explorer, press <kbd>Shift</kbd> + <kbd>F10</kbd> and wait a second. If panZip appears, expand it and try the failing command.
+3. Return to panZip and click **结束复现**. Check whether Explorer showed the menu, called the extension and launched the command.
+
+**导入火绒日志** accepts Huorong CSV, TSV and field-based logs up to 8 MiB. Choose **复制报告** to copy a local report. Logs stay on your PC.
+
+Use **菜单设置** to make changes. If files are missing, choose **修复**. If Shift + F10 still shows no panZip entry, choose **切换兼容菜单** for a fixed menu that works with one file or folder at a time. Switch back for multiple selections and custom commands. If you remove the menu, it stays off across updates.
+
+</details>
+
 <a id="extract"></a>
 
 ### Extracted to the wrong folder?
 
-Press **`Ctrl + Z`** in the main window and check the archive and destination before confirming. Undo deletes unchanged files from the last recorded extraction. It keeps files you have edited and folders that still contain files.
+Press <kbd>Ctrl</kbd> + <kbd>Z</kbd> in the main window and check the archive and destination before confirming. Undo permanently deletes unchanged files from the last recorded extraction. It keeps files you have edited and folders that still contain files.
 
 <details>
 <summary>What happens if a file already exists?</summary>
@@ -175,49 +138,83 @@ Only the most recent eligible extraction on a local fixed drive is recorded. A b
 
 </details>
 
-<a id="search"></a>
+<a id="resume"></a>
 
-## Search across archives
+## <img src="./assets/sections/resume.svg" width="26" height="26" align="absmiddle" alt=""> Resume an interrupted ZIP extraction
 
-Press **`Ctrl + Shift + F`**, choose a folder and enter part of a filename. Here, one search finds five spreadsheets in a ZIP, a 7Z and a TAR.GZ.
+**Use the same ZIP and destination.** If you chose `D:\Photos` last time, choose it again. Leave the original archive in place.
 
-![File search results across three archives using the local index](./assets/panzip-search.png)
-
-If you search the same folder often, enable **保存文件名索引**. The next search only rereads changed or unindexed archives. Windows encrypts the index for your account. Choose **清除索引** to remove it.
+- **Main window or Explorer** — Repeat the original extraction command. When extracting an entire supported, unencrypted ZIP, panZip saves progress if the archive or its contents total at least 2 GiB.
+- **Task window** — Press <kbd>Ctrl</kbd> + <kbd>J</kbd>, add the same ZIP, leave **ZIP 断点续解** checked, select the original destination and click **开始**. This also works for smaller ZIPs.
 
 <details>
-<summary>Search by a phrase inside a text file</summary>
+<summary>What gets skipped? Can I delete the .partial folder?</summary>
 
-Switch to **文本内容**, type a phrase, then double-click a match to preview it. **提取到** extracts just the selected file.
+panZip skips complete files that pass verification. For a partially written file, it checks the existing data and writes from the first missing or mismatched block.
 
-![Finding delivery dates in CSV files inside archives](./assets/panzip-text-search.png)
+The `.panZip-*.partial` folder holds your progress. Keep it until extraction finishes and panZip removes it. To abandon the job, stop it first, then delete its progress folder.
 
-Text search covers TXT, log, CSV and common source files up to 2 MiB each. It skips encrypted content, Office documents, PDFs, images and nested archives. The filename index covers only the last folder, is limited to 32 MiB and excludes file contents, encrypted archives and split volumes.
+Selected files, scan-before-extract and compatibility mode do not save progress. You can pause a native 7Z job, but it starts over after you exit. A failed archive won't stop a batch. Choose **重试失败项** to retry only the failed jobs.
+
+<p align="center"><img src="./assets/panzip-tasks.png" width="720" alt="Monitoring a batch in the task window"></p>
 
 </details>
 
-<a id="resume"></a>
+<a id="search"></a>
 
-## Resume an interrupted ZIP extraction
+## <img src="./assets/sections/search.svg" width="26" height="26" align="absmiddle" alt=""> Search across archives
 
-When extracting an entire supported ZIP from the main window or Explorer, panZip saves progress if the archive or its contents total at least 2 GiB. **Repeat the same action with the original archive and destination.** Verified files are skipped. For a partially written large file, panZip decodes and compares the existing data, then writes from the first mismatched or missing block.
+Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd>, choose a folder and type part of a filename. Double-click an image or text file to preview it. Select **提取到** to extract just that file.
+
+<p align="center"><img src="./assets/panzip-search.png" width="720" alt="Five matches across ZIP, 7Z and TAR.GZ archives"></p>
 
 <details>
-<summary>Small archives, batch jobs and partial files</summary>
+<summary>Search for a phrase inside a file</summary>
 
-Press `Ctrl + J` and leave **ZIP 断点续解** checked. Add the archive again, choose the original destination and click **开始**. A failed job does not stop the queue. Click **重试失败项** to retry failed archives.
+Switch **文件名** (filename) to **文本内容** (contents) and enter a phrase. Text search covers TXT, logs, CSV and common source files up to 2 MiB each.
 
-![Batch extraction queue containing ZIP, 7Z and TAR.GZ files](./assets/panzip-tasks.png)
+<p align="center"><img src="./assets/panzip-text-search.png" width="720" alt="Searching CSV files for a delivery date"></p>
 
-Resume works with ordinary unencrypted ZIPs. The `.panZip-*.partial` folder is removed on success. Selected-file extraction, scan-before-extract and compatibility mode do not save progress. You can pause a native 7Z job, but closing the app discards its progress.
+Search skips encrypted content, Word documents, PDFs, images and archives inside another archive.
+
+</details>
+
+<details>
+<summary>Speed up repeat searches</summary>
+
+Enable **保存文件名索引** to reread only changed or unindexed archives next time. Windows encrypts the index for your account. It covers the last folder only, is limited to 32 MiB and excludes file contents, encrypted archives and split volumes. **清除索引** removes it.
+
+</details>
+
+<a id="compare"></a>
+
+## <img src="./assets/sections/compare.svg" width="26" height="26" align="absmiddle" alt=""> Compare two archives
+
+Last week's report was a ZIP and this week's is a 7Z. Open **工具 → 对比压缩包**, drag the archives into **旧版** (old) and **新版** (new), then click **对比**.
+
+<p align="center"><img src="./assets/panzip-compare.png" width="720" alt="One file added, three modified and one removed"></p>
+
+Choose **提取新增和修改** to extract the four new or updated spreadsheets into a separate folder. The originals stay in place.
+
+<details>
+<summary>How does panZip compare files?</summary>
+
+It compares paths, file sizes and CRCs. It ignores timestamps, comments and empty folders. Nonempty files of the same size without a usable checksum are marked for review and excluded from automatic extraction.
 
 </details>
 
 <a id="pack"></a>
 
-## Create an archive
+## <img src="./assets/sections/pack.svg" width="26" height="26" align="absmiddle" alt=""> Create an archive
 
-Drop files into the new archive dialog to combine them. Check **分别压缩** for a separate archive per file. For a `.tar.gz` file, you can also right-click a folder and choose **panZip → 压缩为 TAR.GZ**.
+Press <kbd>Ctrl</kbd> + <kbd>N</kbd> to select files or drag a folder into the window. Pick a format and destination, then click **开始压缩**.
+
+| Goal | Setting |
+| --- | --- |
+| One archive per folder | Select several folders and check **分别压缩** |
+| Create a TAR.GZ | Right-click a folder and choose **panZip → 压缩为 TAR.GZ** |
+| Use a Chinese password or hide filenames | Choose 7Z, open **密码与分卷** and check **加密** |
+| Split an archive | Choose ZIP or 7Z and enter the size per part in MiB under **分卷大小** |
 
 <details>
 <summary>Compression levels, encryption and split archives</summary>
@@ -226,31 +223,35 @@ Drop files into the new archive dialog to combine them. Check **分别压缩** f
 
 - Choose **采用推荐** to try suggested settings. You can save your preferred format and compression level.
 - For ZIP or 7Z, expand **密码与分卷** to set a password or volume size. ZIP supports AES-256. 7Z can also encrypt filenames.
-- In an unencrypted ZIP, ZIPX or 7Z, press `F2` to rename files or `Ctrl + Enter` to edit UTF-8 text. The app backs up the original archive before writing changes.
+- In an unencrypted ZIP, ZIPX or 7Z, press <kbd>F2</kbd> to rename files or <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to edit UTF-8 text. The original archive is saved as a backup.
 
 </details>
 
 <a id="benchmark"></a>
 
-## Benchmarks
+## <img src="./assets/sections/speed.svg" width="26" height="26" align="absmiddle" alt=""> Benchmarks
 
-### Browsing and extracting large archives in panZip 3.3.0
+| Test | Earlier version | Later version |
+| --- | ---: | ---: |
+| First visible filenames in a 200,000-entry ZIP | 3.2.1<br>103&nbsp;ms | 3.3.0<br>**10.5&nbsp;ms** |
+| Extract 256 files in 16 independent 7Z groups | 3.0.1<br>431&nbsp;ms | 3.1.0<br>**163&nbsp;ms** |
 
-With the main window open, the first screen of a ZIP with 200,000 entries was readable in **10.5 ms**, down from 103 ms. These are medians from six runs per version.
+Each result is the median of six runs per version. The ZIP test starts with the window already open. The 7Z test measures full extraction. Files within a solid group still decode in order.
 
-Extractions of at least 2 GiB each in separate windows take turns writing to the same local drive. Jobs targeting different drives can run together. panZip briefly slows writes when SSD reads repeatedly take longer than usual.
-
-[Same-drive, separate-drive and 20 GiB ZIP results](./benchmarks/README.md#scheduling)
-
-### ZIP and 7Z results for panZip 3.1.0
-
-The same 256 files took **163 ms** to extract in 3.1.0, down from 431 ms in 3.0.1, when the 7Z archive used 16 independent groups. These are medians over six runs. Files in a single solid group still decode in order.
-
-[![Time to compress and extract files with panZip 3.1.0, Bandizip, 7-Zip and WinRAR](./assets/benchmark-en.svg)](./benchmarks/README.md)
+<p align="center"><a href="./benchmarks/README.md"><img src="./assets/benchmark-en.svg" width="720" alt="Time to compress and extract files with panZip 3.1.0, Bandizip, 7-Zip and WinRAR"></a></p>
 
 The chart uses each tool’s first timed run on the same PC and samples. [All four 20.15 GiB ZIP64 runs, disk latency and raw results](./benchmarks/README.md)
 
-## Archive support
+<details>
+<summary>Why does a second large extraction wait?</summary>
+
+If each window needs to write at least 2 GiB to the same identified local drive, the second job waits. Separate drives can write concurrently. panZip temporarily slows writes when an SSD repeatedly takes longer to serve reads.
+
+For output of 2 GiB or more, panZip can suggest another physical drive with enough room. [Same-drive, separate-drive and 20 GiB ZIP tests](./benchmarks/README.md#scheduling)
+
+</details>
+
+## <img src="./assets/sections/formats.svg" width="26" height="26" align="absmiddle" alt=""> Archive support
 
 | Action | Common formats |
 | --- | --- |
@@ -273,7 +274,14 @@ Encryption, split archives, some codecs and editing operations use bundled compa
 
 </details>
 
-## Extraction questions
+## <img src="./assets/sections/feedback.svg" width="26" height="26" align="absmiddle" alt=""> Extraction questions
+
+<details>
+<summary>Can I scan files before extracting them?</summary>
+
+Open **工具 → 扫描后解压**. Microsoft Defender checks the archive and the temporary files before panZip moves them to your destination. If the scan fails, panZip stops before moving the files.
+
+</details>
 
 <details>
 <summary>Which part of a split archive should I open?</summary>
@@ -299,16 +307,32 @@ The ZIP extractor can process multiple files in parallel. It cannot split a sing
 <details>
 <summary>What if a ZIP file fails to extract?</summary>
 
-Press `F5` to check the archive. Try **工具 → 兼容模式解压** for compatibility issues. If the ZIP is damaged, download it again if possible. Otherwise, **工具 → 修复 ZIP** can save recoverable files to a new archive. It requires readable file headers and a CRC for each unencrypted Store or Deflate entry. It skips files that fail verification and cannot reconstruct missing data.
+If the archive opens, press <kbd>F5</kbd> to check its integrity. Try **工具 → 兼容模式解压** for compatibility issues. If the ZIP is damaged, download it again if possible. Otherwise, **工具 → 修复 ZIP** can save recoverable files to a new archive. It requires readable file headers and a CRC for each unencrypted Store or Deflate entry. It skips files that fail verification and cannot reconstruct missing data.
 
 </details>
 
-## Downloads and updates
+<a id="windows-setup"></a>
+
+## <img src="./assets/sections/setup.svg" width="26" height="26" align="absmiddle" alt=""> Install and uninstall on Windows
+
+Windows 10 or 11 x64 is recommended. Both editions use the same executable and run without administrator rights.
+
+- **[Installer](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip-3.5.4-x64-Setup.exe)** — Run setup and open panZip from Start. The default location is `%LOCALAPPDATA%\Programs\panZip`.
+- **[Portable](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe)** — Save `panZip.exe` in a folder you keep and double-click it.
+
+Neither download has an Authenticode signature. Use the steps below to verify your download before you run it.
+
+<details>
+<summary>How do I remove panZip?</summary>
+
+For the installer, select panZip in Windows **Installed apps**. For the portable edition, open **工具 → 资源管理器右键菜单**, remove the menu if enabled, close panZip and delete the EXE. [Settings and cleanup](./PRIVACY.md)
+
+</details>
 
 <details>
 <summary>Why does Windows show an unknown publisher?</summary>
 
-The installer and portable EXE have no Authenticode signature. Run the command for your download in PowerShell and compare its SHA-256 with the matching file on the [Windows release page](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4). If the values differ, do not run the file.
+Run the command for your download in PowerShell and compare its SHA-256 with the matching file on the [Windows release page](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4). If the values differ, do not run the file.
 
 ```powershell
 Get-FileHash ./panZip-3.5.4-x64-Setup.exe -Algorithm SHA256
@@ -318,21 +342,48 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 </details>
 
 <details>
-<summary>How do I manage automatic updates?</summary>
+<summary>Make panZip the default for ZIP, RAR or 7Z</summary>
 
-By default, panZip checks GitHub when you open the main window and every 30 minutes after that. Starting with 3.0.1, the prompt shows what changed and how big the download is. Choose **下载更新** to start the download.
+Select **去设置** on first launch or **工具 → 文件关联** later. Choose panZip for each extension in Windows settings. Repeat this step if you move the portable EXE.
 
-Starting with 3.1.1, the status bar shows download speed alongside progress and the estimated time left. panZip starts timing when data arrives, so the estimate excludes connection time.
+</details>
 
-Once you see **已验证**, close all panZip windows. If the file is in use, close the program using it and click **Retry**. The next time you open the same EXE, the status bar shows the new version and one highlight. To read the full summary offline, open **工具 → 关于 panZip**.
+<details>
+<summary>Which versions of Windows are supported?</summary>
 
-**暂不更新** skips reminders for that version. To reconsider, use **工具 → 检查更新**. Turn scheduled checks off under **工具 → 自动检查更新**. Explorer compression and extraction jobs and command-line tasks skip these checks.
+3.5.4 passes static import checks for Windows 7 SP1 x64. It has not been tested on actual legacy systems. Decoders on Windows 7 SP1, 8 and 8.1 run with your user permissions. Only open trusted archives there. Older systems need TLS 1.2 for updates. Creating ISO files requires a system `tar.exe` with ISO 9660 support.
 
-Starting with 3.3.2, a manual check shows the installed version and the update channel version when no update is available.
+</details>
 
-After an in-app update, the success message takes priority. If Open With still points to another copy, panZip reminds you on your next normal launch.
+<a id="updates"></a>
 
-The updater checks a signed manifest, version, size and SHA-256 before installing. The app uses the current Windows account's proxy settings.
+## <img src="./assets/sections/update.svg" width="26" height="26" align="absmiddle" alt=""> Downloads and updates
+
+1. Open **工具 → 检查更新**. Review the changes and download size, then select **下载更新**.
+2. Wait for **新版已就绪** or **已验证** in the status bar. Close **all** panZip windows.
+3. Reopen the same copy and check **工具 → 关于 panZip** for the version and release notes.
+
+<details>
+<summary>Still seeing the old version?</summary>
+
+If Windows says the file is in use, close the program using it and choose **重试**. If you have copies in Downloads and the Start menu, check each version. If double-clicking an archive opens the older copy, set the default again under **工具 → 文件关联** in the newer copy.
+
+Updates require write access to the program folder and HTTPS access to GitHub. panZip uses the current account's proxy settings. It checks the signed manifest, version, size and SHA-256 before installation. An interrupted download or failed verification leaves the original copy in place.
+
+**Upgrading with the installer**
+
+Close all panZip windows, install into the same folder, then launch panZip once from the Start menu to refresh an enabled Explorer menu. If Open With still points to another copy of panZip, use **工具 → 文件关联** to change it.
+
+Installers from 3.3.3 onward check the registered version and the installed executable before writing files. You can reinstall the same version. Older installers lack downgrade protection. For the portable edition, close panZip and replace the copy of `panZip.exe` you use with [version 3.5.4](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe).
+
+</details>
+
+<details>
+<summary>Change update reminders</summary>
+
+panZip checks when the main window opens and every 30 minutes after that. Choose **暂不更新** to skip this version or uncheck **工具 → 自动检查更新** to stop scheduled checks. Explorer and command-line jobs skip update checks.
+
+You can still check manually. If no update is available, the dialog lists your version and the channel version. When a download begins receiving data, the status bar shows speed and estimated time left.
 
 </details>
 
@@ -348,21 +399,36 @@ Yes. Select **工具 → 检查更新**. Once the update is ready, close all pan
 
 </details>
 
-<details>
-<summary>How do I diagnose a missing Explorer menu?</summary>
+<a id="linux"></a>
 
-If the menu is missing or a command fails, open **工具 → 右键菜单诊断**. Choose **开始复现**, select one local ZIP in Explorer and press `Shift + F10`. Leave the menu open for a second. Expand panZip if it appears, then choose **结束复现**. The report separates Explorer calls, detection of the classic menu entry and the result of launching a command. **导入火绒日志** accepts common CSV, TSV and field-based text exports up to 8 MiB. Choose **复制报告** to copy the local report. No logs are uploaded.
+## <img src="./assets/sections/linux.svg" width="26" height="26" align="absmiddle" alt=""> Linux desktop preview 1.5.1
 
-Use **菜单设置** to make changes. If files are missing, choose **修复**. If Shift + F10 still shows no panZip entry, choose **切换兼容菜单** for a fixed menu that works with one file or folder at a time. Switch back for multiple selections and custom commands. If you remove the menu, it stays off across updates.
+Run `uname -m` to find your processor architecture. DEB and RPM packages include DDE and Peony 3 integration. For a local copy, unpack the tarball and run `./panzip` in its panZip folder. All three packages require Qt 5 Widgets, libarchive and a compatible libzip.
 
-</details>
+<p>
+  <strong>Intel / AMD · x86_64</strong><br>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-amd64.deb"><img src="./assets/buttons/deb.svg" width="68" height="28" alt="x86_64 DEB"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-amd64.rpm"><img src="./assets/buttons/rpm.svg" width="68" height="28" alt="x86_64 RPM"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-amd64.tar.gz"><img src="./assets/buttons/tar.svg" width="68" height="28" alt="x86_64 tar.gz"></a>
+</p>
 
-<details>
-<summary>Which versions of Windows are supported?</summary>
+<p>
+  <strong>ARM64 · aarch64</strong><br>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-arm64.deb"><img src="./assets/buttons/deb.svg" width="68" height="28" alt="ARM64 DEB"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-arm64.rpm"><img src="./assets/buttons/rpm.svg" width="68" height="28" alt="ARM64 RPM"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-arm64.tar.gz"><img src="./assets/buttons/tar.svg" width="68" height="28" alt="ARM64 tar.gz"></a>
+</p>
 
-3.5.4 passes static import checks for Windows 7 SP1 x64. It has not been tested on actual legacy systems. Decoders on Windows 7 SP1, 8 and 8.1 run with your user permissions. Only open trusted archives there. Older systems need TLS 1.2 for updates. Creating ISO files requires a system `tar.exe` with ISO 9660 support.
+<p>
+  <strong>LoongArch64 · loongarch64 (new ABI)</strong><br>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-loong64.deb"><img src="./assets/buttons/deb.svg" width="68" height="28" alt="LoongArch64 DEB"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-loong64.rpm"><img src="./assets/buttons/rpm.svg" width="68" height="28" alt="LoongArch64 RPM"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-loong64.tar.gz"><img src="./assets/buttons/tar.svg" width="68" height="28" alt="LoongArch64 tar.gz"></a>
+</p>
 
-</details>
+This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction and AES-256 ZIP creation. It uses libarchive for 7Z and has no automatic updater. [Library versions and Linux build instructions in Chinese](./linux/README.md)
+
+## <img src="./assets/sections/build.svg" width="26" height="26" align="absmiddle" alt=""> Build and test
 
 <details>
 <summary>Command line</summary>
@@ -381,23 +447,10 @@ Use **菜单设置** to make changes. If files are missing, choose **修复**. I
 
 </details>
 
-<a id="linux"></a>
+<a id="windows-decoder-sandbox"></a>
 
-## Linux desktop preview 1.5.1
-
-Use `uname -m` to choose a build. DEB and RPM packages include DDE and Peony 3 integration. For a local copy, unpack the tarball and run `./panzip` in its panZip folder. All three packages require Qt 5 Widgets, libarchive and a compatible libzip.
-
-| CPU | DEB | RPM | Portable |
-| --- | --- | --- | --- |
-| Intel / AMD x86_64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-amd64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-amd64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-amd64.tar.gz) |
-| ARM64 | [DEB](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-arm64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-arm64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-arm64.tar.gz) |
-| LoongArch64 (new ABI) | [DEB](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-loong64.deb) | [RPM](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-loong64.rpm) | [tar.gz](https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-loong64.tar.gz) |
-
-This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction and AES-256 ZIP creation. It uses libarchive for 7Z and has no automatic updater. [Library versions and Linux build instructions in Chinese](./linux/README.md)
-
-## Build and test
-
-### Windows decoder sandbox
+<details>
+<summary>Windows decoder sandbox</summary>
 
 3.5.4 includes libdeflate 1.27. Only Windows 7 SP1, 8 and 8.1 use compatibility mode without sandbox protection. The window title shows the warning and the app asks before decoding for the first time in each session. Command-line tasks warn on standard error.
 
@@ -406,6 +459,8 @@ On Windows 10 and 11, extraction, testing, resume, ZIP recovery and the decoding
 - Native decoders request handles by volume and entry number. The parent supplies read-only inputs and selected staging files, then handles naming, overwrite decisions and Mark of the Web.
 - The 7-Zip compatibility engine needs paths. The parent copies the required components and archive volumes to a temporary volume that supports Windows ACLs. Allow extra space for temporary output. After the engine exits, the parent checks the selection and copies regular files back.
 - The window, some directory parsers, archive creation and publication run as the current user. Check the source before opening extracted programs or documents.
+
+</details>
 
 <details>
 <summary>Build and test the Windows executable</summary>
@@ -480,18 +535,56 @@ Use a seekable binary stream with `inspect` and a callback with `extract`. The d
 
 </details>
 
-## Release information
+<details>
+<summary>Fixes and tips for the 3.4 series</summary>
 
-[Code signing policy](./CODE_SIGNING.md) · [Privacy and removal](./PRIVACY.md) · [Windows builds](https://github.com/javahbp-cpu/panZip/actions/workflows/windows.yml)
+**Fixed in 3.4.6**　You can use ordinary Windows paths to open, extract, resume or create ZIP archives in deeply nested folders. When you keep both copies of a long filename, rename an entry or save edited text, panZip leaves room for numbering and backup extensions. Existing backups stay intact.
 
-## License
+ZIP repair now keeps each recoverable file that passes its CRC check, even when several entries share a name. It numbers conflicting names and keeps folders such as `Docs` and `docs` separate. The repaired archive is saved as a new `.recover.zip` file. The original stays unchanged.
+
+**Name conflicts across formats since 3.4.5**　When a 7Z, RAR, TAR or compressed TAR archive contains both a file named `docs` and a folder named `docs/`, panZip now extracts both. It also keeps `Docs` and `docs` separate. Standard extraction numbers the later item, skipping names already in use. When you keep both copies of a long filename, panZip shortens the base name to fit the number and keeps extensions such as `.tar.gz` intact.
+
+panZip reads file lists directly from ZIPX, JAR, APK, XPI and CBZ archives that use Store or Deflate. If a confirmed update download is interrupted or incomplete, panZip retries once from the start. Separate messages identify incomplete downloads and SHA-256 mismatches.
+
+**ZIP extraction and setup checks since 3.4.4**　For ZIP archives, panZip has kept conflicting files and folders separate since 3.4.4. Chinese and multiline comments retain their text and line breaks. The installer and uninstaller check program files and Start menu shortcuts before making changes. If a file stays locked, close the program using it and try again.
+
+**Duplicate names since 3.4.3**　If a ZIP contains two copies of `report.txt`, selecting the second copy previews, extracts or drags out that copy. The `[#number]` beside a duplicate name is the original entry number and stays the same after sorting. Extracting both files keeps both copies and skips names already in use, such as `report (2).txt`. This works with stored and Deflate ZIP entries. If the compatibility engine cannot tell identical names apart, select the entire group or extract the whole archive.
+
+Large directories and compatibility formats open faster. If another application locks the archive while you edit text with `Ctrl + Enter`, panZip reopens the editor with your unsaved text. Copy it or retry after releasing the lock.
+
+**File operations since 3.4.2**　Reopen the archive if it was changed or replaced. Double-clicking `Docs` shows just that folder. Typing a search still covers the entire archive. Sorting and closing a preview preserve your selection. Use `F2` to change just the case of a name.
+
+**Editing safeguards since 3.4.1**　Dragging out, deleting and renaming entries match paths by case. Before replacing the archive, panZip checks its full entry list and the sizes and available CRCs of untouched entries. If an older version dropped files during an edit, copy the `.bak` file beside the archive, remove the `.bak` extension from the copy and check its contents.
+
+The compatibility engine handles long lists of paths when packing, extracting or deleting files. Comparing large archives also takes less time and memory.
+
+**Protections introduced in 3.4.0**　For a name like `invoice.pdf.exe`, panZip highlights `.exe` and asks you to confirm before extraction. Windows decoder processes share a memory budget. panZip checks free disk space during extraction and restricts access to temporary copies used for editing and drag-out.
+
+Files extracted to NTFS inherit the archive’s Mark of the Web, including any download URL stored in `Zone.Identifier`. This also applies to Explorer commands, split archives, resumed ZIP extraction and repaired ZIPs. FAT32 and exFAT cannot store the stream.
+
+</details>
+
+## <img src="./assets/sections/verify.svg" width="26" height="26" align="absmiddle" alt=""> Release information
+
+- [Code signing policy](./CODE_SIGNING.md)
+- [Privacy and removal](./PRIVACY.md)
+- [Windows builds](https://github.com/javahbp-cpu/panZip/actions/workflows/windows.yml)
+
+## <img src="./assets/sections/license.svg" width="26" height="26" align="absmiddle" alt=""> License
 
 panZip's own code is licensed under the [GNU General Public License, version 3 only](./LICENSE) (`GPL-3.0-only`). You may use and modify it, including for commercial purposes. When distributing original or modified versions, keep the license and copyright notices and provide corresponding source as required by GPLv3. You do not need to publish changes you make solely for your own use.
 
 Third-party components retain their own license terms. The 7-Zip components bundled with panZip for Windows use LGPL and BSD licenses.
 
-## Third-party components
+<details>
+<summary>Third-party components</summary>
 
-[7-Zip 26.06](https://github.com/ip7z/7zip) · [libdeflate 1.27](https://github.com/ebiggers/libdeflate/releases/tag/v1.27) · [Brotli 1.2.1](https://github.com/google/brotli/releases/tag/v1.2.1) · [LZ4 1.12.0](https://github.com/lz4/lz4) · [yyjson 0.13.0](https://github.com/ibireme/yyjson)
+- [7-Zip 26.06](https://github.com/ip7z/7zip)
+- [libdeflate 1.27](https://github.com/ebiggers/libdeflate/releases/tag/v1.27)
+- [Brotli 1.2.1](https://github.com/google/brotli/releases/tag/v1.2.1)
+- [LZ4 1.12.0](https://github.com/lz4/lz4)
+- [yyjson 0.13.0](https://github.com/ibireme/yyjson)
 
 See **工具 → 第三方许可** for license notices. [Matching 7-Zip source archive](https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz).
+
+</details>
