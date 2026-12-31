@@ -29,7 +29,7 @@ function fixture() {
     }
   };
   const writes = [];
-  const state = { files, release, writes, target: null, copies: {}, commit: { sha }, push: true };
+  const state = { files, release, writes, target: null, copies: {}, commit: { sha }, userId: 1 };
   const http = async (url, { method, headers, body } = {}) => {
     const { host, pathname } = new URL(url);
     const name = pathname.split('/').at(-1);
@@ -42,9 +42,13 @@ function fixture() {
       return pathname.includes('/commits/') ? { sha } : release;
     }
     assert.equal(host, 'gitee.com');
+    if (pathname === '/api/v5/user') {
+      assert.equal(headers.Authorization, 'Bearer gitee');
+      return { id: state.userId };
+    }
     const path = pathname.slice('/api/v5/repos/hu_bao_pan/panZip'.length);
     if (!path || method) assert.equal(headers.Authorization, 'Bearer gitee');
-    if (!path) return { permissions: { push: state.push } };
+    if (!path) return { owner: { id: 1 } };
     if (path === '/commits/' + tag) return state.commit;
     if (path === '/releases/tags/' + tag) return state.target;
     if (path === '/releases/latest') return state.target?.prerelease === false ?
@@ -113,7 +117,7 @@ for (const [label, change, error] of [
   ['草稿', s => { s.release.draft = true; }, /正式版/],
   ['预发布', s => { s.release.prerelease = true; }, /正式版/],
   ['提交不一致', s => { s.commit.sha = 'b'.repeat(40); }, /标签提交/],
-  ['权限不足', s => { s.push = false; }, /写权限/],
+  ['非仓库所有者', s => { s.userId = 2; }, /所有者/],
   ['回退版本', s => { s.latest = 'v3.5.10'; }, /禁止回退/],
   ['缺少清单', s => { delete s.files['panZip.update']; }, /缺失/],
   ['篡改清单', s => { s.files['panZip.v2.update'][8] ^= 1; }, /签名无效/],

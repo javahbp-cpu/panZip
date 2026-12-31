@@ -113,9 +113,11 @@ export async function syncRelease({ tag, verifyOnly = true, token, githubToken,
   const { sha } = await gh('/commits/' + tag);
   check(/^[a-f0-9]{40}$/.test(sha), 'GitHub 标签无效');
   if (token) {
-    const repo = await http(gtApi, { headers: { Authorization: 'Bearer ' + token } });
-    check(repo.permissions?.push, 'GITEE_TOKEN 缺少目标仓库写权限');
-    console.log('Gitee 仓库写权限已确认');
+    const headers = { Authorization: 'Bearer ' + token };
+    const user = await http('https://gitee.com/api/v5/user', { headers });
+    const repo = await http(gtApi, { headers });
+    check(Number.isSafeInteger(user.id) && user.id === repo.owner?.id, 'GITEE_TOKEN 与目标仓库所有者不符');
+    console.log('Gitee 令牌身份和仓库所有者一致');
   }
 
   const files = new Map();
