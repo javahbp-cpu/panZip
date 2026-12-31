@@ -13,16 +13,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.5.1"><img src="https://img.shields.io/badge/installer-v3.5.1-blue" alt="Windows installer 3.5.1"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.2"><img src="https://img.shields.io/badge/installer-v3.5.2-blue" alt="Windows installer 3.5.2"></a>
   <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="Downloads of panZip.exe across releases, including updates"></a>
   <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.5.1/panZip-3.5.1-x64-Setup.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download the Windows x64 installer"></a><br>
-  Windows x64 · 2.92 MiB · Chinese UI · <a href="#windows-setup">Installation and removal</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.5.1">SHA-256 checksums</a>
-  <br><a href="https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.5.1/panZip.exe">Download portable panZip.exe 3.5.1</a> · <a href="./benchmarks/README.md#scheduling">Browsing and extraction benchmarks</a>
-  <br>Download 3.5.1 manually. The signed in-app update channel still offers 3.5.0.
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.2/panZip-3.5.2-x64-Setup.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download the Windows x64 installer"></a><br>
+  Windows x64 · 2.92 MiB · Chinese UI · <a href="#windows-setup">Installation and removal</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.2">SHA-256 checksums</a>
+  <br><a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.2/panZip.exe">Download portable panZip.exe 3.5.2</a> · <a href="./benchmarks/README.md#scheduling">Browsing and extraction benchmarks</a>
+  <br>Already using panZip? Select <strong>工具 → 检查更新</strong> to update.
 </p>
 
 <p align="center">
@@ -57,15 +57,15 @@ It compares paths, file sizes and CRCs. It ignores timestamps, comments and empt
 
 ## Install and uninstall on Windows
 
-Double-click [panZip-3.5.1-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.5.1/panZip-3.5.1-x64-Setup.exe) to run the Chinese-language setup wizard. It installs for the current user under `%LOCALAPPDATA%\Programs\panZip` by default, with no admin rights required. Launch panZip from the Start menu and uninstall it from Windows **Installed apps**.
+Double-click [panZip-3.5.2-x64-Setup.exe](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.2/panZip-3.5.2-x64-Setup.exe) to run the Chinese-language setup wizard. It installs for the current user under `%LOCALAPPDATA%\Programs\panZip` by default, with no admin rights required. Launch panZip from the Start menu and uninstall it from Windows **Installed apps**.
 
-The installer has no Authenticode signature, so Windows may show an unknown publisher. Run `Get-FileHash .\panZip-3.5.1-x64-Setup.exe -Algorithm SHA256` and compare with the checksum on the [installer release page](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.5.1) before running it.
+The installer has no Authenticode signature, so Windows may show an unknown publisher. Run `Get-FileHash .\panZip-3.5.2-x64-Setup.exe -Algorithm SHA256` and compare with the checksum on the [installer release page](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.2) before running it.
 
-**New in 3.5.1**　This release upgrades libdeflate to 1.27. On Windows 10 and 11, the [decoder sandbox](#windows-decoder-sandbox) restricts access to unrelated files, the registry and the network. Windows 7 SP1, 8 and 8.1 use compatibility mode without sandbox protection.
+**New in 3.5.2**　Choose **去设置** on first launch to set panZip as the default for ZIP, RAR or 7Z in Windows. Select **暂不设置** or close the prompt to dismiss it for good. You can always return to **工具 → 文件关联**.
 
-The [signed update channel](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.0) still offers 3.5.0. Download 3.5.1 manually. Automatic updates will not downgrade it.
+Updating from 3.5.0 also brings libdeflate 1.27 and the [decoder sandbox](#windows-decoder-sandbox) on Windows 10 and 11. Windows 7 SP1, 8 and 8.1 use compatibility mode without sandbox protection.
 
-**New in 3.5.0**　Drag files from an archive to your desktop or a folder and release the mouse to start extraction. The in-app update includes all fixes from 3.4.1 through 3.4.6.
+**Drag to extract**　Drag files from an archive to your desktop or a folder and release the mouse to start extraction.
 
 <details>
 <summary>Fixes and tips for the 3.4 series</summary>
@@ -100,13 +100,13 @@ Files extracted to NTFS inherit the archive’s Mark of the Web, including any d
 
 Close all panZip windows, install into the same folder, then launch panZip once from the Start menu to refresh an enabled Explorer menu. If Open With still points to another copy of panZip, use **工具 → 文件关联** to change it.
 
-Installers from 3.3.3 onward check the registered version and the installed executable before writing files. You can reinstall the same version. Older installers lack downgrade protection. For the portable edition, close panZip and replace the copy of `panZip.exe` you use with [version 3.5.1](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.5.1/panZip.exe).
+Installers from 3.3.3 onward check the registered version and the installed executable before writing files. You can reinstall the same version. Older installers lack downgrade protection. For the portable edition, close panZip and replace the copy of `panZip.exe` you use with [version 3.5.2](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.2/panZip.exe).
 
 <a id="quick-start"></a>
 
 ## Open ZIP, RAR and 7Z files
 
-Launch panZip from the Start menu or run the portable [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.5.1/panZip.exe), then drop an archive into the window. Press `Ctrl + F` to find a file or `F4` to preview an image or text.
+Launch panZip from the Start menu or run the portable [panZip.exe](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.2/panZip.exe), then drop an archive into the window. Press `Ctrl + F` to find a file or `F4` to preview an image or text.
 
 To extract a few files, drag them to a folder in File Explorer and release the mouse. Press `Esc` while dragging to cancel. After you release the mouse, you can still cancel in panZip while it prepares temporary copies. Large files need extra disk space for those copies.
 
@@ -298,10 +298,10 @@ Press `F5` to check the archive. Try **工具 → 兼容模式解压** for compa
 <details>
 <summary>Why does Windows show an unknown publisher?</summary>
 
-The installer and portable EXE have no Authenticode signature. Run the command for your download in PowerShell and compare its SHA-256 with the matching file on the [Windows release page](https://github.com/javahbp-cpu/panZip/releases/tag/installer-v3.5.1). If the values differ, do not run the file.
+The installer and portable EXE have no Authenticode signature. Run the command for your download in PowerShell and compare its SHA-256 with the matching file on the [Windows release page](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.2). If the values differ, do not run the file.
 
 ```powershell
-Get-FileHash ./panZip-3.5.1-x64-Setup.exe -Algorithm SHA256
+Get-FileHash ./panZip-3.5.2-x64-Setup.exe -Algorithm SHA256
 Get-FileHash ./panZip.exe -Algorithm SHA256
 ```
 
@@ -329,12 +329,12 @@ The updater checks a signed manifest, version, size and SHA-256 before installin
 <details>
 <summary>Can I upgrade directly from an older version?</summary>
 
-Download 3.5.1 manually and close all panZip windows. Run the [new installer](#windows-setup) or replace the portable `panZip.exe`. **工具 → 检查更新** currently offers 3.5.0.
+Yes. Select **工具 → 检查更新**. Once the update is ready, close all panZip windows and reopen the same copy. You can also run the [new installer](#windows-setup) over your existing installation.
 
 - **3.0.1 and later** show the changes and download size before you decide.
 - **2.4.2 through 3.0.0** ask before downloading. These versions cannot show release notes in the prompt.
 - **1.6.0 through 2.4.1** download in the background if automatic updates are on and install when you exit.
-- **1.5 and earlier** require a [manual download](https://github.com/javahbp-cpu/panZip/releases/download/installer-v3.5.1/panZip.exe). Close the old app and open the new file.
+- **1.5 and earlier** require a [manual download](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.2/panZip.exe). Close the old app and open the new file.
 
 </details>
 
@@ -350,7 +350,7 @@ Use **菜单设置** to make changes. If files are missing, choose **修复**. I
 <details>
 <summary>Which versions of Windows are supported?</summary>
 
-3.5.1 passes static import checks for Windows 7 SP1 x64. It has not been tested on actual legacy systems. Decoders on Windows 7 SP1, 8 and 8.1 run with your user permissions. Only open trusted archives there. Older systems need TLS 1.2 for updates. Creating ISO files requires a system `tar.exe` with ISO 9660 support.
+3.5.2 passes static import checks for Windows 7 SP1 x64. It has not been tested on actual legacy systems. Decoders on Windows 7 SP1, 8 and 8.1 run with your user permissions. Only open trusted archives there. Older systems need TLS 1.2 for updates. Creating ISO files requires a system `tar.exe` with ISO 9660 support.
 
 </details>
 
@@ -389,7 +389,7 @@ This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction 
 
 ### Windows decoder sandbox
 
-3.5.1 includes libdeflate 1.27. Only Windows 7 SP1, 8 and 8.1 use compatibility mode without sandbox protection. The window title shows the warning and the app asks before decoding for the first time in each session. Command-line tasks warn on standard error.
+3.5.2 includes libdeflate 1.27. Only Windows 7 SP1, 8 and 8.1 use compatibility mode without sandbox protection. The window title shows the warning and the app asks before decoding for the first time in each session. Command-line tasks warn on standard error.
 
 On Windows 10 and 11, extraction, testing, resume, ZIP recovery and the decoding stages of previews and content searches run in [less privileged AppContainers (LPAC)](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer). Each task uses a separate identity without network, general registry read or document library capabilities. The parent verifies the token and applies process and memory limits before the decoder starts. If isolation is unavailable, the task stops with an error.
 
