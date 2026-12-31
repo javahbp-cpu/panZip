@@ -35,8 +35,40 @@ struct Task {
     void check() const { if(stop) throw QStringLiteral("已取消"); }
 };
 inline void require(bool ok,const QString &message){ if(!ok)throw message; }
+// 目录检查会对每个条目执行多次。成功时无需把每条错误提示都转换成 QString。
+inline void require(bool ok,const char *message){ if(!ok)throw QString::fromUtf8(message); }
 struct Member { QString path; U size; bool directory; bool encrypted; };
 using List = vector<Member>;
+// 用户选好文件再选择解压目录时，原包有可能已被另一个程序替换。
+struct ArchiveVersion {
+    dev_t device;
+    ino_t inode;
+    off_t size;
+    timespec modified;
+    static ArchiveVersion read(const QString &path){
+        struct stat st{};
+        require(::stat(QFile::encodeName(path).constData(),&st)==0,"无法读取压缩包信息，请重新打开。");
+        return {st.st_dev,st.st_ino,st.st_size,st.st_mtim};
+    }
+    void verify(const QString &path)const{
+        auto now=read(path);
+        require(device==now.device&&inode==now.inode&&size==now.size&&
+                modified.tv_sec==now.modified.tv_sec&&modified.tv_nsec==now.modified.tv_nsec,
+                "压缩包已变化，请重新打开。");
+    }
+};
+inline bool selectedParent(QString path,const QSet<QString> &selected){
+    for(int pos=path.lastIndexOf('/');pos>0;pos=path.lastIndexOf('/')){
+        path.truncate(pos);
+        if(selected.contains(path))return true;
+    }
+    return false;
+}
+inline bool needsPassword(const List &entries,const QSet<QString> &selection={}){
+    return std::any_of(entries.begin(),entries.end(),[&](const Member &m){
+        return m.encrypted&&!m.directory&&(selection.isEmpty()||selection.contains(m.path)||selectedParent(m.path,selection));
+    });
+}
 inline bool isZip(const QString &name){return name.endsWith(".zip",Qt::CaseInsensitive);}
 inline bool isArchive(const QString &name){
     static const QStringList types={"zip","7z","rar","tar","tgz","gz","bz2","xz","zst","iso","cab","jar","apk","cpio"};
@@ -51,23 +83,26 @@ inline QString stem(const QString &file){
 // 仅将普通文件和目录写入私有暂存区。禁止链接、绝对路径和重复条目。
 inline QString safeName(QString name,bool dir){
     name.replace('\\','/');
-    while(name.startsWith("./"))name.remove(0,2);
+    while(name.startsWith(QLatin1String("./")))name.remove(0,2);
     if(dir && name.endsWith('/'))name.chop(1);
     if(dir && (name.isEmpty()||name=="."))return {};
     require(!name.isEmpty()&&!name.startsWith('/')&&!name.contains(QChar::Null)&&
             !name.contains(QChar::ReplacementCharacter)&&name.size()<4096&&
             !(name.size()>1&&name[1]==':'),"归档路径无效");
-    auto parts=name.split('/');
+    auto parts=name.splitRef('/');
     require(parts.size()<=128,"归档目录过深");
-    for(const auto &s:parts)require(!s.isEmpty()&&s!="."&&s!="..","不安全的路径："+name);
+    for(const auto &s:parts)
+        if(s.isEmpty()||s==QLatin1String(".")||s==QLatin1String(".."))throw QString("不安全的路径："+name);
     return name;
 }
-inline QString publish(const QString &src,const QString &dest){
-    QFileInfo info(dest);
+inline QString publish(const QString &src,const QString &dest,const Task &task){
     bool directory=QFileInfo(src).isDir();
-    QString ext=directory?QString():info.completeSuffix();
-    if(!ext.isEmpty())ext.prepend('.');
+    // 开头的点属于隐藏文件名。重名时仍保留它，并保留 .tar.gz 等复合扩展名。
+    auto name=QFileInfo(dest).fileName();
+    int dot=name.indexOf('.',1);
+    QString ext=directory||dot<0||dot==name.size()-1?QString():name.mid(dot);
     for(int n=1;n<=9999;n++){
+        task.check();
         QString target=n==1?dest:dest.left(dest.size()-ext.size())+" ("+QString::number(n)+")"+ext;
         auto from=QFile::encodeName(src),to=QFile::encodeName(target);
         // 同一文件系统内原子发布，即使两个任务同时解压也不覆盖现有文件。
@@ -115,21 +150,23 @@ inline Member otherMember(archive_entry *entry){
     require(p&&archive_entry_size(entry)>=0,"文件名或长度异常。");
     return {safeName(QString::fromUtf8(p),type==AE_IFDIR),U(archive_entry_size(entry)),type==AE_IFDIR,archive_entry_is_encrypted(entry)>0};
 }
-inline List inspect(const QString &file,Task &task){
+inline List inspect(const QString &file,Task &task,Zip *reuse=nullptr){
     task.check();
     List items;
     QSet<QString> seen;
     fengzip::DirectoryBudget budget{1000000,64ull<<20};
     auto add=[&](Member m){
         require(budget.take(m.path.size()),"归档条目过多或路径总长超出限制。");
-        require(!seen.contains(m.path),"归档中有重名项目："+m.path);
+        auto before=seen.size();
         seen.insert(m.path);
+        if(seen.size()==before)throw QString("归档中有重名项目："+m.path);
         items.push_back(std::move(m));
     };
     if(isZip(file)){
         auto z=openZip(file);
         auto n=zip_get_num_entries(z.get(),0);
         require(n>=0&&U(n)<=budget.entries,"ZIP 目录异常或条目过多。");
+        items.reserve(size_t(n));seen.reserve(int(n));
         for(zip_int64_t i=0;i<n;i++){
             task.check();zip_stat_t st{};
             require(zip_stat_index(z.get(),i,0,&st)==0&&st.name,"ZIP 文件头损坏");
@@ -140,8 +177,10 @@ inline List inspect(const QString &file,Task &task){
             auto path=QString::fromUtf8(st.name);
             bool dir=path.endsWith('/')||mode==S_IFDIR;
             require(!dir||st.size==0,"ZIP 目录长度异常");
-            add({safeName(path,dir),st.size,dir,st.encryption_method!=ZIP_EM_NONE});
+            add({safeName(std::move(path),dir),st.size,dir,st.encryption_method!=ZIP_EM_NONE});
         }
+        // 目录检查完毕后把同一个句柄交给第一个工作线程，不再重读一遍中央目录。
+        if(reuse)*reuse=std::move(z);
     }else{
         auto ar=openOther(file,task.password);
         archive_entry *entry=nullptr;
@@ -155,49 +194,53 @@ inline List inspect(const QString &file,Task &task){
     }
     return items;
 }
-template<class Read> void stream(Task &task,const Member &item,const QString &root,Read read){
+template<class Read> void stream(Task &task,const Member &item,const QString &root,QByteArray &buf,Read read){
     QFile out;
     if(!root.isEmpty()){
         task.checkSpace(root);
         out.setFileName(root+'/'+item.path);
-        require(out.open(QIODevice::WriteOnly|QIODevice::NewOnly),"无法新建文件："+item.path);
+        if(!out.open(QIODevice::WriteOnly|QIODevice::NewOnly))throw QString("无法新建文件："+item.path);
     }
-    QByteArray buf(256*1024,Qt::Uninitialized);
     U count=0;
     for(;;){
         task.check();
         auto n=read(buf.data(),buf.size());
         if(n==0)break;
-        require(n>0&&U(n)<=item.size-count,"解压或校验失败，请检查密码和文件："+item.path);
+        if(n<0||U(n)>item.size-count)throw QString("解压或校验失败，请检查密码和文件："+item.path);
         if(out.isOpen()){
             task.checkSpace(root,U(n));
             require(out.write(buf.constData(),n)==n,"写入失败，请检查剩余空间。");
         }
         count+=n;task.done+=n;
     }
-    require(count==item.size,"文件长度不符："+item.path);
-    if(out.isOpen())require(out.flush(),"无法保存文件："+item.path);
+    if(count!=item.size)throw QString("文件长度不符："+item.path);
+    if(out.isOpen()&&!out.flush())throw QString("无法保存文件："+item.path);
 }
-inline void readZip(const QString &file,const List &items,const vector<size_t> &files,const QString &root,Task &task){
+inline void readZip(const QString &file,const List &items,const vector<size_t> &files,const QString &root,Task &task,Zip first){
     if(files.empty())return;
     // 每个工作线程独占 libzip 句柄，避免共享游标。大目录按条目数量限制内存。
     U cost=1024*1024+items.size()*768;
     for(const auto &m:items)cost+=m.path.size()*4;
     unsigned n=fengzip::workerCount(files.size(),cost,task.threads);
+    // 自动模式下，普通小文件少开几个 ZIP 句柄。加密文件每项都要解密，仍按原预算并行。
+    if(!task.threads&&task.total.load()<=U(files.size())*4096&&
+       std::none_of(files.begin(),files.end(),[&](size_t i){return items[i].encrypted;}))
+        n=std::min(n,root.isEmpty()?2u:4u);
     std::atomic<size_t> next{0};
     std::mutex mutex;std::exception_ptr error;
-    auto run=[&](){
+    auto run=[&](unsigned worker){
         try{
-            auto z=openZip(file);
+            auto z=worker==0?std::move(first):openZip(file);
+            QByteArray buf(256*1024,Qt::Uninitialized);
             for(;;){
                 task.check();size_t pos=next++;
                 if(pos>=files.size())break;
                 auto i=files[pos];const Member &m=items[i];
                 unique_ptr<zip_file_t,decltype(&zip_fclose)> in(
                     zip_fopen_index_encrypted(z.get(),i,0,m.encrypted?task.password.constData():nullptr),zip_fclose);
-                require(bool(in),m.encrypted?"请检查 ZIP 密码。":"无法读取 ZIP 条目："+m.path);
-                stream(task,m,root,[&](char *p,int size){return zip_fread(in.get(),p,size);});
-                require(zip_fclose(in.release())==0,"ZIP 校验失败："+m.path);
+                if(!in)throw (m.encrypted?QString("请检查 ZIP 密码。"):"无法读取 ZIP 条目："+m.path);
+                stream(task,m,root,buf,[&](char *p,int size){return zip_fread(in.get(),p,size);});
+                if(zip_fclose(in.release())!=0)throw QString("ZIP 校验失败："+m.path);
             }
         }catch(...){
             std::lock_guard<std::mutex> lock(mutex);
@@ -206,23 +249,28 @@ inline void readZip(const QString &file,const List &items,const vector<size_t> &
         }
     };
     vector<std::thread> pool;pool.reserve(n);
-    try{for(unsigned i=0;i<n;i++){pool.emplace_back(run);++task.workers;}}
+    try{for(unsigned i=0;i<n;i++){pool.emplace_back(run,i);++task.workers;}}
     catch(...){task.stop=true;for(auto &t:pool)t.join();throw;}
     for(auto &t:pool)t.join();
     if(error)std::rethrow_exception(error);
 }
-inline QString unpack(const QString &file,const QString &parent,bool test,Task &task,const QSet<QString> &selected={}){
+inline QString unpack(const QString &file,const QString &parent,bool test,Task &task,
+                      const QSet<QString> &selected={},const ArchiveVersion *expected=nullptr){
     task.workers=0;task.done=0;task.total=0;task.monitor=false;
-    auto items=inspect(file,task);
+    task.check();
+    auto version=expected?*expected:ArchiveVersion::read(file);
+    if(expected)version.verify(file);
+    Zip first(nullptr,zip_discard);
+    auto items=inspect(file,task,&first);
     vector<size_t> files;QSet<QString> dirs;
-    U bytes=0;
+    U bytes=0;int matched=0;
     for(size_t i=0;i<items.size();i++){
+        task.check();
         const auto &m=items[i];
         if(m.path.isEmpty())continue;
         if(!selected.isEmpty()){
-            QString p=m.path;
-            while(!selected.contains(p)&&p.contains('/'))p.truncate(p.lastIndexOf('/'));
-            if(!selected.contains(p))continue;
+            if(selected.contains(m.path))++matched;
+            else if(!selectedParent(m.path,selected))continue;
         }
         if(m.directory)dirs.insert(m.path);
         else{
@@ -231,6 +279,8 @@ inline QString unpack(const QString &file,const QString &parent,bool test,Task &
             files.push_back(i);
         }
     }
+    // inspect 已检查重名。所有显式选中项都应在新目录中出现，不能悄悄提取其中一部分。
+    require(matched==selected.size(),"压缩包中的选中项已变化，请重新打开。");
     task.total=bytes;
     unique_ptr<QTemporaryDir> temp;
     QString root;
@@ -242,13 +292,14 @@ inline QString unpack(const QString &file,const QString &parent,bool test,Task &
         temp.reset(new QTemporaryDir(parent+"/.panzip-XXXXXX"));
         require(temp->isValid(),"无法创建暂存目录。");root=temp->path();
         for(const auto &dir:dirs){
-            task.checkSpace(root);
+            task.check();task.checkSpace(root);
             require(QDir(root).mkpath(dir),"无法创建目录："+dir);
         }
     }
-    if(isZip(file))readZip(file,items,files,root,task);
+    if(first)readZip(file,items,files,root,task,std::move(first));
     else{
         task.workers=1;
+        QByteArray buf(256*1024,Qt::Uninitialized);
         auto ar=openOther(file,task.password);
         size_t pos=0;
         for(size_t i=0;i<items.size();i++){
@@ -257,15 +308,23 @@ inline QString unpack(const QString &file,const QString &parent,bool test,Task &
             if(pos<files.size()&&files[pos]==i){
                 auto m=otherMember(entry);
                 require(m.path==items[i].path&&m.size==items[i].size,"归档内容已变化。");
-                stream(task,m,root,[&](char *p,int size){return archive_read_data(ar.get(),p,size);});pos++;
+                stream(task,m,root,buf,[&](char *p,int size){return archive_read_data(ar.get(),p,size);});pos++;
             }else if(archive_read_data_skip(ar.get())!=ARCHIVE_OK)throw archiveError(ar.get());
         }
     }
-    task.check();if(test)return {};
+    task.check();
+    if(test){version.verify(file);return {};}
     task.checkSpace(root,0,true);
-    auto names=QDir(root).entryList(QDir::AllEntries|QDir::Hidden|QDir::System|QDir::NoDotAndDotDot);
-    require(!names.empty(),"未找到可提取的项目。");
-    if(names.size()==1)return publish(root+'/'+names.first(),parent+'/'+names.first());
-    auto dest=publish(root,parent+'/'+stem(file));temp->setAutoRemove(false);return dest;
+    // 只需区分一个或多个顶层项目，无需读完并排序整个目录。移出暂存区前再核对来源和取消状态。
+    QString single;
+    {
+        QDirIterator it(root,QDir::AllEntries|QDir::Hidden|QDir::System|QDir::NoDotAndDotDot);
+        require(it.hasNext(),"未找到可提取的项目。");
+        it.next();
+        if(!it.hasNext())single=it.fileName();
+    }
+    version.verify(file);
+    if(!single.isEmpty())return publish(root+'/'+single,parent+'/'+single,task);
+    auto dest=publish(root,parent+'/'+stem(file),task);temp->setAutoRemove(false);return dest;
 }
 } // namespace fz

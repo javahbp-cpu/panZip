@@ -1,4 +1,5 @@
 #include "pack.hpp"
+#include "list_model.hpp"
 #include <QtWidgets>
 #include <iostream>
 #include <clocale>
@@ -42,7 +43,8 @@ static int cli(QStringList args){
 }
 
 class Window final:public QMainWindow {
-    QTreeWidget *tree=new QTreeWidget;
+    QTreeView *tree=new QTreeView;
+    ArchiveModel *model=new ArchiveModel(tree);
     QLineEdit *search=new QLineEdit;
     QComboBox *threads=new QComboBox;
     QProgressBar *progress=new QProgressBar;
@@ -50,7 +52,8 @@ class Window final:public QMainWindow {
     QAction *cancel=nullptr;
     QList<QAction*> actions;
     QString current,error,result;
-    bool encrypted=false,busy=false;
+    bool busy=false,closing=false;
+    ArchiveVersion currentVersion{},pendingVersion{};
     List contents;
     std::shared_ptr<Task> task;
     std::thread worker;
@@ -77,10 +80,16 @@ class Window final:public QMainWindow {
             if(task->workers)status->setText(QString("处理中   %1 线程    %2").arg(task->workers.load()).arg(QLocale().formattedDataSize(task->done.load())));
             return;
         }
-        timer.stop();worker.join();task.reset();busy=false;
+        timer.stop();worker.join();
+        // 读取线程可能已退出，但界面还没收到这一轮定时器通知。此时取消仍须阻止后续解压。
+        bool cancelled=task->stop.load()&&complete&&error.isEmpty();
+        task.reset();busy=false;
         for(auto action:actions)action->setEnabled(true);
         cancel->setEnabled(false);threads->setEnabled(true);progress->hide();
         auto callback=std::move(complete);
+        if(cancelled||!error.isEmpty())List().swap(contents);
+        if(closing){closing=false;close();return;}
+        if(cancelled){status->setText("已取消");return;}
         if(!error.isEmpty()){
             status->setText(error=="已取消"?error:"操作未完成");
             if(error!="已取消")QMessageBox::warning(this,"panZip",error.left(1500));
@@ -89,19 +98,23 @@ class Window final:public QMainWindow {
             if(callback)callback();
         }
     }
+    void readDirectory(const QString &path,Task &t){
+        pendingVersion=ArchiveVersion::read(path);
+        contents=inspect(path,t);
+        pendingVersion.verify(path);
+    }
     void open(QString path){
-        start("正在读取目录",{},[this,path](Task &t){contents=inspect(path,t);},[this,path]{
-            current=path;encrypted=false;
+        start("正在读取目录",{},[this,path](Task &t){
+            readDirectory(path,t);
+            contents.erase(std::remove_if(contents.begin(),contents.end(),[](const Member &m){return m.path.isEmpty();}),contents.end());
+        },[this,path]{
+            current=path;currentVersion=pendingVersion;
             setWindowTitle(QFileInfo(path).fileName()+" — panZip");
-            tree->clear();search->clear();tree->setUpdatesEnabled(false);U sum=0;
-            for(auto &m:contents){
-                if(m.path.isEmpty())continue;
-                auto row=new QTreeWidgetItem(tree,{m.path,m.directory?"":QLocale().formattedDataSize(m.size),m.directory?"文件夹":m.encrypted?"加密文件":"文件"});
-                row->setTextAlignment(1,Qt::AlignRight|Qt::AlignVCenter);
-                sum+=m.size;encrypted|=m.encrypted;
-            }
-            tree->setUpdatesEnabled(true);contents.clear();
-            status->setText(QString("%1 项    %2    %3").arg(tree->topLevelItemCount()).arg(QLocale().formattedDataSize(sum)).arg(path));
+            U sum=0;
+            for(const auto &m:contents)sum+=m.size;
+            model->replace(std::move(contents));
+            search->clear();
+            status->setText(QString("%1 项    %2    %3").arg(model->rowCount()).arg(QLocale().formattedDataSize(sum)).arg(path));
         });
     }
     QByteArray ask(bool &ok,bool confirm){
@@ -122,16 +135,20 @@ class Window final:public QMainWindow {
         }
         if(paths.size()==1&&paths.first()!=current&&isZip(paths.first())){
             // 右键直接解压时，先在后台读取目录，只有加密包需要输入密码。
-            start("正在读取目录",{},[this,paths](Task &t){contents=inspect(paths.first(),t);},[=]{
-                bool secret=std::any_of(contents.begin(),contents.end(),[](const Member &m){return m.encrypted;});
-                contents.clear();
-                extractReady(paths,testing,here,selection,parent,secret);
+            start("正在读取目录",{},[this,paths](Task &t){readDirectory(paths.first(),t);},[=]{
+                bool secret=needsPassword(contents,selection);
+                List().swap(contents);
+                extractReady(paths,testing,here,selection,parent,secret,&pendingVersion);
             });
             return;
         }
-        extractReady(paths,testing,here,selection,parent,paths.first()==current&&encrypted);
+        extractReady(paths,testing,here,selection,parent,paths.first()==current&&model->encryptedSelection(selection));
     }
-    void extractReady(QStringList paths,bool testing,bool here,QSet<QString> selection,QString parent,bool secret){
+    void extractReady(QStringList paths,bool testing,bool here,QSet<QString> selection,QString parent,bool secret,
+                      const ArchiveVersion *inspected=nullptr){
+        // 在弹出密码对话框前固定本次读取的版本，避免等待期间换包。
+        auto listed=inspected?paths.first():current;
+        auto version=inspected?*inspected:currentVersion;
         bool ok=true;QByteArray key;
         if(secret||paths.size()>1){
             if(paths.size()==1||QMessageBox::question(this,"批量解压","这些压缩包需要使用同一个密码吗？",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes)
@@ -142,7 +159,7 @@ class Window final:public QMainWindow {
             QString last;
             for(auto &p:paths){
                 t.check();
-                try{last=unpack(p,here?QFileInfo(p).absolutePath():parent,testing,t,selection);}
+                try{last=unpack(p,here?QFileInfo(p).absolutePath():parent,testing,t,selection,p==listed?&version:nullptr);}
                 catch(const QString &s){if(s=="已取消")throw;throw QString(QFileInfo(p).fileName()+"\n"+s);}
             }
             result=testing?"完整性测试通过":paths.size()==1?"解压完成    "+last:QString("已解压 %1 个压缩包").arg(paths.size());
@@ -166,7 +183,7 @@ class Window final:public QMainWindow {
         if(paths.size()==1)open(paths.first());else if(!paths.empty())extract(paths);
     }
     void closeEvent(QCloseEvent *e) override{
-        if(busy){task->stop=true;status->setText("正在取消，请稍候…");e->ignore();}
+        if(busy){closing=true;task->stop=true;status->setText("正在取消，请稍候…");e->ignore();}
         else e->accept();
     }
     void dragEnterEvent(QDragEnterEvent *e) override{if(!busy&&e->mimeData()->hasUrls())e->acceptProposedAction();}
@@ -200,18 +217,18 @@ public:
         auto spacer=new QWidget;spacer->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);bar->addWidget(spacer);
         threads->addItem("自动线程",0);for(int n:{1,2,4,8,16,24,32,48,64})threads->addItem(QString("%1 线程").arg(n),n);
         bar->addWidget(threads);search->setPlaceholderText("搜索包内文件");search->setClearButtonEnabled(true);search->setMaximumWidth(220);bar->addWidget(search);
-        tree->setHeaderLabels({"名称","原始大小","类型"});tree->setRootIsDecorated(false);tree->setUniformRowHeights(true);
+        tree->setModel(model);tree->setRootIsDecorated(false);tree->setUniformRowHeights(true);
         tree->setSelectionMode(QAbstractItemView::ExtendedSelection);tree->header()->setStretchLastSection(false);
         tree->header()->setSectionResizeMode(0,QHeaderView::Stretch);tree->setColumnWidth(1,140);
         auto selected=new QAction("解压选中项…",tree);actions<<selected;tree->addAction(selected);tree->setContextMenuPolicy(Qt::ActionsContextMenu);
         connect(selected,&QAction::triggered,this,[this]{
-            QSet<QString> names;for(auto row:tree->selectedItems())names.insert(row->text(0));
+            QSet<QString> names;for(const auto &row:tree->selectionModel()->selectedRows())names.insert(row.data().toString());
             if(!names.empty())extract({current},false,false,names);
         });
         setCentralWidget(tree);status->setTextFormat(Qt::PlainText);status->setMinimumWidth(0);
         statusBar()->addWidget(status,1);statusBar()->addPermanentWidget(progress);progress->hide();
-        connect(search,&QLineEdit::textChanged,this,[this](const QString &s){
-            for(int i=0;i<tree->topLevelItemCount();i++){auto row=tree->topLevelItem(i);row->setHidden(!row->text(0).contains(s,Qt::CaseInsensitive));}
+        connect(search,&QLineEdit::textChanged,this,[this](const QString &text){
+            model->filter(text,*tree->selectionModel());
         });
         connect(&timer,&QTimer::timeout,this,[this]{tick();});
     }
@@ -237,7 +254,7 @@ int main(int argc,char **argv){
         Window w;w.show();
         auto args=app.arguments().mid(1);
         if(args==QStringList{"--ui-test"}){
-            app.processEvents();return w.findChild<QTreeWidget*>()&&w.findChild<QComboBox*>()->count()==10?0:1;
+            app.processEvents();return w.findChild<QTreeView*>()&&w.findChild<QComboBox*>()->count()==10?0:1;
         }
         QTimer::singleShot(0,&w,[&]{w.dispatch(args);});
         return app.exec();

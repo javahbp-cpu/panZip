@@ -30,6 +30,16 @@ with tempfile.TemporaryDirectory() as d:
     os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
     run('--ui-test')
     print('UI startup PASS',flush=True)
+    for name, copy in [('.gitignore','.gitignore (2)'),('.config.json','.config (2).json'),
+                       ('bundle.tar.gz','bundle (2).tar.gz')]:
+        arc=root/'names.zip'
+        with zipfile.ZipFile(arc,'w') as z:z.writestr(name,b'new')
+        dest=root/('existing-'+name)
+        dest.mkdir()
+        (dest/name).write_bytes(b'original')
+        run('--extract',arc,dest)
+        assert contents(dest)=={name:b'original',copy:b'new'}
+    print('Hidden files and compound extensions keep both names PASS',flush=True)
     for ext in ['zip','7z','tar','tar.gz']:
         arc=root/('包.'+ext)
         run('--pack',arc,src)
@@ -54,9 +64,25 @@ with tempfile.TemporaryDirectory() as d:
         for i in range(132):z.writestr('p/'+str(i), ('item-'+str(i))*500)
     for n in (0,65):
         assert subprocess.run(exe+[f'--threads={n}','--test',a],timeout=30).returncode==2
+    def workers(*args, **kwargs):
+        return int(run(*args, **kwargs).split()[0].split(b'=')[1])
+    assert 1 <= workers('--test', a) <= 2
+    assert 1 <= workers('--extract', a, root/'auto') <= 4
     assert b'workers=64 ' in run('--threads=64','--extract',a,root/'many')
+    assert contents(root/'auto') == contents(root/'many')
     for i in range(132):
         assert (root/'many'/'p'/str(i)).read_text()==('item-'+str(i))*500
+    # 自动模式下，加密小文件沿用普通大文件的并行度。
+    small = root/'small'
+    small.mkdir()
+    larger = root/'larger.zip'
+    with zipfile.ZipFile(larger,'w') as z:
+        for i in range(8):
+            (small/str(i)).write_bytes(b'small')
+            z.writestr(str(i),b'a'*4097)
+    encrypted = root/'small.zip'
+    run('--pack',encrypted,small,password=key)
+    assert workers('--test',encrypted,password=key)==workers('--test',larger)
     with zipfile.ZipFile(a,'w') as z:z.writestr('ok',b'payload')
     assert b'workers=1 ' in run('--threads=64','--test',a)
     a.write_bytes(a.read_bytes().replace(b'payload',b'damaged'))

@@ -575,6 +575,8 @@ python src/test_rar.py
 ./src/test_pro.ps1
 ```
 
+构建后可单独运行 `./src/test_tasks.ps1 -ListOnly`，检查列表筛选和排序、文件夹导航、预览后保留选区、首屏补全、取消与撤销。测试自行创建临时压缩包，无需下载 RAR 样本。
+
 `test_rar.py` 核对文件路径和内容哈希，检查缺卷、错卷、损坏数据与旧版过滤器。`test_pro.ps1` 用公开的测试密码验证加密目录、文件预览、选中提取和输错密码后的清理。
 
 `test_win7.py` 使用 [YY-Thunks 的 Win7 接口清单](https://github.com/Chuyu-Team/YY-Thunks/tree/6214e558dcbd9f21c78b51e45787d290701aa4b8/src/YY.Depends.Analyzer/Config)，校验下载摘要、嵌入文件、架构、系统版本和静态导入。

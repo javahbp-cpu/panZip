@@ -91,8 +91,12 @@ inline P publishTree(const Archive& a,const P& parent,const P& temp,string_view 
  motw::apply(temp,mark);
  outputFiles::phase=L"正在保存解压结果…";
  checkpoint();
- auto it=fs::directory_iterator(temp);check(it!=fs::directory_iterator{},L"压缩包中没有能提取的内容。");
- P from=it->path();bool single=++it==fs::directory_iterator{};
+ // 多个顶层项目会整体移动暂存目录，先释放目录枚举句柄。
+ P from;bool single;
+ {
+  auto it=fs::directory_iterator(temp);check(it!=fs::directory_iterator{},L"压缩包中没有能提取的内容。");
+  from=it->path();single=++it==fs::directory_iterator{};
+ }
  if(output==menu::Here){
   vector<P> paths;for(auto& item:fs::directory_iterator(temp))paths.push_back(item.path());
   bool saved=false;

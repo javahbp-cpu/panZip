@@ -641,6 +641,126 @@ void testFirstPage(HWND w,const vector<P>& files){
  check(!IsWindow(w),L"window closed after scan cancellation");
  cout<<"ZIP, 7Z and RAR first page, filter, safety, cancellation, switch and close PASS"<<endl;
 }
+void testArchiveList(){
+ auto a=make_shared<Archive>();
+ auto add=[&](S name,U size,bool dir=false){
+  Entry e;e.name=std::move(name);e.size=size;e.dir=dir;a->files.push_back(std::move(e));
+ };
+ add(L"docs",0,true);add(L"docs\\B.TXT",3);add(L"old_docs\\b.txt",1);
+ add(L"docs\\A.txt",1);add(L"docs\\empty",0,true);add(L"中文\\B.TXT",2);
+ ArchiveList view;
+ auto expect=[&](S text,vector<int> expected,int column=1,bool asc=true,bool folder=false){
+  view.update(a,text,folder,column,asc);
+  check(view.rows==expected,L"list mismatch: "+text);
+ };
+ expect(L"",{0,4,2,3,5,1});
+ check(!view.tried,L"opening should not build a search cache");
+ expect(L".t",{2,3,5,1});
+ expect(L".TxT",{2,3,5,1});
+ expect(L".txt1",{});
+ expect(L".txt",{2,3,5,1});
+ expect(L"b.",{2,5,1});
+ expect(L"b.",{1,5,2},1,false);
+ expect(L"中文",{5});
+ expect(L"docs\\",{4,2,3,1});
+ expect(L"docs\\",{4,3,1},1,true,true);
+ expect(L"docs\\",{4,2,3,1});
+ expect(L"",{0,1,2,3,4,5},-1);
+ auto other=make_shared<Archive>();other->files.push_back(a->files[3]);
+ view.update(other,L"txt",false,-1,true);
+ check(view.rows==vector<int>{0},L"replace archive");
+ other->files.push_back(a->files[5]);
+ view.update(other,L"txt",false,-1,true);
+ check(view.rows==vector<int>({0,1}),L"same archive with appended rows");
+ for(auto text:{L"B.",L"中文",L"b.txt",L"中文\\b",L"TXT"}){
+  view.update(other,text,false,-1,true);
+  vector<int> expected;
+  for(size_t i=0;i<other->files.size();++i)if(containsNoCase(other->files[i].name,text))expected.push_back(int(i));
+  check(view.rows==expected,L"cached and ordinal searches must agree");
+ }
+ view.update({},L"",false,-1,true);
+ check(!view.rows.capacity()&&!view.offsets.capacity()&&!view.ordered.capacity(),L"release list cache");
+ cout<<"List: incremental filter, sort, backspace, folder boundaries and cache reset PASS"<<endl;
+}
+void testListActions(HWND window,const P& parentDir){
+ Stage fixture(parentDir);auto root=fixture.path;
+ auto dir=root/L"docs",other=root/L"old_docs";
+ fs::create_directories(dir);fs::create_directories(other);
+ ofstream(dir/L"a.txt")<<"preview";ofstream(dir/L"b.txt")<<"file two";ofstream(other/L"a.txt")<<"other";
+ ofstream(dir/L"docs")<<"child with same name";
+ auto a=make_shared<Archive>(inspect(pack({dir,other},root/L"list-actions.zip")));
+ auto index=[&](S name){
+  auto it=find_if(a->files.begin(),a->files.end(),[&](auto& e){return e.name==name;});
+  check(it!=a->files.end(),L"missing entry "+name);
+  return int(it-a->files.begin());
+ };
+ int id=index(L"docs\\a.txt");
+ displayArchive(a,0,L".TXT");
+ check(field(query)==L".TXT"&&visible.size()==3,L"initial filter");
+ int row=int(find(visible.begin(),visible.end(),id)-visible.begin());
+ check(row<int(visible.size()),L"preview entry");
+ ListView_SetItemState(listBox,row,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+ // 只关闭本测试打开的预览窗口，验证实际的读取和显示流程。
+ static bool previewed;previewed=false;
+ auto timer=SetTimer(nullptr,0,40,[](HWND,UINT,UINT_PTR,DWORD){
+  EnumThreadWindows(GetCurrentThreadId(),[](HWND dialog,LPARAM)->BOOL{
+   if(GetWindow(dialog,GW_OWNER)==win&&GetDlgItem(dialog,1001)){
+    previewed=field(GetDlgItem(dialog,1001))==L"preview";
+    PostMessageW(dialog,WM_CLOSE,0,0);
+   }
+   return TRUE;
+  },0);
+ });
+ check(timer!=0,L"preview timer");
+ command(VIEW);
+ auto waitForJob=[&]{
+  auto end=GetTickCount64()+10000;
+  while(busy){
+   MSG msg;
+   if(PeekMessageW(&msg,window,0,0,PM_REMOVE))DispatchMessageW(&msg);
+   else Sleep(1);
+   check(GetTickCount64()<end,L"list job timeout");
+  }
+ };
+ waitForJob();
+ check(previewed&&field(query)==L".TXT"&&sortKey==0&&selection()==vector<int>{id}&&
+       ListView_GetNextItem(listBox,-1,LVNI_FOCUSED)==row,L"preview keeps filter, sort, selection and focus");
+ for(bool closeWindow:{false,true}){
+  previewed=false;command(VIEW);
+  // 等结果入队后再取消，确保覆盖工作线程已完成、界面尚未显示预览的时机。
+  MSG msg{};auto end=GetTickCount64()+10000;
+  while(!PeekMessageW(&msg,window,FINISHED,FINISHED,PM_NOREMOVE)){
+   check(GetTickCount64()<end,L"queued preview timeout");Sleep(1);
+  }
+  if(closeWindow)SendMessageW(window,WM_CLOSE,0,0);
+  else command(CANCELJOB);
+  waitForJob();
+  check(!previewed&&!cancelTask&&!task.joinable()&&selection()==vector<int>{id},L"cancel queued preview");
+  // 留下测试窗口继续验证目录操作。首屏测试另行派发关闭消息并检查窗口已销毁。
+  check(bool(PeekMessageW(&msg,window,WM_CLOSE,WM_CLOSE,PM_REMOVE))==closeWindow,L"close after preview cancellation");
+ }
+ KillTimer(nullptr,timer);
+ ListView_SetItemState(listBox,-1,LVIS_SELECTED,LVIS_SELECTED);
+ check(selection()==visible&&selection().size()==3,L"select all search results");
+ // 两个同名文件分别位于两棵子树。撤销时只移除本次解压的文件和已经清空的目录。
+ for(bool addUserFile:{false,true}){
+  Stage temp(root);
+  P saved;
+  {
+   undo::Session session(L"list-actions.zip");
+   saved=unpack(*a,temp.path,false,{id,index(L"old_docs\\a.txt")},false,false,{},menu::Folder);
+  }
+  auto keep=saved/L"docs/keep.txt";
+  if(addUserFile)ofstream(keep)<<"keep";
+  auto undone=undo::apply(localData::load(undo::journal()));
+  check(undone.removed==2&&!fs::exists(saved/L"old_docs")&&!fs::exists(saved/L"docs/a.txt"),
+        L"undo selected files in separate folders");
+  if(addUserFile)check(fs::file_size(keep)==4,L"undo must preserve new user files");
+  else check(!fs::exists(saved)&&!undone.kept,L"undo must remove all empty parent folders");
+ }
+ command(CLEAR);
+ cout<<"List: preview, late cancel, close, select all and undo PASS"<<endl;
+}
 void testFolderView(HWND w){
  auto sample=make_shared<Archive>();
  auto add=[&](S name,bool folder=false){
@@ -883,6 +1003,7 @@ void testLazyList(const vector<P>& files){
   command(CLEAR);check(!current&&visible.empty()&&visible.capacity()==0&&iconCache.empty()&&GetWindowTextLengthW(query)==0,L"home again");
  }
  testFolderView(w);
+ testListActions(w,files.front().parent_path());
  testDragOut(w,files.front().parent_path());
  testFirstPage(w,files);
  cout<<"DPI 100/125/150/200, dark/light, hidden home, ZIP/7Z/RAR lazy file list, filter, close and reopen PASS"<<endl;
@@ -1763,6 +1884,21 @@ int wmain(int argc,wchar_t** argv){
   Stage stage(home);localData::storage()=stage.path/L"state";
   check(leafLess(L"目录\\a.txt",L"b.txt")&&!leafLess(L"目录\\A.txt",L"a.txt")&&
         !leafLess(L"z.txt",L"子目录\\c.txt"),L"file leaf sort");
+  testArchiveList();testSelectedDirectories();
+  if(argc==2&&S(argv[1])==L"--list-only"){
+   WNDCLASSW wc{};wc.hInstance=appInst;wc.lpfnWndProc=proc;wc.lpszClassName=L"panZipListTest";
+   check(RegisterClassW(&wc),L"list window class");
+   auto w=CreateWindowW(wc.lpszClassName,L"panZip",WS_OVERLAPPEDWINDOW,0,0,900,600,nullptr,nullptr,appInst,nullptr);
+   check(w&&!IsWindowVisible(w),L"hidden list");
+   testFolderView(w);
+   testListActions(w,stage.path);
+   auto dir=stage.path/L"entries";fs::create_directory(dir);
+   for(size_t i=0;i<=BrowsePage::rows;++i)ofstream(dir/(to_wstring(i)+L".txt"))<<"text";
+   auto seven=pack({dir},stage.path/L"many.7z");
+   auto one=pack({dir/L"0.txt"},stage.path/L"one.zip");
+   testFirstPage(w,{one,seven,one});
+   return 0;
+  }
   sandboxTest::run(stage.path);sandboxTest::content(stage.path);
   testNames(stage.path);testSpaceGuard();
   check(decodeJob::budget(512ull<<20)==(512ull<<20)&&decodeJob::budget(48ull<<30)==(4ull<<30),L"job memory bounds");
@@ -1792,7 +1928,6 @@ int wmain(int argc,wchar_t** argv){
   }
   testExplorerJobs(stage.path);
   testPacking(stage.path);
-  testSelectedDirectories();
   testNestedDrag(stage.path);
   testExactArchiveNames(stage.path);
   testImplicitFolders(stage.path);

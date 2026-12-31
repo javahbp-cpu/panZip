@@ -502,6 +502,8 @@ python src/test_rar.py
 ./src/test_pro.ps1
 ```
 
+After building, run `./src/test_tasks.ps1 -ListOnly` for list filtering, sorting, folder navigation, selection after preview, loading the full directory, cancellation and undo. These tests create their own archives and do not need the RAR samples.
+
 `test_stability.py` checks the live decoder token, sandbox startup failure and interrupted extraction. `test_tasks.ps1` checks isolation against a test file, temporary registry key and local loopback listener.
 
 To build the installer after building `panZip.exe`, pass the [NSIS 3.13](https://nsis.sourceforge.io/Download) compiler to the packaging script:

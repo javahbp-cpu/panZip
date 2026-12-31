@@ -40,9 +40,11 @@ HICON loadLogo(int size){
 HWND pathBar,statusLine,welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks;
 vector<HWND> buttons;
 shared_ptr<Archive> current;
-vector<int> visible;
+#include "archive_list.hpp"
+ArchiveList archiveList;
+auto& visible=archiveList.rows;
 S folderPrefix;
-bool busy=false,ascending=true,shellTask=false;
+bool busy=false,ascending=true,shellTask=false,closeAfterJob=false;
 int sortKey=-1;
 S status=L"就绪",action,updateNotice;
 P lastResult;
@@ -97,7 +99,7 @@ struct DirectoryRead{
  S filter;
  bool folder=false;
  int order=-1;
- enum {Stay,Home,Exit} after=Stay;
+ bool goHome=false;
  P next;
 };
 shared_ptr<DirectoryRead> reading;
@@ -192,27 +194,11 @@ void layout(){
  InvalidateRect(win,nullptr,TRUE);
 }
 void setStatus(S s){status=s;SetWindowTextW(statusLine,s.c_str());}
-// 列表排序常重复比较同一路径。直接比较文件名视图，避免每次分配路径和小写副本。
-inline wstring_view entryLeaf(wstring_view path){
- auto pos=path.find_last_of(L"\\/");
- return pos==wstring_view::npos?path:path.substr(pos+1);
-}
-inline bool leafLess(const S& a,const S& b){
- auto left=entryLeaf(a),right=entryLeaf(b);
- return CompareStringOrdinal(left.data(),int(left.size()),right.data(),int(right.size()),TRUE)==CSTR_LESS_THAN;
-}
 void listStatus(){
  if(busy)return;
  int count=current&&listBox?ListView_GetSelectedCount(listBox):0;
  if(count)setStatus(L"选中 "+to_wstring(count)+L" 项    共 "+to_wstring(visible.size())+L" 项");
  else setStatus(!current?L"就绪":current->locked?L"文件名已加密，点击解压后输入密码":to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes)+(current->seven?L"     panZip 7Z 解码":current->rar?L"     panZip RAR 读取":current->fast?L"     ZIP 并行解压":current->tar?L"     流式解压":current->native?L"     直接读取":L"     兼容模式"));
-}
-void sortVisible(){
- if(sortKey>=0)stable_sort(visible.begin(),visible.end(),[](int i,int j){
-  if(!ascending)swap(i,j);auto& l=current->files[i];auto& r=current->files[j];
-  switch(sortKey){case 0:return leafLess(l.name,r.name);case 1:return l.size<r.size;
-  case 2:return l.packed<r.packed;case 3:return l.stamp<r.stamp;case 4:return l.method<r.method;default:return l.name<r.name;}
- });
 }
 // 虚拟列表按行号维护选择。排序只改变显示顺序，焦点和 Shift 选择起点也要跟随原条目。
 bool sortingList=false;
@@ -226,7 +212,8 @@ void sortColumn(int key){
   chosen.resize(current->files.size());
   for(int row=-1;(row=ListView_GetNextItem(listBox,row,LVNI_SELECTED))>=0;)chosen[visible[row]]=true;
  }
- ascending=sortKey!=key||!ascending;sortKey=key;sortVisible();
+ ascending=sortKey!=key||!ascending;sortKey=key;
+ archiveList.update(current,field(query),!folderPrefix.empty(),sortKey,ascending);
  sortingList=true;
  int active=-1,mark=-1;
  // 接近全选时先全选再取消少量例外，避免逐项重设数万行。
@@ -252,18 +239,15 @@ void refresh(bool keepRows){
   if(current&&!busy&&!folderPrefix.empty())navigation::remember(folderPrefix);
   folderPrefix.clear();
  }
- if(!current)vector<int>().swap(visible);else visible.clear();
- if(current){
-  if(key.empty())visible.reserve(current->files.size());
-  for(size_t i=0;i<current->files.size();i++){
-   const auto& name=current->files[i].name;
-   // 双击目录严格匹配完整前缀。手动输入仍在全包内做不区分大小写的子串搜索。
-   if(folderPrefix.empty()?containsNoCase(name,key):name.starts_with(folderPrefix))
-    visible.push_back(int(i));
+ archiveList.update(current,std::move(key),!folderPrefix.empty(),sortKey,ascending);
+ if(!keepRows){
+  if(ListView_GetSelectedCount(listBox)){
+   ListView_SetItemState(listBox,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
+  }else{
+   int focus=ListView_GetNextItem(listBox,-1,LVNI_FOCUSED);
+   if(focus>=0)ListView_SetItemState(listBox,focus,0,LVIS_FOCUSED);
   }
-  sortVisible();
  }
- if(!keepRows)ListView_SetItemState(listBox,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
  ListView_SetItemCountEx(listBox,(int)visible.size(),keepRows?LVSICF_NOSCROLL:0);InvalidateRect(listBox,nullptr,TRUE);
  SetWindowTextW(pathBar,current?current->file.c_str():L"");
  navigation::arrange(arranged.cx);
@@ -306,7 +290,7 @@ void begin(S name,function<void(Result&)> fn){
  if(busy)return;
  cancelTask=false;doneBytes=0;totalBytes=0;workers=0;resumable=false;
  action=name;started=GetTickCount64();transferSpeed={started,0};
- task=jthread([fn]( ){
+ task=jthread([fn=std::move(fn)]{
   auto result=make_unique<Result>();
   try{fn(*result);}catch(...){result->error=failure();}
   if(PostMessageW(win,FINISHED,0,(LPARAM)result.get()))result.release();
@@ -330,16 +314,17 @@ void finish(Result* item){
   DestroyWindow(win);return;
  }
  auto scan=std::move(reading);
- if(scan&&(cancelTask||!r->opened||!r->error.empty())){
+ bool cancelled=cancelTask.exchange(false);
+ bool closing=exchange(closeAfterJob,false);
+ if(scan&&(cancelled||!r->opened||!r->error.empty())){
   // 首屏仅供浏览，取消或后续校验失败必须撤回；先回收旧任务，再打开新的文件。
   if(scan->shown){
    displayArchive(std::move(scan->previous),scan->order,scan->filter,scan->folder);
    navigation::history=std::move(scan->history);
   }
   controls();
-  bool cancelled=cancelTask.exchange(false);
-  if(scan->after==DirectoryRead::Exit){PostMessageW(win,WM_CLOSE,0,0);return;}
-  if(scan->after==DirectoryRead::Home){command(CLEAR);return;}
+  if(closing){PostMessageW(win,WM_CLOSE,0,0);return;}
+  if(scan->goHome){command(CLEAR);return;}
   if(!scan->next.empty()){load(std::move(scan->next));return;}
   if(cancelled){setStatus(L"已取消读取");return;}
  }else if(r->opened&&r->error.empty()){
@@ -352,9 +337,13 @@ void finish(Result* item){
   }else displayArchive(r->opened);
  }
  controls();
+ // 结果已排队时仍可取消预览或外部编辑。写回失败的草稿必须交还用户。
+ bool draft=r->view&&r->view->unsaved;
+ if(closing&&!draft){PostMessageW(win,WM_CLOSE,0,0);return;}
+ if(cancelled&&!draft&&(r->view||r->document)){setStatus(L"已取消");return;}
  if(!r->error.empty()){
   setStatus(r->msg.empty()?action+L"未完成":r->msg);
-  if(!r->view||!r->view->unsaved){if(!cancelTask&&r->error!=L"操作已取消")warning(r->error);return;}
+  if(!draft){if(!cancelled&&r->error!=L"操作已取消")warning(r->error);return;}
   warning(r->error+L"\n\n文本尚未写回。关闭提示后可复制编辑内容，或在关闭编辑窗口时重试保存。");
  }
  if(!r->path.empty())lastResult=r->path;
@@ -392,7 +381,7 @@ void finish(Result* item){
 }
 void load(P p,int cp){
  if(busy){
-  if(reading&&reading->after==DirectoryRead::Stay){reading->next=std::move(p);command(CANCELJOB);}
+  if(reading&&!reading->goHome&&!closeAfterJob){reading->next=std::move(p);command(CANCELJOB);}
   return;
  }
  static WPARAM serial=0;
@@ -469,11 +458,17 @@ void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::
  });
 }
 vector<int> selection(){
- vector<int> ids;if(!listBox)return ids;int i=-1;while((i=ListView_GetNextItem(listBox,i,LVNI_SELECTED))>=0)ids.push_back(visible.at(i));return ids;
+ if(!listBox)return {};
+ auto count=ListView_GetSelectedCount(listBox);
+ if(!count)return {};
+ if(count==visible.size())return visible;
+ vector<int> ids;ids.reserve(count);
+ for(int i=-1;(i=ListView_GetNextItem(listBox,i,LVNI_SELECTED))>=0;)ids.push_back(visible.at(i));
+ return ids;
 }
 // 先合并已选目录的子目录。只需找每一项之前最近的目录前缀，保留原始条目顺序。
 vector<int> expanded(vector<int> ids){
- sort(ids.begin(),ids.end());
+ if(!is_sorted(ids.begin(),ids.end()))sort(ids.begin(),ids.end());
  ids.erase(unique(ids.begin(),ids.end()),ids.end());
  if(ids.empty()||ids.size()==current->files.size())return ids;
  vector<S> dirs;
@@ -608,7 +603,7 @@ void command(int id){
   setStatus(L"正在取消…");return;
  }
  if(busy){
-  if(reading&&id==CLEAR&&reading->after!=DirectoryRead::Exit){reading->after=DirectoryRead::Home;command(CANCELJOB);}
+  if(reading&&id==CLEAR&&!closeAfterJob){reading->goHome=true;command(CANCELJOB);}
   if(!(reading&&id==OPEN&&!cancelTask)&&!(browsing()&&id==FINDITEM))return;
  }
  if(navigation::handles(id)){navigation::go(id);return;}
@@ -1052,8 +1047,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   return 0;
  case WM_CLOSE:
-  if(reading)reading->after=DirectoryRead::Exit;
-  if(busy){command(CANCELJOB);return 0;}
+  if(busy){closeAfterJob=true;command(CANCELJOB);return 0;}
   if(updates::checker.downloading()){
    int answer=chooseAction(w,L"panZip 更新",L"更新还在下载",L"现在退出会取消这次更新。",
                           {{IDYES,L"继续下载"},{IDNO,L"取消更新并退出"}},IDYES);

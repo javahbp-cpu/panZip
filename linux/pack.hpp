@@ -95,7 +95,6 @@ inline QString pack(const QStringList &paths,const QString &target,Task &task){
     require(temp.isValid(),"无法创建暂存目录。");
     auto tmp=temp.filePath("payload");
     if(zip)zipPack(inputs,tmp,task);else otherPack(inputs,tmp,seven,gzip,task);
-    task.check();
-    return publish(tmp,target);
+    return publish(tmp,target,task);
 }
 } // namespace fz

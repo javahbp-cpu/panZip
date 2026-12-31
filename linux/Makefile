@@ -11,7 +11,9 @@ LIBS = $(shell pkg-config --cflags --libs libarchive libzip)
 .PHONY: all check check-menu install clean
 all: panzip
 
-panzip: main.cpp archive.hpp pack.hpp ../src/parallel.hpp ../src/archive_limits.hpp
+HEADERS = archive.hpp pack.hpp list_model.hpp ../src/parallel.hpp ../src/archive_limits.hpp
+
+panzip: main.cpp $(HEADERS)
 	$(CXX) $(FLAGS) $< $(QT) $(LIBS) -o $@
 
 peony.moc: peony.cpp
@@ -23,7 +25,11 @@ libpanzip-menu.so: peony.cpp peony.moc
 test-peony: test_peony.cpp
 	$(CXX) $(FLAGS) -I$(PEONY_INCLUDE) $< $(QT) -o $@
 
-check: panzip
+test-list: test_list.cpp main.cpp $(HEADERS)
+	$(CXX) $(FLAGS) $< $(QT) $(LIBS) -o $@
+
+check: panzip test-list
+	QT_QPA_PLATFORM=offscreen ./test-list
 	python3 test.py ./panzip
 
 check-menu: libpanzip-menu.so test-peony
@@ -40,4 +46,4 @@ install: $(BIN)
 	if test -f "$(MENU)"; then install -Dm755 "$(MENU)" "$(DESTDIR)$(PLUGIN_DIR)/libpanzip-menu.so"; fi
 
 clean:
-	$(RM) panzip libpanzip-menu.so peony.moc test-peony
+	$(RM) panzip libpanzip-menu.so peony.moc test-peony test-list

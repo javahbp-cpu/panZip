@@ -140,10 +140,14 @@ inline bool renameLocked(HANDLE h,const P& target){
  return SetFileInformationByHandle(h,FileRenameInfo,name,DWORD(buf.size()))!=FALSE;
 }
 struct Result{unsigned removed=0,restored=0,kept=0;};
-inline void removeItem(const Item& item,Result& result){
+inline void openVerified(const Item& item,Handle& file){
  parents(item.dest);
- Handle file(open(item.dest,true));
+ file.h=open(item.dest,true);
  valid(item.stamp.same(info(file)));
+}
+inline void removeItem(const Item& item,Result& result,Handle& file){
+ if(!file.h)openVerified(item,file);
+ else valid(item.stamp.directory()&&file.h!=INVALID_HANDLE_VALUE);
  if(!item.backup.empty()){
   Handle original(open(item.backup,true));
   valid(item.original.same(info(original)));
@@ -166,9 +170,29 @@ inline Result apply(const string& approved,bool forget=false){
  Result result;
  if(!forget){
   auto record=Record::decode(approved);
-  for(auto it=record.items.rbegin();it!=record.items.rend();++it){
+  auto& items=record.items;
+  // 记录按目录先序写入。逆序删除时，先核对并独占直接父目录，删除子项可能
+  // 改变某些文件系统报告的目录创建时间。仍由系统拒绝删除非空目录。
+  struct Step{int parent=-1;Handle folder;};
+  vector<Step> steps(items.size());
+  int parent=-1;
+  for(int i=0;i<int(items.size());++i){
+   auto dir=items[i].dest.parent_path();
+   while(parent>=0&&items[parent].dest!=dir)parent=steps[parent].parent;
+   steps[i].parent=parent;
+   if(items[i].stamp.directory())parent=i;
+  }
+  for(int i=int(items.size())-1;i>=0;--i){
    checkpoint();
-   try{removeItem(*it,result);}catch(const S&){++result.kept;}
+   int p=steps[i].parent;
+   if(p>=0&&!steps[p].folder.h){
+    auto& held=steps[p].folder;
+    try{openVerified(items[p],held);}
+    catch(const S&){held.close();held.h=INVALID_HANDLE_VALUE;}
+    catch(const fs::filesystem_error&){held.close();held.h=INVALID_HANDLE_VALUE;}
+   }
+   Handle file(exchange(steps[i].folder.h,nullptr));
+   try{removeItem(items[i],result,file);}catch(const S&){++result.kept;}
    catch(const fs::filesystem_error&){++result.kept;}
   }
  }
