@@ -702,6 +702,30 @@ void testLazyList(const vector<P>& files){
   }
  };
  auto initial=dpi;
+ check(field(GetDlgItem(w,TEST))==L"检查完整性"&&field(GetDlgItem(w,SCAN))==L"病毒扫描",L"toolbar labels");
+ // 用按钮实际字体量字宽，同时覆盖任务进行时最右侧的取消按钮。
+ for(int level:{96,120,144,192}){
+  RECT narrow{0,0,MulDiv(520,level,96),MulDiv(320,level,96)};
+  SendMessageW(w,WM_DPICHANGED,MAKELONG(level,level),(LPARAM)&narrow);
+  for(bool active:{false,true}){
+   busy=active;layout();
+   RECT client{};GetClientRect(w,&client);
+   auto dc=GetDC(w);auto old=SelectObject(dc,body);
+   LONG edge=0;
+   for(auto button:buttons){
+    if(!active&&GetDlgCtrlID(button)==CANCELJOB)continue;
+    RECT box{};GetWindowRect(button,&box);MapWindowPoints(nullptr,w,(POINT*)&box,2);
+    auto text=field(button);SIZE extent{};
+    check(GetTextExtentPoint32W(dc,text.c_str(),int(text.size()),&extent)&&extent.cx<=box.right-box.left,
+          L"toolbar caption clipped: "+text);
+    check(edge<=box.left&&box.right<=client.right,L"toolbar overlap: "+text);
+    edge=box.right;
+   }
+   SelectObject(dc,old);ReleaseDC(w,dc);
+  }
+  busy=false;
+ }
+ cout<<"Compact toolbar captions and cancel at 100/125/150/200% PASS"<<endl;
  for(int level:{96,120,144,192,initial})scale(level);
  RECT compact{0,0,1040,640};
  SendMessageW(w,WM_DPICHANGED,MAKELONG(192,192),(LPARAM)&compact);

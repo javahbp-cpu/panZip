@@ -131,13 +131,22 @@ struct HomeLayout{
   top=center+px(!icon&&columns==2?64:76);
  }
 };
-int toolWidth(int width){return clamp((width-px(busy?112:32))/8,px(46),px(72));}
+int toolWidth(int width,int id){
+ // 窄窗口优先为长标题留足空间，剩余宽度由六个短标题平分。
+ int integrity=px(80),scanWidth=px(68);
+ int room=width-px(5)-3*px(6)-px(8)-px(2)-integrity-scanWidth;
+ int cancel=clamp(room-6*px(46),px(40),px(80));
+ if(id==CANCELJOB)return cancel;
+ if(id==TEST)return integrity;
+ if(id==SCAN)return scanWidth;
+ return clamp((room-(busy?cancel:0))/6,px(44),px(72));
+}
 SIZE arranged{};
 void layout(){
  RECT rc;GetClientRect(win,&rc);int width=rc.right,height=rc.bottom;
  arranged={width,height};
  int x=px(5);
- for(auto b:buttons){int id=GetDlgCtrlID(b);int w=id==CANCELJOB?px(80):toolWidth(width);
+ for(auto b:buttons){int id=GetDlgCtrlID(b);int w=toolWidth(width,id);
   if(id==NEWZIP||id==TEST||id==MORE)x+=px(6);
   MoveWindow(b,id==CANCELJOB?width-w-px(8):x,px(3),w,px(62),TRUE);
   if(id!=CANCELJOB)x+=w;
@@ -419,7 +428,7 @@ void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::
  if(files.empty())return;
  files=volumes::group(files);
  P parent;if(!test&&!quick){parent=pickFolder(L"解压到此文件夹（自动整理，重名保留两份）",files[0].parent_path());if(parent.empty())return;}
- begin(test?L"批量测试":files.size()==1?L"解压":L"批量解压",[=](Result& r){
+ begin(test?L"批量检查完整性":files.size()==1?L"解压":L"批量解压",[=](Result& r){
   undo::Session session(files.size()==1?files[0].filename().native():to_wstring(files.size())+L" 个压缩包",!test);
   size_t count=0;S failures;
   for(auto& p:files){
@@ -436,7 +445,7 @@ void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::
    catch(...){checkpoint();if(failures.size()<1800)failures+=L"\n"+p.filename().wstring()+L" · "+failure().substr(0,180);}
   }
   if(files.size()>1&&!test&&!quick)r.path=parent;
-  r.msg=(test?S(L"完整性测试通过  "):S(L"解压完成  "))+to_wstring(count)+L" 个压缩包";
+  r.msg=(test?S(L"完整性检查通过  "):S(L"解压完成  "))+to_wstring(count)+L" 个压缩包";
   if(count<files.size())r.error=r.msg+L"\n未完成 "+to_wstring(files.size()-count)+L" 个"+failures;
  });
 }
@@ -654,7 +663,7 @@ void command(int id){
    {TASK_CENTER,L"解压任务…\tCtrl+J"},{CROSS_SEARCH,L"跨压缩包搜索…\tCtrl+Shift+F"},
    {COMPARE,L"对比压缩包…"},{UNDO_EXTRACT,L"撤销上次解压…\tCtrl+Z"},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{0,L""},
    {CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},
-   {BATCH,L"批量解压…"},{BTEST,L"批量测试…"},{ZIP_THREADS,L"ZIP 解压线程"},{CPAUTO,L"文件名编码"},{0,L""},
+   {BATCH,L"批量解压…"},{BTEST,L"批量检查完整性…"},{ZIP_THREADS,L"ZIP 解压线程"},{CPAUTO,L"文件名编码"},{0,L""},
    {UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},
    {ASSOCIATIONS,L"文件关联…"},{SHELLMENU,L"资源管理器右键菜单…"},{CUSTOM_MENU,L"自定义右键菜单…"},{MENU_CHECK,L"右键菜单诊断…"},{AUTO_UPDATE,L"自动检查更新"},{CHECK_UPDATE,L"检查更新"},{0,L""},
    {HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于 panZip"}},pos);
@@ -716,7 +725,7 @@ void command(int id){
  }
  if(id==FINDITEM){SetFocus(query);SendMessageW(query,EM_SETSEL,0,-1);return;}
  if(id>=CPAUTO&&id<=CPJP){load(a->file,encodings[id-CPAUTO]);return;}
- if(id==SCAN){begin(L"Defender 扫描",[a](Result& r){scan(a->file);r.msg=L"Defender 扫描完成，未报告威胁";});return;}
+ if(id==SCAN){begin(L"病毒扫描",[a](Result& r){scan(a->file);r.msg=L"病毒扫描完成，Microsoft Defender 未报告威胁";});return;}
  if(id==OFFICE_EDIT){
   editable(*a);auto v=selection();check(v.size()==1,L"请选择一个 DOCX、XLSX 或 PPTX 文件。");
   int i=v.front();auto& e=a->files[i];auto ext=lower(P(e.name).extension().wstring());
@@ -746,12 +755,12 @@ void command(int id){
    parent=pickFolder(L"选择解压位置",parent,win,summary,alternate);
   }
   if(parent.empty())return;
-  begin(id==TEST?L"测试":L"解压",[=](Result& r){
+  begin(id==TEST?L"检查完整性":L"解压",[=](Result& r){
    undo::Session session(a->file.filename().native(),id!=TEST);
    if(id==SCANNED)scan(a->file);
    if(id==EXTRACT||id==QUICK)r.path=extractWhole(*a,parent,menu::Smart,extractionUI::ask);
    else r.path=unpack(*a,parent,id==TEST,selected,id==COMPAT,true,id==SCANNED?scan:std::function<void(P)>{},menu::Smart,extractionUI::ask);
-   r.msg=id==TEST?L"完整性测试通过":r.path.empty()?L"已跳过":L"解压完成";
+   r.msg=id==TEST?L"完整性检查通过":r.path.empty()?L"已跳过":L"解压完成";
   });
  }
 }
@@ -817,7 +826,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  case WM_CREATE:{
   win=w;dpi=appearance::dpiFor(w,dpi);rebuildFonts(w);
   if(appearance::dark)appearance::caption(w);
-  for(auto [i,n]:vector<pair<int,S>>{{OPEN,L"打开"},{EXTRACT,L"解压到"},{NEWZIP,L"新建 ▾"},{ARCHIVE_MENU,L"编辑 ▾"},{VIEW,L"预览"},{TEST,L"测试"},{SCAN,L"扫描"},{MORE,L"工具 ▾"},{CANCELJOB,L"取消"}})
+  for(auto [i,n]:vector<pair<int,S>>{{OPEN,L"打开"},{EXTRACT,L"解压到"},{NEWZIP,L"新建 ▾"},{ARCHIVE_MENU,L"编辑 ▾"},{VIEW,L"预览"},{TEST,L"检查完整性"},{SCAN,L"病毒扫描"},{MORE,L"工具 ▾"},{CANCELJOB,L"取消"}})
    buttons.push_back(child(L"BUTTON",n.c_str(),BS_OWNERDRAW|WS_TABSTOP,i));
   welcomeOpen=child(L"BUTTON",L"打开压缩包…",BS_PUSHBUTTON|WS_TABSTOP,110);
   welcomeNew=child(L"BUTTON",L"新建压缩包 ▾",BS_PUSHBUTTON|WS_TABSTOP,111);
@@ -856,8 +865,11 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   PAINTSTRUCT ps;auto dc=BeginPaint(w,&ps);RECT rc;GetClientRect(w,&rc);
   HBRUSH brush=CreateSolidBrush(appearance::color(RGB(224,229,233),appearance::edge));
   for(int y:{px(68),int(rc.bottom)-px(32)}){RECT r{0,y,rc.right,y+1};FillRect(dc,&r,brush);}
-  int step=toolWidth(rc.right);
-  for(int x:{2*step+px(8),5*step+px(14),7*step+px(20)}){RECT r{x,px(14),x+1,px(55)};FillRect(dc,&r,brush);}
+  for(int id:{NEWZIP,TEST,MORE}){
+   RECT button{};GetWindowRect(GetDlgItem(w,id),&button);
+   POINT pt{button.left,button.top};ScreenToClient(w,&pt);
+   int x=pt.x-px(3);RECT r{x,px(14),x+1,px(55)};FillRect(dc,&r,brush);
+  }
   if(!current){
    HomeLayout homeLayout(rc.right,rc.bottom);
    int cx=rc.right/2,cy=homeLayout.center+px(27);
@@ -939,7 +951,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(h->code==LVN_COLUMNCLICK)sortColumn(((NMLISTVIEW*)b)->iSubItem);
   if(h->code==LVN_BEGINDRAG){dragSelection();return 0;}
   if(h->code==NM_DBLCLK){if(!current)command(OPEN);else if(!selection().empty())command(VIEW);}
-  if(h->code==NM_RCLICK&&current){POINT p;GetCursorPos(&p);popup({{VIEW,L"预览"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑文本…"},{ARCHIVE_RENAME,L"重命名…"},{ARCHIVE_DELETE,L"从包中删除…"},{COMMENT,L"查看注释"},{0,L""},{CHOSEN,L"解压选中项…"},{EXTRACT,L"全部解压到…"},{TEST,L"测试完整性"}},p);}
+  if(h->code==NM_RCLICK&&current){POINT p;GetCursorPos(&p);popup({{VIEW,L"预览"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑文本…"},{ARCHIVE_RENAME,L"重命名…"},{ARCHIVE_DELETE,L"从包中删除…"},{COMMENT,L"查看注释"},{0,L""},{CHOSEN,L"解压选中项…"},{EXTRACT,L"全部解压到…"},{TEST,L"检查完整性"}},p);}
   return 0;
  }
  case WM_DROPFILES:{

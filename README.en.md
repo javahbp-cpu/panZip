@@ -129,7 +129,8 @@ For output of 2 GiB or more, panZip can suggest a separate drive with enough spa
 | Extract everything | Choose **解压到** and check the output location and required space |
 | Extract multiple archives | Drop them into the window or use the Explorer context menu |
 | Create ZIP, 7Z or TAR.GZ | Press `Ctrl + N`, add files and choose a format |
-| Scan before extraction | Choose **工具 → 扫描后解压** to use Microsoft Defender |
+| Check an archive for damage | Select **检查完整性** (**测试** in 3.5.2) or press `F5` |
+| Scan for malware | Select **病毒扫描** (**扫描** in 3.5.2) to scan the archive with Microsoft Defender. **工具 → 扫描后解压** also scans the extracted files |
 
 <a id="batch"></a>
 
