@@ -1,0 +1,40 @@
+name: Linux checks
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'linux/**'
+      - 'src/parallel.hpp'
+      - 'src/archive_limits.hpp'
+      - 'src/native_read.hpp'
+      - 'src/test_formats.py'
+      - '.github/workflows/linux.yml'
+  pull_request:
+    paths:
+      - 'linux/**'
+      - 'src/parallel.hpp'
+      - 'src/archive_limits.hpp'
+      - 'src/native_read.hpp'
+      - 'src/test_formats.py'
+      - '.github/workflows/linux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test ASAR accounting boundaries
+        run: python3 -B src/test_formats.py --asar-quota
+      - name: Install Linux development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qtbase5-dev libarchive-dev libzip-dev
+      - name: Build and test Linux application
+        run: make -C linux -j2 check

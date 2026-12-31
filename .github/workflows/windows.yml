@@ -8,6 +8,13 @@ on:
       - 'LICENSE'
       - '使用说明.txt'
       - '.github/workflows/windows.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'installer/**'
+      - 'LICENSE'
+      - '使用说明.txt'
+      - '.github/workflows/windows.yml'
   workflow_dispatch:
     inputs:
       sign:
