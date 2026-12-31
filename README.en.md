@@ -1,5 +1,5 @@
 <p align="right">
-  <a href="./README.md">简体中文</a> · English
+  <a href="./README.md"><img src="./assets/buttons/zh.svg" width="82" height="32" alt="简体中文"></a><a href="./README.en.md"><img src="./assets/buttons/en-active.svg" width="82" height="32" alt="English (current)"></a>
 </p>
 
 <h1 align="center">
@@ -25,20 +25,20 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start"><img src="./assets/nav/start-en.svg" width="144" height="40" alt="Quick start"></a><a href="#batch"><img src="./assets/nav/menu-en.svg" width="144" height="40" alt="Right-click"></a>
-  <a href="#resume"><img src="./assets/nav/resume-en.svg" width="144" height="40" alt="Resume ZIP"></a><a href="#search"><img src="./assets/nav/search-en.svg" width="144" height="40" alt="Find files"></a>
+  <a href="#quick-start"><img src="./assets/toolbar/start-en.svg" width="144" height="48" alt="Quick start"></a><a href="#batch"><img src="./assets/toolbar/menu-en.svg" width="144" height="48" alt="Right-click"></a>
+  <a href="#resume"><img src="./assets/toolbar/resume-en.svg" width="144" height="48" alt="Resume ZIP"></a><a href="#search"><img src="./assets/toolbar/search-en.svg" width="144" height="48" alt="Find files"></a>
 </p>
 
 <details>
 <summary align="center">More downloads and support</summary>
 
 <p align="center">
-  <a href="#windows-setup"><img src="./assets/nav/setup-en.svg" width="140" height="36" alt="Installation"></a>
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4"><img src="./assets/nav/verify-en.svg" width="140" height="36" alt="Checksums"></a><br>
-  <a href="#linux"><img src="./assets/nav/linux-en.svg" width="140" height="36" alt="Linux builds"></a>
-  <a href="#compare"><img src="./assets/nav/compare-en.svg" width="140" height="36" alt="Compare"></a><br>
-  <a href="#benchmark"><img src="./assets/nav/speed-en.svg" width="140" height="36" alt="Benchmarks"></a>
-  <a href="https://github.com/javahbp-cpu/panZip/issues"><img src="./assets/nav/feedback-en.svg" width="140" height="36" alt="Feedback"></a>
+  <a href="#windows-setup"><img src="./assets/toolbar/setup-en.svg" width="140" height="42" alt="Installation"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4"><img src="./assets/toolbar/verify-en.svg" width="140" height="42" alt="Checksums"></a><br>
+  <a href="#linux"><img src="./assets/toolbar/linux-en.svg" width="140" height="42" alt="Linux builds"></a>
+  <a href="#compare"><img src="./assets/toolbar/compare-en.svg" width="140" height="42" alt="Compare"></a><br>
+  <a href="#benchmark"><img src="./assets/toolbar/speed-en.svg" width="140" height="42" alt="Benchmarks"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/issues"><img src="./assets/toolbar/feedback-en.svg" width="140" height="42" alt="Feedback"></a>
 </p>
 
 </details>

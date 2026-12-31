@@ -1,5 +1,5 @@
 <p align="right">
-  简体中文 · <a href="./README.en.md">English</a>
+  <a href="./README.md"><img src="./assets/buttons/zh-active.svg" width="82" height="32" alt="简体中文（当前语言）"></a><a href="./README.en.md"><img src="./assets/buttons/en.svg" width="82" height="32" alt="English"></a>
 </p>
 
 <h1 align="center">
@@ -25,20 +25,20 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start"><img src="./assets/nav/start.svg" width="144" height="40" alt="快速上手"></a><a href="#batch"><img src="./assets/nav/menu.svg" width="144" height="40" alt="右键解压"></a>
-  <a href="#resume"><img src="./assets/nav/resume.svg" width="144" height="40" alt="断点续解"></a><a href="#search"><img src="./assets/nav/search.svg" width="144" height="40" alt="包内搜索"></a>
+  <a href="#quick-start"><img src="./assets/toolbar/start.svg" width="144" height="48" alt="快速上手"></a><a href="#batch"><img src="./assets/toolbar/menu.svg" width="144" height="48" alt="右键解压"></a>
+  <a href="#resume"><img src="./assets/toolbar/resume.svg" width="144" height="48" alt="断点续解"></a><a href="#search"><img src="./assets/toolbar/search.svg" width="144" height="48" alt="包内搜索"></a>
 </p>
 
 <details>
 <summary align="center">更多入口</summary>
 
 <p align="center">
-  <a href="#windows-setup"><img src="./assets/nav/setup.svg" width="140" height="36" alt="安装与卸载"></a>
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4"><img src="./assets/nav/verify.svg" width="140" height="36" alt="文件校验值"></a><br>
-  <a href="#linux"><img src="./assets/nav/linux.svg" width="140" height="36" alt="Linux 下载"></a>
-  <a href="#compare"><img src="./assets/nav/compare.svg" width="140" height="36" alt="对比压缩包"></a><br>
-  <a href="#benchmark"><img src="./assets/nav/speed.svg" width="140" height="36" alt="性能实测"></a>
-  <a href="https://github.com/javahbp-cpu/panZip/issues"><img src="./assets/nav/feedback.svg" width="140" height="36" alt="问题反馈"></a>
+  <a href="#windows-setup"><img src="./assets/toolbar/setup.svg" width="140" height="42" alt="安装与卸载"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4"><img src="./assets/toolbar/verify.svg" width="140" height="42" alt="文件校验值"></a><br>
+  <a href="#linux"><img src="./assets/toolbar/linux.svg" width="140" height="42" alt="Linux 下载"></a>
+  <a href="#compare"><img src="./assets/toolbar/compare.svg" width="140" height="42" alt="对比压缩包"></a><br>
+  <a href="#benchmark"><img src="./assets/toolbar/speed.svg" width="140" height="42" alt="性能实测"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/issues"><img src="./assets/toolbar/feedback.svg" width="140" height="42" alt="问题反馈"></a>
 </p>
 
 </details>

@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="144" height="40" viewBox="0 0 144 40">
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="48" viewBox="0 0 144 48">
   <style>
     text { fill: #24292f }
     @media (prefers-color-scheme: dark) { text { fill: #e6edf3 } }
   </style>
-  <svg x="22" y="9" width="22" height="22" viewBox="0 0 24 24">
+  <svg x="12" y="10" width="28" height="28" viewBox="0 0 24 24">
     <path fill="#f8fbff" stroke="#738da9" stroke-linejoin="round" d="M3.5 2.5h10l5 5v13h-15Z"/>
     <path fill="#97b1ce" d="M13 3v5h5z"/>
     <path fill="#637e99" d="M7 3h2v2H7zm2 2h2v2H9zM7 7h2v2H7zm2 2h2v2H9zM7 11h2v2H7z"/>
@@ -11,5 +11,5 @@
     <circle cx="15" cy="15" r="5" fill="#d3f2ff" stroke="#2577b1" stroke-width="2"/>
     <path stroke="white" stroke-width="1.8" fill="none" d="M12.5 15a2.5 2.5 0 0 1 2.5-2.5"/>
   </svg>
-  <text x="52" y="25" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="14">Find files</text>
+  <text x="48" y="30" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="16" font-weight="600">Find files</text>
 </svg>

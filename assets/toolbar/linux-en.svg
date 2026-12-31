@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="140" height="36" viewBox="0 0 140 36">
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="42" viewBox="0 0 140 42">
   <style>
     text { fill: #24292f }
     @media (prefers-color-scheme: dark) { text { fill: #e6edf3 } }
   </style>
-  <svg x="13" y="9" width="18" height="18" viewBox="0 0 24 24">
+  <svg x="9" y="10" width="22" height="22" viewBox="0 0 24 24">
     <rect x="1" y="3" width="22" height="18" rx="2" fill="#34485b" stroke="#8b9aad"/>
     <path fill="#91a5b9" d="M1 6h22v1H1z"/>
     <path fill="none" stroke="#fff" stroke-width="1.8" d="m5 10 3 3-3 3m5 0h7"/>
   </svg>
-  <text x="39" y="23" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="14">Linux builds</text>
+  <text x="39" y="26" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="15">Linux builds</text>
 </svg>

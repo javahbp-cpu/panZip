@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="144" height="40" viewBox="0 0 144 40">
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="48" viewBox="0 0 144 48">
   <style>
     text { fill: #24292f }
     @media (prefers-color-scheme: dark) { text { fill: #e6edf3 } }
   </style>
-  <svg x="22" y="9" width="22" height="22" viewBox="0 0 24 24">
+  <svg x="12" y="10" width="28" height="28" viewBox="0 0 24 24">
     <path fill="#21835c" d="M5 2.8 19.5 11 5 19.2Z"/>
     <path fill="#3ca574" d="M5 2.8 19.5 11H5Z"/>
     <path stroke="#98a7b2" stroke-width="2" d="M3 21h18"/>
     <path stroke="#21835c" stroke-width="2" d="M3 21h10"/>
   </svg>
-  <text x="52" y="25" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="14">Resume ZIP</text>
+  <text x="48" y="30" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="16" font-weight="600">Resume ZIP</text>
 </svg>

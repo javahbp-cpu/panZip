@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="140" height="36" viewBox="0 0 140 36">
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="42" viewBox="0 0 140 42">
   <style>
     text { fill: #24292f }
     @media (prefers-color-scheme: dark) { text { fill: #e6edf3 } }
   </style>
-  <svg x="13" y="9" width="18" height="18" viewBox="0 0 24 24">
+  <svg x="16" y="10" width="22" height="22" viewBox="0 0 24 24">
     <path fill="#336fa9" d="M2 4h20v14H9l-6 4v-4H2z"/>
     <path fill="#4f91ce" d="M2 4h20v7H2Z"/>
     <path stroke="white" stroke-width="1.6" d="M6 9h12M6 13h8"/>
   </svg>
-  <text x="39" y="23" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="14">Feedback</text>
+  <text x="46" y="26" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="15">问题反馈</text>
 </svg>

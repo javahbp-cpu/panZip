@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="82" height="32" viewBox="0 0 82 32">
+  <style>
+    path { fill: #e2f3ef; stroke: #c6d2d5 }
+    text { fill: #075f58 }
+    @media (prefers-color-scheme: dark) {
+      path { fill: #163d39; stroke: #435258 }
+      text { fill: #91e5d5 }
+    }
+  </style>
+  <path d="M82 .5H6.5a6 6 0 0 0-6 6v19a6 6 0 0 0 6 6H82"/>
+  <text x="41" y="21" text-anchor="middle" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="14" font-weight="600">简体中文</text>
+</svg>
