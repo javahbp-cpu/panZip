@@ -13,14 +13,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4"><img src="https://img.shields.io/badge/installer-v3.5.4-blue" alt="Windows 安装版 3.5.4"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.5"><img src="https://img.shields.io/badge/installer-v3.5.5-blue" alt="Windows 安装版 3.5.5"></a>
   <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="各版本 panZip.exe 下载次数，含自动升级"></a>
   <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip-3.5.4-x64-Setup.exe"><img src="./assets/buttons/installer.svg" width="224" height="50" alt="下载安装包"></a>&ensp;
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe"><img src="./assets/buttons/portable.svg" width="224" height="50" alt="下载免安装版"></a><br>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.5/panZip-3.5.5-x64-Setup.exe"><img src="./assets/buttons/installer.svg" width="224" height="50" alt="下载安装包"></a>&ensp;
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.5/panZip.exe"><img src="./assets/buttons/portable.svg" width="224" height="50" alt="下载免安装版"></a><br>
   Windows x64 · 更新请点「工具 → 检查更新」
 </p>
 
@@ -34,7 +34,7 @@
 
 <p align="center">
   <a href="#windows-setup"><img src="./assets/toolbar/setup.svg" width="140" height="42" alt="安装与卸载"></a>
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4"><img src="./assets/toolbar/verify.svg" width="140" height="42" alt="文件校验值"></a><br>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.5"><img src="./assets/toolbar/verify.svg" width="140" height="42" alt="文件校验值"></a><br>
   <a href="#linux"><img src="./assets/toolbar/linux.svg" width="140" height="42" alt="Linux 下载"></a>
   <a href="#compare"><img src="./assets/toolbar/compare.svg" width="140" height="42" alt="对比压缩包"></a><br>
   <a href="#benchmark"><img src="./assets/toolbar/speed.svg" width="140" height="42" alt="性能实测"></a>
@@ -53,10 +53,20 @@
 | --- | --- |
 | 搜索 | 按 <kbd>Ctrl</kbd> + <kbd>F</kbd>，输入文件名 |
 | 预览 | 双击图片或文本，或按 <kbd>F4</kbd> |
+| 返回 | 点「返回」回到刚才的列表，点「上一级」回到父文件夹 |
 | 解压 | 点「解压到」，确认保存位置和所需空间 |
 | 批量 | 按 <kbd>Ctrl</kbd> + <kbd>J</kbd> 添加多个包，选好位置后点「开始」 |
 | 检查 | 按 <kbd>F5</kbd> 检查完整性 |
 | 查毒 | 点「病毒扫描」，用 Microsoft Defender 检查压缩包 |
+
+<details>
+<summary>进了好几层文件夹，怎么回去？</summary>
+
+点路径里的「旅行资料」就能回到那一层。想回到刚才的搜索结果，点「返回」，或在文件列表里按 <kbd>退格键</kbd>、按鼠标后退侧键。路径太长时，点「…」选择目录。
+
+<p align="center"><img src="./assets/panzip-navigation.png" width="820" alt="从杭州文件夹返回旅行资料，或点击根目录查看整个压缩包"></p>
+
+</details>
 
 <details>
 <summary>只想解压搜索结果，应该点哪里？</summary>
@@ -327,8 +337,8 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 推荐使用 64 位 Windows 10 或 11。两个版本用的是同一份主程序，都不需要管理员权限。
 
-- **[安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip-3.5.4-x64-Setup.exe)**　双击安装包，装好后从开始菜单打开。默认装在 `%LOCALAPPDATA%\Programs\panZip`。
-- **[免安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe)**　把 `panZip.exe` 放进常用的文件夹，双击就能用。
+- **[安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.5/panZip-3.5.5-x64-Setup.exe)**　双击安装包，装好后从开始菜单打开。默认装在 `%LOCALAPPDATA%\Programs\panZip`。
+- **[免安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.5/panZip.exe)**　把 `panZip.exe` 放进常用的文件夹，双击就能用。
 
 两个文件都没有 Windows 发布者签名。首次运行前，可以按下面的步骤核对 SHA-256。
 
@@ -344,10 +354,10 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 <details>
 <summary>Windows 提示“未知发布者”，怎么核对文件？</summary>
 
-下载后在文件所在目录打开 PowerShell，运行与下载文件对应的一行命令。在 [Windows 发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4) 找到同名文件的 SHA-256 进行核对。结果不一致时请勿运行。
+下载后在文件所在目录打开 PowerShell，运行与下载文件对应的一行命令。在 [Windows 发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.5) 找到同名文件的 SHA-256 进行核对。结果不一致时请勿运行。
 
 ```powershell
-Get-FileHash ./panZip-3.5.4-x64-Setup.exe -Algorithm SHA256
+Get-FileHash ./panZip-3.5.5-x64-Setup.exe -Algorithm SHA256
 Get-FileHash ./panZip.exe -Algorithm SHA256
 ```
 
@@ -363,7 +373,7 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 <details>
 <summary>Windows 7 能用吗？</summary>
 
-3.5.4 通过了 Windows 7 SP1 x64 静态导入检查，未做旧系统实机验收。Windows 7 SP1、8 和 8.1 上的解码进程没有沙箱保护，会使用当前账户的权限。请只处理来源可信的压缩包。32 位 Windows 无法运行主程序。
+3.5.5 通过了 Windows 7 SP1 x64 静态导入检查，未做旧系统实机验收。Windows 7 SP1、8 和 8.1 上的解码进程没有沙箱保护，会使用当前账户的权限。请只处理来源可信的压缩包。32 位 Windows 无法运行主程序。
 
 旧系统要自动更新，需要 TLS 1.2 和有效的根证书。
 
@@ -388,7 +398,7 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 
 **用安装包升级**　关闭所有 panZip 窗口，将安装包安装到原目录，再从开始菜单打开一次 panZip，刷新已启用的右键菜单。若「打开方式」仍指向另一份 panZip，可在「工具 → 文件关联」里切换。
 
-从 3.3.3 起，安装包会在写入前核对安装记录和主程序的版本，阻止降级，允许同版重装。此前发布的安装包没有这项保护。使用免安装版时，请先关闭程序，再用 [3.5.4 免安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe) 替换原来的 `panZip.exe`。
+从 3.3.3 起，安装包会在写入前核对安装记录和主程序的版本，阻止降级，允许同版重装。此前发布的安装包没有这项保护。使用免安装版时，请先关闭程序，再用 [3.5.5 免安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.5/panZip.exe) 替换原来的 `panZip.exe`。
 
 </details>
 
@@ -409,7 +419,7 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 - **3.0.1 起**　可以先看更新内容和下载大小，再决定是否下载。
 - **2.4.2 至 3.0.0**　先询问是否下载，旧提示框里没有更新摘要。
 - **1.6.0 至 2.4.1**　开启自动更新后会在后台下载，正常退出时安装。
-- **1.5 及更早版本**　请[下载免安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe)，关闭旧程序后使用新文件。
+- **1.5 及更早版本**　请[下载免安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.5.5/panZip.exe)，关闭旧程序后使用新文件。
 
 </details>
 
@@ -472,7 +482,7 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 <details>
 <summary>Windows 解码沙箱</summary>
 
-3.5.4 包含 libdeflate 1.27。仅 Windows 7 SP1、8 和 8.1 使用无沙箱保护的兼容模式。窗口标题会持续标明，首次解码前需要确认，命令行会向标准错误输出警告。
+3.5.5 包含 libdeflate 1.27。仅 Windows 7 SP1、8 和 8.1 使用无沙箱保护的兼容模式。窗口标题会持续标明，首次解码前需要确认，命令行会向标准错误输出警告。
 
 在 Windows 10 和 11 上，解压、测试、续解、ZIP 修复、预览和内容搜索涉及的解码在[低权限 AppContainer（LPAC）](https://learn.microsoft.com/zh-cn/windows/win32/secauthz/implementing-an-appcontainer) 中运行。每个任务使用独立身份，不授予网络、通用注册表读取或文档库权限。主进程在解码前核对令牌并限制进程数和内存。系统不支持隔离或策略阻止创建容器时，任务会停止并显示原因。
 
@@ -596,10 +606,10 @@ python src/test_rar.py
 
 使用标签 `v主版本.次版本.补丁号` 发布 `panZip.exe`、`panZip.update` 和 `panZip.v2.update`。为兼容 1.6.0 和 1.7.0，将 `panZip.exe` 和 `panZip.update` 分别复制为 `FengZip.exe` 和 `FengZip.update`，一同上传。
 
-如需用当前源码复测 3.5.4 签名通道，将该版本的 `panZip.exe`、`panZip.update`、`panZip.v2.update` 放在仓库下的 `channel/` 中。以下命令在临时目录里模拟 3.5.3 升级，不会替换日常使用的程序。
+如需用当前源码复测 3.5.5 签名通道，将该版本的 `panZip.exe`、`panZip.update`、`panZip.v2.update` 放在仓库下的 `channel/` 中。以下命令在临时目录里模拟 3.5.4 升级，不会替换日常使用的程序。
 
 ```powershell
-./src/test_update.ps1 -Exe ./channel/panZip.exe -Manifest ./channel/panZip.update -ChannelVersion 3.5.4 -FromVersion 3.5.3 -Live
+./src/test_update.ps1 -Exe ./channel/panZip.exe -Manifest ./channel/panZip.update -ChannelVersion 3.5.5 -FromVersion 3.5.4 -Live
 ```
 
 发布后用 `./src/test_update.ps1 -Live` 通过 GitHub 正式下载地址复测。测试仅替换隔离目录中的模拟旧版。若签名密钥丢失，已有客户端无法信任新密钥，须手动安装含新公钥的版本。
