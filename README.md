@@ -614,7 +614,11 @@ python src/test_rar.py
 ./src/test_update.ps1 -Exe ./channel/panZip.exe -Manifest ./channel/panZip.update -ChannelVersion 3.5.6 -FromVersion 3.5.5 -Live
 ```
 
-在 Gitee 用同一个标签发布安装包、免安装版、两份原始签名清单和 7-Zip 对应源码。两边都发布后，用 `./src/test_update.ps1 -Live` 从 Gitee 和 GitHub 分别下载复测。测试仅替换隔离目录中的模拟旧版。若签名密钥丢失，已有客户端无法信任新密钥，须手动安装含新公钥的版本。
+先把附件传到 GitHub 草稿，再发布正式版。[同步到 Gitee](https://github.com/javahbp-cpu/panZip/actions/workflows/gitee-release.yml) 会等两边的标签指向同一提交，核对签名后同步发行说明、安装包、免安装版、两份清单和 7-Zip 源码。附件回读一致后才转为正式版。Linux 预览包和旧版更新别名保留在 GitHub。
+
+维护者在 GitHub Actions 配置 `GITEE_TOKEN`，使用仅授权目标仓库的 Gitee 令牌，勾选 `projects`。如需复查，在上述工作流点 **Run workflow**，选 `main` 并填入标签。默认只核对，取消勾选可补传最新正式版中断的同步任务。已公开的 Gitee 版本不会被覆盖。
+
+两边都发布后，用 `./src/test_update.ps1 -Live` 分别下载复测。测试仅替换隔离目录中的模拟旧版。若签名密钥丢失，已有客户端无法信任新密钥，须手动安装含新公钥的版本。
 
 </details>
 

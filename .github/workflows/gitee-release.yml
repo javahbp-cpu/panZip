@@ -1,0 +1,45 @@
+name: Sync Windows release to Gitee
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: GitHub 正式版标签，例如 v3.5.6
+        required: true
+        type: string
+      verify_only:
+        description: 只核对已发布的附件，不写入 Gitee
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitee-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: >-
+      github.repository == 'javahbp-cpu/panZip' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'release' && !github.event.release.prerelease &&
+        !github.event.release.draft && startsWith(github.event.release.tag_name, 'v')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Test release validation and recovery
+        run: node --test .github/scripts/gitee-release.test.mjs
+      - name: Verify and mirror the signed Windows release
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          VERIFY_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_only }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: node .github/scripts/gitee-release.mjs

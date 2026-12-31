@@ -8,6 +8,8 @@ From 3.5.6 onward, panZip checks [Gitee](https://gitee.com/hu_bao_pan/panZip/rel
 
 panZip signs two update manifests with the maintainer's update key. Both cover the version, file size and SHA-256 of panZip.exe. The v2 signature also covers the release notes. Windows uses a separate certificate to identify the publisher.
 
+Publishing a stable Windows release on GitHub triggers the [Gitee mirror workflow](.github/workflows/gitee-release.yml). It checks the tag commit, GitHub asset digests and both signatures with the public key. It downloads the five mirrored files from Gitee and compares them byte for byte before marking the release stable. The signing key stays with the maintainer.
+
 panZip is seeking [SignPath Foundation](https://signpath.org/) approval. If approved, releases signed through this program will carry the following credit.
 
 > Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
