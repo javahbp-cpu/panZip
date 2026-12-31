@@ -47,7 +47,8 @@ function fixture() {
       return { id: state.userId };
     }
     const path = pathname.slice('/api/v5/repos/hu_bao_pan/panZip'.length);
-    if (!path || method) assert.equal(headers.Authorization, 'Bearer gitee');
+    assert.equal(headers.Authorization, state.token === undefined ? undefined : 'Bearer ' + state.token);
+    if (!method) assert.equal(headers['Content-Type'], undefined);
     if (!path) return { owner: { id: 1 } };
     if (path === '/commits/' + tag) return state.commit;
     if (path === '/releases/tags/' + tag) return state.target;
@@ -71,8 +72,11 @@ function fixture() {
       writes.push('publish');
     } else assert.fail(path);
   };
-  state.run = (opts = {}) => syncRelease({ tag, key: publicKey, token: 'gitee', githubToken: 'github',
-    verifyOnly: false, http, wait: async () => { state.commit = { sha }; }, ...opts });
+  state.run = (opts = {}) => {
+    state.token = 'token' in opts ? opts.token : 'gitee';
+    return syncRelease({ tag, key: publicKey, token: state.token, githubToken: 'github',
+      verifyOnly: false, http, wait: async () => { state.commit = { sha }; }, ...opts });
+  };
   return state;
 }
 

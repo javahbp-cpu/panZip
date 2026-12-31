@@ -67,12 +67,15 @@ function releaseBody(release, files) {
 // 只重试读取。写入超时后由下次运行重新核对远端，避免重复创建和上传。
 async function request(url, options = {}, allowMissing = false) {
   const write = !!options.method;
+  // 跨境上传可能超过普通 API 的时限。超时后仍由下次运行先核对附件。
+  const timeout = options.body instanceof FormData ? 300000 : 90000;
   for (let attempt = 0; ; attempt++) {
     let response;
+    let reason = '网络错误';
     try {
       response = await fetch(url, {
         ...options, redirect: options.headers || write ? 'error' : 'follow',
-        signal: AbortSignal.timeout(90000)
+        signal: AbortSignal.timeout(timeout)
       });
       if (allowMissing && response.status === 404) return null;
       if (response.ok) {
@@ -80,12 +83,14 @@ async function request(url, options = {}, allowMissing = false) {
         if (options.headers) return await response.json();
         return Buffer.from(await response.arrayBuffer());
       }
-    } catch {
+    } catch (error) {
       // 不输出含认证信息的请求、重定向网址或远端错误正文。
+      if (error.name === 'TimeoutError') reason = '超时 ' + timeout / 1000 + ' 秒';
+      else if (/^[A-Z0-9_]{2,40}$/.test(error.cause?.code)) reason = error.cause.code;
     }
     const status = response?.status;
     if (write || attempt >= 2 || (status >= 400 && status < 500 && status !== 429)) {
-      throw new Error((options.method || 'GET') + ' ' + url + ' 失败 ' + (status ?? '网络错误'));
+      throw new Error((options.method || 'GET') + ' ' + url + ' 失败 ' + (status ?? reason));
     }
     await sleep(2000 * (attempt + 1));
   }
@@ -98,11 +103,12 @@ export async function syncRelease({ tag, verifyOnly = true, token, githubToken,
   const version = tag.slice(1);
   const gh = path => http(ghApi + path, { headers: githubToken ?
     { Authorization: 'Bearer ' + githubToken } : {} });
-  const gt = path => http(gtApi + path, { headers: {} }, true);
+  const gtHeaders = token ? { Authorization: 'Bearer ' + token } : {};
+  const gt = path => http(gtApi + path, { headers: gtHeaders }, true);
   const getRelease = () => gt('/releases/tags/' + tag);
   const write = (method, path, data) => {
     const form = data instanceof FormData;
-    const headers = { Authorization: 'Bearer ' + token };
+    const headers = { ...gtHeaders };
     if (!form) headers['Content-Type'] = 'application/json';
     return http(gtApi + '/releases' + path, { method, headers, body: form ? data : JSON.stringify(data) });
   };
@@ -113,9 +119,8 @@ export async function syncRelease({ tag, verifyOnly = true, token, githubToken,
   const { sha } = await gh('/commits/' + tag);
   check(/^[a-f0-9]{40}$/.test(sha), 'GitHub 标签无效');
   if (token) {
-    const headers = { Authorization: 'Bearer ' + token };
-    const user = await http('https://gitee.com/api/v5/user', { headers });
-    const repo = await http(gtApi, { headers });
+    const user = await http('https://gitee.com/api/v5/user', { headers: gtHeaders });
+    const repo = await http(gtApi, { headers: gtHeaders });
     check(Number.isSafeInteger(user.id) && user.id === repo.owner?.id, 'GITEE_TOKEN 与目标仓库所有者不符');
     console.log('Gitee 令牌身份和仓库所有者一致');
   }
@@ -188,6 +193,7 @@ export async function syncRelease({ tag, verifyOnly = true, token, githubToken,
   for (const name of missing) {
     const form = new FormData();
     form.append('file', new Blob([files.get(name)]), name);
+    console.log('正在上传 ' + name);
     await write('POST', path + '/attach_files', form);
     const copy = await http(gitee + '/releases/download/' + tag + '/' + name);
     check(copy.equals(files.get(name)), 'Gitee 上传后校验失败 ' + name);
