@@ -21,20 +21,27 @@
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip-3.5.4-x64-Setup.exe"><img src="./assets/buttons/installer.svg" width="224" height="50" alt="下载安装包"></a>&ensp;
   <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe"><img src="./assets/buttons/portable.svg" width="224" height="50" alt="下载免安装版"></a><br>
-  Windows x64 · <a href="#windows-setup">安装和卸载说明</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4">文件校验值</a>
-  <br>已安装 panZip？打开「工具 → 检查更新」即可升级。
+  Windows x64 · 更新请点「工具 → 检查更新」
 </p>
 
 <p align="center">
-  <a href="#compare">对比压缩包</a> &nbsp;·&nbsp;
-  <a href="#quick-start">快速上手</a> &nbsp;·&nbsp;
-  <a href="#batch">右键解压</a> &nbsp;·&nbsp;
-  <a href="#resume">断点续解</a> &nbsp;·&nbsp;
-  <a href="#search">包内搜索</a> &nbsp;·&nbsp;
-  <a href="#benchmark">性能实测</a> &nbsp;·&nbsp;
-  <a href="#linux">Linux</a> &nbsp;·&nbsp;
-  <a href="https://github.com/javahbp-cpu/panZip/issues">反馈</a>
+  <a href="#quick-start"><img src="./assets/nav/start.svg" width="144" height="76" alt="快速上手"></a><a href="#batch"><img src="./assets/nav/menu.svg" width="144" height="76" alt="右键解压"></a>
+  <a href="#resume"><img src="./assets/nav/resume.svg" width="144" height="76" alt="断点续解"></a><a href="#search"><img src="./assets/nav/search.svg" width="144" height="76" alt="包内搜索"></a>
 </p>
+
+<details>
+<summary align="center">更多入口</summary>
+
+<p align="center">
+  <a href="#windows-setup"><img src="./assets/nav/setup.svg" width="140" height="48" alt="安装与卸载"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4"><img src="./assets/nav/verify.svg" width="140" height="48" alt="文件校验值"></a><br>
+  <a href="#linux"><img src="./assets/nav/linux.svg" width="140" height="48" alt="Linux 下载"></a>
+  <a href="#compare"><img src="./assets/nav/compare.svg" width="140" height="48" alt="对比压缩包"></a><br>
+  <a href="#benchmark"><img src="./assets/nav/speed.svg" width="140" height="48" alt="性能实测"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/issues"><img src="./assets/nav/feedback.svg" width="140" height="48" alt="问题反馈"></a>
+</p>
+
+</details>
 
 <a id="compare"></a>
 

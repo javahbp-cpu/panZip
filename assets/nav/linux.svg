@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="48" viewBox="0 0 140 48">
+  <style>
+    rect.panel { fill: #ffffff; stroke: #d7dfe4 }
+    g { color: #0b726c }
+    text { fill: #233c46 }
+    @media (prefers-color-scheme: dark) {
+      rect.panel { fill: #182329; stroke: #34464c }
+      g { color: #63d1c3 }
+      text { fill: #e1edf0 }
+    }
+  </style>
+  <rect class="panel" x="2.5" y="2.5" width="135" height="43" rx="7"/>
+  <g transform="translate(11 14) scale(.83)" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/>
+  </g>
+  <text x="81" y="29" text-anchor="middle" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="14" font-weight="500">Linux 下载</text>
+</svg>

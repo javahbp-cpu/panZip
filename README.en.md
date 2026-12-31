@@ -21,20 +21,27 @@
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip-3.5.4-x64-Setup.exe"><img src="./assets/buttons/installer-en.svg" width="224" height="50" alt="Download installer"></a>&ensp;
   <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe"><img src="./assets/buttons/portable-en.svg" width="224" height="50" alt="Download portable"></a><br>
-  Windows x64 · Chinese UI · <a href="#windows-setup">Installation and removal</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4">SHA-256 checksums</a>
-  <br>Already using panZip? Select <strong>工具 → 检查更新</strong> to update.
+  Windows x64 · Chinese UI · Update via <strong>工具 → 检查更新</strong>
 </p>
 
 <p align="center">
-  <a href="#compare">Compare</a> &nbsp;·&nbsp;
-  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
-  <a href="#batch">Batch extraction</a> &nbsp;·&nbsp;
-  <a href="#resume">Resume</a> &nbsp;·&nbsp;
-  <a href="#search">Search</a> &nbsp;·&nbsp;
-  <a href="#benchmark">Benchmarks</a> &nbsp;·&nbsp;
-  <a href="#linux">Linux</a> &nbsp;·&nbsp;
-  <a href="https://github.com/javahbp-cpu/panZip/issues">Issues</a>
+  <a href="#quick-start"><img src="./assets/nav/start-en.svg" width="144" height="76" alt="Quick start"></a><a href="#batch"><img src="./assets/nav/menu-en.svg" width="144" height="76" alt="Right-click"></a>
+  <a href="#resume"><img src="./assets/nav/resume-en.svg" width="144" height="76" alt="Resume ZIP"></a><a href="#search"><img src="./assets/nav/search-en.svg" width="144" height="76" alt="Find files"></a>
 </p>
+
+<details>
+<summary align="center">More downloads and support</summary>
+
+<p align="center">
+  <a href="#windows-setup"><img src="./assets/nav/setup-en.svg" width="140" height="48" alt="Installation"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4"><img src="./assets/nav/verify-en.svg" width="140" height="48" alt="Checksums"></a><br>
+  <a href="#linux"><img src="./assets/nav/linux-en.svg" width="140" height="48" alt="Linux builds"></a>
+  <a href="#compare"><img src="./assets/nav/compare-en.svg" width="140" height="48" alt="Compare"></a><br>
+  <a href="#benchmark"><img src="./assets/nav/speed-en.svg" width="140" height="48" alt="Benchmarks"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/issues"><img src="./assets/nav/feedback-en.svg" width="140" height="48" alt="Feedback"></a>
+</p>
+
+</details>
 
 <a id="compare"></a>
 
