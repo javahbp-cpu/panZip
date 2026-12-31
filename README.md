@@ -19,8 +19,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip-3.5.4-x64-Setup.exe"><img src="./assets/download.svg" width="224" height="50" alt="下载安装包"></a> &nbsp;
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe"><img src="./assets/download-portable.svg" width="224" height="50" alt="下载免安装版"></a><br>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip-3.5.4-x64-Setup.exe"><img src="./assets/buttons/installer.svg" width="224" height="50" alt="下载安装包"></a>&ensp;
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe"><img src="./assets/buttons/portable.svg" width="224" height="50" alt="下载免安装版"></a><br>
   Windows x64 · <a href="#windows-setup">安装和卸载说明</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4">文件校验值</a>
   <br>已安装 panZip？打开「工具 → 检查更新」即可升级。
 </p>

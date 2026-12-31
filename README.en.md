@@ -19,8 +19,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip-3.5.4-x64-Setup.exe"><img src="./assets/download-en.svg" width="224" height="50" alt="Download installer"></a> &nbsp;
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe"><img src="./assets/download-portable-en.svg" width="224" height="50" alt="Download portable"></a><br>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip-3.5.4-x64-Setup.exe"><img src="./assets/buttons/installer-en.svg" width="224" height="50" alt="Download installer"></a>&ensp;
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.5.4/panZip.exe"><img src="./assets/buttons/portable-en.svg" width="224" height="50" alt="Download portable"></a><br>
   Windows x64 · Chinese UI · <a href="#windows-setup">Installation and removal</a> · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4">SHA-256 checksums</a>
   <br>Already using panZip? Select <strong>工具 → 检查更新</strong> to update.
 </p>
