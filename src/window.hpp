@@ -1,5 +1,6 @@
 #include "extras.hpp"
 #include "associations.hpp"
+#include "help_dialog.hpp"
 enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120,CUSTOM_MENU,ASSOCIATIONS,MENU_CHECK,UNDO_EXTRACT,COMPARE};
 constexpr int THREAD_BASE=600;
 constexpr UINT FINISHED=WM_APP+42, FirstPage=WM_APP+44, RarPassword=WM_APP+93;
@@ -683,9 +684,10 @@ void command(int id){
  }
  if(id==MENU_CHECK){check(DialogBoxW(appInst,MAKEINTRESOURCEW(111),win,menuCheck::dialog)!=-1,L"无法打开右键菜单诊断。");return;}
  if(id==SHELLMENU){shellIntegration(win);return;}
- if(id==HELPDOC||id==LICENSES){
-  Preview p;p.title=id==HELPDOC?L"使用说明":L"第三方许可";
-  auto text=decode(string(resource(id==HELPDOC?208:209)));
+ if(id==HELPDOC){helpBook::show(win);return;}
+ if(id==LICENSES){
+  Preview p;p.title=L"第三方许可";
+  auto text=decode(string(resource(209)));
   appendPreviewLines(p.text,text);
   DialogBoxParamW(appInst,MAKEINTRESOURCEW(101),win,viewDlg,(LPARAM)&p);return;
  }

@@ -112,7 +112,7 @@ void testUpdateDownload(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.5.2"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.5.3"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -160,7 +160,7 @@ void testShellSync(const P& root){
  TestRegistry registry;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);
  P source=path,dir=root/L"panZip/Shell"/updates::version;
- P old=dir.parent_path()/L"3.5.1",legacy=root/L"FengZip/Shell/1.3.0";
+ P old=dir.parent_path()/L"3.5.2",legacy=root/L"FengZip/Shell/1.3.0";
  auto dll=resource(210);
  using Event=shell::ShellEvent;
  auto sync=[&](Event event=Event::OpenApp){return shell::syncEnabled(dir,source,dll,event);};
@@ -684,7 +684,38 @@ void testFolderView(HWND w){
  command(CLEAR);check(folderPrefix.empty(),L"folder reset");
  cout<<"Exact folder view, long filters, full selection, sort focus and anchor PASS"<<endl;
 }
+void testHelpBook(){
+ auto initial=appearance::dark;
+ for(bool dark:{false,true}){
+  appearance::dark=dark;
+  helpBook::Dialog d;
+  auto w=CreateDialogParamW(appInst,MAKEINTRESOURCEW(113),nullptr,helpBook::proc,LPARAM(&d));
+  check(w&&!IsWindowVisible(w)&&d.article&&d.rich,L"hidden help window");
+  check(d.pages.size()>=20&&d.pages.front().title==L"常用操作"&&d.pages.front().headings.size()>=4&&
+        d.pages.back().title==L"GNU GPL v3"&&d.pages.back().text.find(L"END OF TERMS AND CONDITIONS")!=S::npos,L"full help and license");
+  auto style=GetWindowLongW(d.article,GWL_STYLE);
+  check((style&ES_READONLY)&&!(style&(WS_HSCROLL|ES_AUTOHSCROLL)),L"read-only help with word wrap");
+  SetWindowTextW(d.search,L"自动更新");
+  check(field(d.article).starts_with(L"自动更新"),L"topic match before body match");
+  auto wide=SendMessageW(d.article,EM_GETLINECOUNT,0,0);
+  SetWindowPos(w,nullptr,0,0,d.px(510),d.px(350),SWP_NOZORDER);
+  check(SendMessageW(d.article,EM_GETLINECOUNT,0,0)>wide,L"narrow help reflow");
+  SetWindowTextW(d.search,L"defender");
+  check(field(d.article).find(L"Defender")!=S::npos,L"case-insensitive help search");
+  SetWindowTextW(d.search,L"no-such-topic-909090");
+  check(field(d.article).starts_with(L"没找到")&&!SendMessageW(d.list,LB_GETCOUNT,0,0),L"empty help result");
+  SendMessageW(w,WM_COMMAND,IDCANCEL,0);
+  check(field(d.search).empty()&&field(d.article).starts_with(L"常用操作"),L"clear help search");
+  SendMessageW(d.list,LB_SETCURSEL,d.pages.size()-1,0);
+  SendMessageW(w,WM_COMMAND,MAKEWPARAM(helpBook::Topics,LBN_SELCHANGE),LPARAM(d.list));
+  check(field(d.article).find(L"END OF TERMS AND CONDITIONS")!=S::npos,L"license visible in full");
+  DestroyWindow(w);
+ }
+ appearance::dark=initial;
+ cout<<"Help topics, search, license, narrow reflow and both themes PASS"<<endl;
+}
 void testLazyList(const vector<P>& files){
+ testHelpBook();
  WNDCLASSW wc{};wc.hInstance=appInst;wc.lpfnWndProc=proc;wc.lpszClassName=L"panZipTest";
  check(RegisterClassW(&wc),L"window class");
  auto w=CreateWindowW(wc.lpszClassName,L"panZip",WS_OVERLAPPEDWINDOW,0,0,900,600,nullptr,nullptr,appInst,nullptr);
