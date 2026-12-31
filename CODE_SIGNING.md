@@ -1,8 +1,8 @@
 # Code signing policy
 
-**The Windows installer and portable executable have no Authenticode signature.** Check the SHA-256 for your download on the [3.5.3 Windows release page](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.3). Both editions use the same panZip.exe.
+**The Windows installer and portable executable have no Authenticode signature.** Check the SHA-256 for your download on the [3.5.4 Windows release page](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4). Both editions use the same panZip.exe.
 
-The [signed update channel](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.3) offers 3.5.3 for both editions. Versions 2.4.2 and later ask before downloading. Versions 1.6.0 through 2.4.1 download automatically if automatic updates are enabled.
+The [signed update channel](https://github.com/javahbp-cpu/panZip/releases/tag/v3.5.4) offers 3.5.4 for both editions. Versions 2.4.2 and later ask before downloading. Versions 1.6.0 through 2.4.1 download automatically if automatic updates are enabled.
 
 panZip signs two update manifests with the maintainer's update key. Both cover the version, file size and SHA-256 of panZip.exe. The v2 signature also covers the release notes. Windows uses a separate certificate to identify the publisher.
 
