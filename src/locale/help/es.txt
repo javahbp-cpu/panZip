@@ -3,7 +3,7 @@ Abrir un archivo comprimido
 Arrastra el archivo a la ventana o pulsa Ctrl + O. Haz doble clic en una carpeta para abrirla. Alt + ↑ sube un nivel y Alt + ← vuelve a la vista anterior.
 
 Buscar y previsualizar
-Ctrl + F busca en todo el archivo comprimido. Ctrl + Shift + F busca en varios archivos. Selecciona una imagen o un texto y pulsa F4 para verlo. F5 comprueba la integridad del archivo.
+Ctrl + F busca en todo el archivo comprimido. Ctrl + Shift + F busca en varios archivos. Selecciona una imagen o un texto y pulsa F4 para verlo. F5 comprueba la integridad del archivo. Pulsa Espacio para ver imágenes, texto y contenido DOCX. Cambia de archivo con ← y →.
 
 【Extracción】
 Extraer solo algunos archivos
@@ -13,7 +13,7 @@ Extraer todo
 Pulsa Ctrl + E y elige el destino. Se extrae todo el contenido aunque la búsqueda muestre un solo resultado. Si dos archivos tienen el mismo nombre, puedes conservar ambos. El nuevo recibirá un número.
 
 Deshacer una extracción
-Pulsa Ctrl + Z y revisa el destino antes de confirmar. Se eliminan de forma permanente los archivos nuevos que no se hayan modificado desde la extracción. El archivo original no se recupera de la Papelera.
+Pulsa Ctrl + Z y revisa el destino antes de confirmar. Se eliminan de forma permanente los archivos nuevos que no se hayan modificado desde la extracción. El archivo original no se recupera de la Papelera. Ctrl+Z deshace hasta cinco extracciones. Cada lote cuenta como una extracción.
 
 Más opciones de extracción → Extraer archivos anidados…
 Continúa si solo hay un ZIP, 7Z o RAR. Se detiene al encontrar otro contenido y conserva el original.
@@ -33,11 +33,11 @@ Ocultar los nombres de los archivos
 Elige 7Z para el cifrado y escribe la contraseña dos veces. En un ZIP cifrado los nombres siguen visibles.
 
 Guardar contraseñas
-Solo las contraseñas que decidas guardar se almacenan en el Administrador de credenciales de Windows. Otras aplicaciones de la misma cuenta podrían leerlas.
+Solo las contraseñas que decidas guardar se almacenan en el Administrador de credenciales de Windows. Otras aplicaciones de la misma cuenta podrían leerlas. Vincula una contraseña a un archivo local para reconocerlo aunque cambie de nombre. En Windows 11 puedes usar Windows Hello en panZip. Si no copias nada más, la contraseña se borra del portapapeles a los 30 segundos.
 
 【Tareas】
 Extraer varios archivos comprimidos
-Pulsa Ctrl + J, añade los archivos, elige el destino e inicia la extracción. Si una tarea falla, la siguiente continúa. Puedes volver a intentar solo las que fallaron.
+Pulsa Ctrl + J, añade los archivos, elige el destino e inicia la extracción. Si una tarea falla, la siguiente continúa. Puedes volver a intentar solo las que fallaron. Usa una contraseña por lote y revisa los nombres duplicados antes de extraer.
 
 Reanudar la extracción de un ZIP
 Si el ZIP admite la reanudación, deja el archivo y la carpeta .partial en su sitio. Vuelve a añadir el mismo ZIP, activa la reanudación y elige el mismo destino. panZip comprueba los archivos ya escritos. Esta opción no está disponible para 7Z ni RAR.

@@ -3,7 +3,7 @@ Ouvrir une archive
 Déposez l’archive dans la fenêtre ou appuyez sur Ctrl + O. Double-cliquez sur un dossier pour l’ouvrir. Alt + ↑ remonte d’un niveau et Alt + ← revient à l’écran précédent.
 
 Rechercher et prévisualiser
-Ctrl + F recherche dans toute l’archive. Ctrl + Shift + F lance une recherche dans plusieurs archives. Sélectionnez une image ou un fichier texte et appuyez sur F4 pour l’afficher. F5 vérifie l’intégrité de l’archive.
+Ctrl + F recherche dans toute l’archive. Ctrl + Shift + F lance une recherche dans plusieurs archives. Sélectionnez une image ou un fichier texte et appuyez sur F4 pour l’afficher. F5 vérifie l’intégrité de l’archive. Espace affiche les images, le texte et le corps des DOCX. Passez d’un fichier à l’autre avec ← et →.
 
 【Extraction】
 Extraire quelques fichiers
@@ -13,7 +13,7 @@ Tout extraire
 Appuyez sur Ctrl + E et choisissez la destination. Toute l’archive sera extraite, même si la recherche n’affiche qu’un résultat. Si deux fichiers ont le même nom, vous pouvez conserver les deux. Le nouveau fichier recevra un numéro.
 
 Annuler une extraction
-Appuyez sur Ctrl + Z et vérifiez la destination. Les fichiers créés lors de l’extraction et restés intacts seront définitivement supprimés. L’archive d’origine placée dans la Corbeille ne sera pas restaurée.
+Appuyez sur Ctrl + Z et vérifiez la destination. Les fichiers créés lors de l’extraction et restés intacts seront définitivement supprimés. L’archive d’origine placée dans la Corbeille ne sera pas restaurée. Ctrl+Z annule jusqu’à cinq extractions successives. Un lot compte pour une extraction.
 
 Autres options d’extraction → Extraire les archives imbriquées…
 Continue si l’archive ne contient qu’un seul ZIP, 7Z ou RAR. S’arrête dès qu’il y a un autre contenu et conserve l’original.
@@ -33,11 +33,11 @@ Masquer les noms de fichiers
 Choisissez 7Z pour le chiffrement et saisissez deux fois le mot de passe. Les noms restent visibles dans une archive ZIP chiffrée.
 
 Enregistrer un mot de passe
-Seuls les mots de passe que vous enregistrez sont conservés dans le Gestionnaire d’informations d’identification Windows. D’autres applications du même compte peuvent y avoir accès.
+Seuls les mots de passe que vous enregistrez sont conservés dans le Gestionnaire d’informations d’identification Windows. D’autres applications du même compte peuvent y avoir accès. Associez un mot de passe à une archive locale pour la reconnaître après un changement de nom. Sous Windows 11, Windows Hello peut vérifier l’accès dans panZip. Le mot de passe copié est effacé après 30 secondes si le presse-papiers reste inchangé.
 
 【Tâches】
 Extraire plusieurs archives
-Appuyez sur Ctrl + J, ajoutez les archives, choisissez la destination et démarrez. Si une extraction échoue, la suivante commence. Vous pouvez relancer uniquement les tâches en échec.
+Appuyez sur Ctrl + J, ajoutez les archives, choisissez la destination et démarrez. Si une extraction échoue, la suivante commence. Vous pouvez relancer uniquement les tâches en échec. Utilisez un seul mot de passe par lot et repérez les conflits de noms avant l’extraction.
 
 Reprendre l’extraction d’un ZIP
 Pour un ZIP compatible, laissez l’archive et le dossier .partial à leur emplacement. Ajoutez à nouveau le même ZIP, activez la reprise et choisissez la même destination. panZip vérifie les fichiers déjà écrits. Cette fonction ne s’applique pas aux archives 7Z et RAR.

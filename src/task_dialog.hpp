@@ -20,6 +20,10 @@ struct Dialog{
  vector<Job> jobs;
  int active=-1;
  bool closing=false,retrying=false,waitingDisk=false;
+ unique_ptr<BatchPasswords> passwords;
+ undo::Batch undoBatch;
+ bool undoSaved=false;
+ int lastJob=-1;
  enum Mode{Reading,Regular,Direct,Durable};
  atomic<Mode> mode=Reading;
  resumeZip::Progress progress;
@@ -134,14 +138,13 @@ struct Dialog{
   }
   status(msg+(m==Durable?tr(L"    可断点续解"):tr(L"    停止后需重新解压")));
  }
+ bool scheduled(State s)const{return retrying?s==Failed:s==Waiting||s==Stopped;}
  void next(int first){
   // 顺序处理各个压缩包，包内仍按原有线程策略并行。重试不触碰已成功的项目。
   int i=first;
-  for(;i<int(jobs.size());++i){
-   auto state=jobs[i].state;
-   if(retrying?state==Failed:state==Waiting||state==Stopped)break;
-  }
+  while(i<int(jobs.size())&&!scheduled(jobs[i].state))++i;
   if(i==int(jobs.size())){
+   passwords.reset();
    auto count=[&](State s){return count_if(jobs.begin(),jobs.end(),[=](auto& j){return j.state==s;});};
    status(tr(L"已完成 ")+to_wstring(count(Complete))+tr(L" 个    失败 ")+to_wstring(count(Failed))+tr(L" 个    双击任务查看详情"));
    enable();return;
@@ -151,16 +154,19 @@ struct Dialog{
   cancelTask=false;control.pause(false);mode=Reading;since=0;waitingDisk=false;
   doneBytes=0;totalBytes=0;workers=0;progress.checking=false;progress.reused=0;progress.reusedBytes=0;
   saved.clear();error.clear();
-  worker=jthread([this,file=job.file,cp=job.cp,resume]{
+  worker=jthread([this,file=job.file,cp=job.cp,resume,last=i==lastJob]{
    try{
     checkpoint();auto a=inspect(file,cp);checkpoint();
     if(!nameSafety::confirm(w,a)){cancelTask=true;checkpoint();}
     bool durable=resume&&resumeZip::supported(a);
     mode=durable?Durable:(a.fast||a.seven||a.rar||a.tar)?Direct:Regular;
     if(mode>=Direct)diskTasks::task=&control;
-    undo::Session session(file.filename().native());
+    BatchPasswords::Scope scope(passwords.get());
+    undo::Session session(undoBatch);
     saved=durable?resumeZip::run(a,dest,progress):unpack(a,dest);
    }catch(...){error=failure();}
+   // 整批结束或中途停止后，仅登记真正发布的文件，避免逐包改写历史。
+   if(last||cancelTask)undoSaved=undoBatch.save();
    PostMessageW(w,Finished,0,0);
   });
   active=i;job.state=Running;job.detail.clear();row(i,tr(L"正在解压"));ListView_EnsureVisible(list,i,FALSE);
@@ -181,6 +187,9 @@ struct Dialog{
   }else{
    job.state=Failed;job.detail=error;row(i,tr(L"失败"));
   }
+  // 用户可能在工作线程发送完成消息后才点停止。
+  if(closing||stopped)passwords.reset();
+  if((closing||stopped)&&!undoSaved)undoSaved=undoBatch.save();
   if(closing){EndDialog(w,0);return;}
   if(stopped){enable();status(tr(L"队列已停止。点击「开始」继续未完成的任务。"));return;}
   next(i+1);
@@ -206,7 +215,14 @@ struct Dialog{
    if(!path.empty())SetDlgItemTextW(w,Folder,path.c_str());
   }else if(id==IDOK||id==Retry){
    dest=field(GetDlgItem(w,Folder));check(dest.is_absolute(),tr(L"请选择解压目录。"));
-   retrying=id==Retry;next(0);
+   retrying=id==Retry;
+   int count=0;
+   for(int i=0;i<int(jobs.size());++i)if(scheduled(jobs[i].state)){lastJob=i;++count;}
+   if(!count)return;
+   passwords=count>1?make_unique<BatchPasswords>():nullptr;
+   undoSaved=false;undoBatch={};
+   undoBatch.record.archive=count==1?jobs[lastJob].file.filename().native():to_wstring(count)+tr(L" 个压缩包");
+   next(0);
   }
  }
 };

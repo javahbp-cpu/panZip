@@ -3,7 +3,7 @@ Ein Archiv öffnen
 Ziehen Sie das Archiv ins Fenster oder drücken Sie Ctrl + O. Ein Doppelklick öffnet einen Ordner. Alt + ↑ wechselt eine Ebene nach oben, Alt + ← geht zurück.
 
 Suchen und Vorschau
-Ctrl + F durchsucht das gesamte Archiv, Ctrl + Shift + F mehrere Archive. Wählen Sie ein Bild oder eine Textdatei aus und drücken Sie F4 für die Vorschau. F5 prüft das Archiv.
+Ctrl + F durchsucht das gesamte Archiv, Ctrl + Shift + F mehrere Archive. Wählen Sie ein Bild oder eine Textdatei aus und drücken Sie F4 für die Vorschau. F5 prüft das Archiv. Leertaste für Bilder, Text und DOCX-Inhalt. Mit ← und → die Datei wechseln.
 
 【Entpacken】
 Einzelne Dateien entpacken
@@ -13,7 +13,7 @@ Alles entpacken
 Drücken Sie Ctrl + E und wählen Sie das Ziel. Auch bei nur einem Suchergebnis wird das gesamte Archiv entpackt. Behalten Sie bei Namenskonflikten beide Dateien, erhält die neue eine Nummer.
 
 Entpacken rückgängig machen
-Drücken Sie Ctrl + Z und prüfen Sie den Zielordner. Neu erstellte Dateien, die Sie seit dem Entpacken nicht verändert haben, werden endgültig gelöscht. Das ursprüngliche Archiv bleibt gegebenenfalls im Papierkorb.
+Drücken Sie Ctrl + Z und prüfen Sie den Zielordner. Neu erstellte Dateien, die Sie seit dem Entpacken nicht verändert haben, werden endgültig gelöscht. Das ursprüngliche Archiv bleibt gegebenenfalls im Papierkorb. Strg+Z macht bis zu fünf Entpackvorgänge rückgängig. Ein Stapel zählt als ein Vorgang.
 
 Weitere Entpackoptionen → Verschachtelte Archive entpacken…
 Enthält ein Archiv nur eine ZIP-, 7Z- oder RAR-Datei, wird diese weiter entpackt. Bei anderen Inhalten endet der Vorgang. Das Original bleibt erhalten.
@@ -33,11 +33,11 @@ Dateinamen verbergen
 Wählen Sie beim Verschlüsseln 7Z und geben Sie das Passwort zweimal ein. Bei ZIP bleiben die Dateinamen sichtbar.
 
 Passwörter speichern
-Nur ausdrücklich gespeicherte Passwörter landen in der Windows-Anmeldeinformationsverwaltung. Andere Programme unter demselben Konto können unter Umständen darauf zugreifen.
+Nur ausdrücklich gespeicherte Passwörter landen in der Windows-Anmeldeinformationsverwaltung. Andere Programme unter demselben Konto können unter Umständen darauf zugreifen. Ordnen Sie einem lokalen Archiv ein Passwort zu, damit es nach dem Umbenennen erkannt wird. Windows Hello kann den Zugriff in panZip unter Windows 11 prüfen. Kopierte Passwörter werden nach 30 Sekunden gelöscht, sofern die Zwischenablage unverändert ist.
 
 【Aufgaben】
 Mehrere Archive entpacken
-Drücken Sie Ctrl + J, fügen Sie die Archive hinzu, wählen Sie das Ziel und starten Sie die Warteschlange. Nach einem Fehler läuft die nächste Aufgabe weiter. Sie können nur die fehlgeschlagenen Aufgaben wiederholen.
+Drücken Sie Ctrl + J, fügen Sie die Archive hinzu, wählen Sie das Ziel und starten Sie die Warteschlange. Nach einem Fehler läuft die nächste Aufgabe weiter. Sie können nur die fehlgeschlagenen Aufgaben wiederholen. Ein Passwort für den ganzen Stapel nutzen und Namenskonflikte vor dem Entpacken sehen.
 
 Entpacken einer ZIP-Datei fortsetzen
 Lassen Sie die unterstützte ZIP-Datei und den Ordner mit der Endung .partial am ursprünglichen Ort. Fügen Sie dieselbe ZIP-Datei erneut hinzu, aktivieren Sie das Fortsetzen und wählen Sie denselben Zielordner. panZip prüft bereits geschriebene Dateien. Für 7Z und RAR ist diese Funktion nicht verfügbar.

@@ -71,12 +71,17 @@ P saveName(P path,const vector<SaveFormat>& formats,DWORD index,bool typed=true)
  if(lower(name).ends_with(L".tar")&&wstring_view(chosen).starts_with(L".tar."))name.resize(name.size()-4);
  return path.parent_path()/(name+chosen);
 }
+#include "password_tools.hpp"
 const S vaultPrefix=L"FengZip/v1/";
 namespace savedPassword {
-// 只比对名称，完整文件名优先。分卷使用整组的名称，不用目录、前缀或模糊匹配。
+// 优先使用明确关联的候选。未关联时按完整文件名、去后缀名称依次匹配。
 struct Match{
  S file,stem;
- int index=-1;
+ int index=-1,bound=-1;
+ int result()const{return bound==-1?index:bound;}
+ void linked(wstring_view id,wstring_view comment,int position){
+  if(position>=0&&!id.empty()&&id==comment)bound=bound==-1?position:CB_ERRSPACE;
+ }
  explicit Match(const P& archive):file(archive.filename().native()){
   if(file.empty())return;
   auto part=menu::part(file);
@@ -123,7 +128,14 @@ inline void clear(HWND edit){
  SendMessageW(edit,EM_EMPTYUNDOBUFFER,0,0);
 }
 }
-int fillCredentials(HWND box,const P& archive={}){
+constexpr LPARAM unlockItem=0x5032;
+int fillCredentials(HWND box,const P& archive={},bool unlocked=false){
+ if(!unlocked&&vaultConsent::enabled()){
+  auto i=SendMessageW(box,CB_ADDSTRING,0,(LPARAM)L"Windows Hello…");
+  if(i>=0)SendMessageW(box,CB_SETITEMDATA,i,unlockItem);
+  return -1;
+ }
+ optional<S> id;
  savedPassword::Match match(archive);
  DWORD count=0;PCREDENTIALW* records=nullptr;
  if(CredEnumerateW((vaultPrefix+L"*").c_str(),0,&count,&records)){
@@ -132,18 +144,31 @@ int fillCredentials(HWND box,const P& archive={}){
    savedPassword::wipe(r);
    if(r->Type!=CRED_TYPE_GENERIC||!r->TargetName||!wstring_view(r->TargetName).starts_with(vaultPrefix))continue;
    auto name=r->TargetName+vaultPrefix.size();
-   match.consider(name,int(SendMessageW(box,CB_ADDSTRING,0,(LPARAM)name)));
+   int position=int(SendMessageW(box,CB_ADDSTRING,0,(LPARAM)name));
+   if(r->Comment&&wstring_view(r->Comment).starts_with(passwordTools::prefix)){
+    if(!id)id=passwordTools::fingerprint(archive);
+    match.linked(*id,r->Comment,position);
+   }else match.consider(name,position);
   }
   CredFree(records);
  }
- return match.index;
+ return match.result();
 }
-bool passwordControl(HWND w,WPARAM a,bool creating){
+bool passwordControl(HWND w,WPARAM a,bool creating,const P& file={}){
  int id=LOWORD(a);auto box=GetDlgItem(w,1100);
- if(id==1100&&HIWORD(a)==CBN_SELCHANGE){
+ if(id==1100&&(HIWORD(a)==CBN_SELCHANGE||HIWORD(a)==CBN_SELENDOK)){
   int sel=int(SendMessageW(box,CB_GETCURSEL,0,0));
+  if(sel<0)return TRUE;
+  if(SendMessageW(box,CB_GETITEMDATA,sel,0)==unlockItem){
+   if(HIWORD(a)!=CBN_SELENDOK)return TRUE;
+   SendMessageW(box,CB_SETCURSEL,-1,0);
+   if(!vaultConsent::verify(w))return TRUE;
+   SendMessageW(box,CB_RESETCONTENT,0,0);
+   sel=fillCredentials(box,file,true);
+   if(sel<0){PostMessageW(box,CB_SHOWDROPDOWN,TRUE,0);return TRUE;}
+  }else if(HIWORD(a)==CBN_SELENDOK)return TRUE;
   Secret value;
-  bool ok=sel>=0&&savedPassword::selected(box,sel,value);
+  bool ok=savedPassword::selected(box,sel,value);
   SetDlgItemTextW(w,1101,ok?value.value.c_str():L"");
   if(creating)SetDlgItemTextW(w,1103,ok?value.value.c_str():L"");
   SendMessageW(box,CB_SETCURSEL,ok?sel:-1,0);
@@ -152,11 +177,12 @@ bool passwordControl(HWND w,WPARAM a,bool creating){
  if(id==1104){for(int i:{1101,1103}){SendDlgItemMessageW(w,i,EM_SETPASSWORDCHAR,IsDlgButtonChecked(w,id)?0:0x25cf,0);InvalidateRect(GetDlgItem(w,i),nullptr,TRUE);}return TRUE;}
  return false;
 }
-struct PasswordPrompt {bool creating;Key result;P archive;};
+struct PasswordPrompt {bool creating;Key result;P archive;BatchPasswords* batch;};
 INT_PTR CALLBACK passwordDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  auto ctx=(PasswordPrompt*)GetWindowLongPtrW(w,GWLP_USERDATA);HWND box=GetDlgItem(w,1100);
  if(m==WM_INITDIALOG){appearance::dialog(w);
   ctx=(PasswordPrompt*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);
+  if(ctx->batch&&!ctx->creating)ShowWindow(GetDlgItem(w,1106),SW_SHOW);
   if(ctx->creating)SetWindowTextW(w,tr(L"加密压缩 · AES-256"));
   else{ShowWindow(GetDlgItem(w,1102),SW_HIDE);ShowWindow(GetDlgItem(w,1103),SW_HIDE);}
   SendDlgItemMessageW(w,1101,EM_SETLIMITTEXT,512,0);SendDlgItemMessageW(w,1103,EM_SETLIMITTEXT,512,0);
@@ -182,17 +208,18 @@ INT_PTR CALLBACK passwordDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  int id=LOWORD(a);
  if(id==IDCANCEL){EndDialog(w,0);return TRUE;}
  if(id==1101&&HIWORD(a)==EN_CHANGE)SendMessageW(box,CB_SETCURSEL,-1,0);
- if(passwordControl(w,a,ctx->creating))return TRUE;
+ if(passwordControl(w,a,ctx->creating,ctx->archive))return TRUE;
  if(id==IDOK){
   auto value=make_shared<Secret>();savedPassword::read(GetDlgItem(w,1101),*value);
   Secret repeat;if(ctx->creating)savedPassword::read(GetDlgItem(w,1103),repeat);
   if(value->value.empty()||(ctx->creating&&value->value!=repeat.value)){warning(tr(L"请输入密码，并确认两次输入一致。"),w);return TRUE;}
+  if(ctx->batch)ctx->batch->share=IsDlgButtonChecked(w,1106)==BST_CHECKED;
   ctx->result=value;EndDialog(w,1);return TRUE;
  }
  return FALSE;
 }
-Key askKey(bool creating=false,const P& archive={}){
- PasswordPrompt ctx{creating,{},archive};DialogBoxParamW(appInst,MAKEINTRESOURCEW(103),GetLastActivePopup(win),passwordDlg,(LPARAM)&ctx);
+Key askKey(bool creating=false,const P& archive={},BatchPasswords* batch=nullptr){
+ PasswordPrompt ctx{creating,{},archive,batch};DialogBoxParamW(appInst,MAKEINTRESOURCEW(103),GetLastActivePopup(win),passwordDlg,(LPARAM)&ctx);
  return ctx.result;
 }
 INT_PTR CALLBACK renameDlg(HWND w,UINT m,WPARAM a,LPARAM b){
@@ -211,7 +238,8 @@ INT_PTR CALLBACK vaultDlg(HWND w,UINT m,WPARAM a,LPARAM){
  auto combo=GetDlgItem(w,1002),pass=GetDlgItem(w,1003);
  if(m==WM_INITDIALOG){appearance::dialog(w);
   SendMessageW(pass,EM_SETLIMITTEXT,512,0);SendMessageW(combo,CB_LIMITTEXT,100,0);
-  fillCredentials(combo);
+  CheckDlgButton(w,1008,vaultConsent::enabled()?BST_CHECKED:BST_UNCHECKED);
+  fillCredentials(combo,{},true);
   return TRUE;
  }
  if(m==WM_DESTROY){savedPassword::clear(pass);return FALSE;}
@@ -226,10 +254,22 @@ INT_PTR CALLBACK vaultDlg(HWND w,UINT m,WPARAM a,LPARAM){
   SetWindowTextW(pass,k>=0&&savedPassword::selected(combo,k,value)?value.value.c_str():L"");
   return TRUE;
  }
- if(id<1005||id>1007)return FALSE;
+ if(id==1008){
+  if(!vaultConsent::change(w,IsDlgButtonChecked(w,id)==BST_CHECKED))
+   CheckDlgButton(w,id,vaultConsent::enabled()?BST_CHECKED:BST_UNCHECKED);
+  return TRUE;
+ }
+ if(id<1005||(id>1007&&id!=1009))return FALSE;
  S name=field(combo),key=vaultPrefix+name;
  if(id!=1007&&name.empty()){warning(tr(L"请输入名称。"),w);return TRUE;}
  auto found=SendMessageW(combo,CB_FINDSTRINGEXACT,-1,(LPARAM)name.c_str());
+ if(id==1009){
+  if(found==CB_ERR){warning(tr(L"请先选择已保存的密码。"),w);return TRUE;}
+  auto files=choose(true,false,w);if(files.empty())return TRUE;
+  if(passwordTools::bind(key,passwordTools::fingerprint(files.front())))SetWindowTextW(w,tr(L"密码管理 · 已关联"));
+  else warning(tr(L"关联失败，请选择本机压缩包。"),w);
+  return TRUE;
+ }
  if(id==1005){
   if(found!=CB_ERR&&MessageBoxW(w,tr(L"从本机删除这条密码？"),tr(L"密码管理"),MB_YESNO|MB_DEFBUTTON2)==IDYES){
    if(CredDeleteW(key.c_str(),CRED_TYPE_GENERIC,0)){SendMessageW(combo,CB_DELETESTRING,found,0);SetWindowTextW(combo,L"");SetWindowTextW(pass,L"");}else warning(tr(L"删除失败。"),w);
@@ -240,16 +280,17 @@ INT_PTR CALLBACK vaultDlg(HWND w,UINT m,WPARAM a,LPARAM){
  if(pwd.empty()){warning(tr(L"请先输入密码。"),w);return TRUE;}
  if(id==1006&&(found==CB_ERR||MessageBoxW(w,tr(L"更新同名密码？"),tr(L"密码管理"),MB_YESNO|MB_DEFBUTTON2)==IDYES)){
   CREDENTIALW c{};c.Type=CRED_TYPE_GENERIC;c.TargetName=key.data();c.CredentialBlobSize=DWORD(pwd.size()*2);c.CredentialBlob=(LPBYTE)pwd.data();c.Persist=CRED_PERSIST_LOCAL_MACHINE;
+  S comment;PCREDENTIALW old=nullptr;
+  if(found!=CB_ERR&&CredReadW(key.c_str(),CRED_TYPE_GENERIC,0,&old)){
+   if(old->Comment){comment=old->Comment;c.Comment=comment.data();}
+   savedPassword::wipe(old);CredFree(old);
+  }
   if(CredWriteW(&c,0)){if(found==CB_ERR)SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)name.c_str());SetWindowTextW(w,tr(L"密码管理 · 已保存"));}
   else warning(tr(L"无法保存凭据。"),w);
  }
- if(id==1007&&OpenClipboard(w)){
-  size_t len=(pwd.size()+1)*2;HGLOBAL h=GlobalAlloc(GMEM_MOVEABLE,len);void* dst=h?GlobalLock(h):nullptr;
-  if(dst){memcpy(dst,pwd.c_str(),len);GlobalUnlock(h);EmptyClipboard();
-   auto block=GlobalAlloc(GMEM_MOVEABLE|GMEM_ZEROINIT,sizeof(DWORD));if(block&&!SetClipboardData(RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing"),block))GlobalFree(block);
-   if(SetClipboardData(CF_UNICODETEXT,h))SetWindowTextW(w,tr(L"密码管理 · 已复制到剪贴板"));else GlobalFree(h);
-  }else if(h)GlobalFree(h);
-  CloseClipboard();
+ if(id==1007){
+  if(passwordTools::clipboard.copy(win,pwd))SetWindowTextW(w,tr(L"已复制密码，30 秒后清除"));
+  else warning(tr(L"无法复制密码。"),w);
  }
  return TRUE;
 }
@@ -258,6 +299,8 @@ template<class T> void wipePreview(T& data){
 }
 struct Preview{bool sensitive=false;S title,text,entry;string data;double zoom=1.0;bool editing=false,lf=false,bom=false;IStream* stream=nullptr;unique_ptr<Gdiplus::Image> image;
  ULONG_PTR graphics=0;
+ int index=-1,prevRow=-1,nextRow=-1;
+ RECT frame{};
  bool unsaved=false;
  void edited(S value){
   // 写回成功前保留编辑框中的内容，编码后的数据不能直接用于恢复编辑框。
@@ -275,10 +318,20 @@ struct Preview{bool sensitive=false;S title,text,entry;string data;double zoom=1
  }
  ~Preview(){if(sensitive){wipePreview(text);wipePreview(data);}image.reset();if(stream)stream->Release();if(graphics)Gdiplus::GdiplusShutdown(graphics);}
 };
+inline bool textFile(const S& ext);
+#include "preview_keys.hpp"
 INT_PTR CALLBACK viewDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  auto p=(Preview*)GetWindowLongPtrW(w,GWLP_USERDATA);
  if(m==WM_INITDIALOG){appearance::dialog(w);
-  p=(Preview*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);SetWindowTextW(w,p->title.c_str());
+  p=(Preview*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);
+  if(!p->editing&&p->index>=0){
+   if(!IsRectEmpty(&p->frame)&&MonitorFromRect(&p->frame,MONITOR_DEFAULTTONULL))
+    SetWindowPos(w,nullptr,p->frame.left,p->frame.top,p->frame.right-p->frame.left,p->frame.bottom-p->frame.top,SWP_NOACTIVATE|SWP_NOZORDER);
+   if(p->prevRow>=0||p->nextRow>=0)p->title+=tr(L"    ← → 切换文件");
+   SetWindowSubclass(w,previewKeys::keys,1,DWORD_PTR(p));
+   SetWindowSubclass(GetDlgItem(w,1001),previewKeys::keys,1,DWORD_PTR(p));
+  }
+  SetWindowTextW(w,p->title.c_str());
   if(p->image){ShowWindow(GetDlgItem(w,1001),SW_HIDE);SetWindowTextW(w,(p->title+tr(L"    滚轮缩放  ·  单击复位  ·  右键旋转")).c_str());}
   else{
    auto edit=GetDlgItem(w,1001);SendMessageW(edit,EM_SETLIMITTEXT,4194304,0);
@@ -320,11 +373,14 @@ inline bool textFile(const S& ext){
 inline void appendPreviewLines(S& dest,wstring_view text){
  for(auto c:text){if(c==L'\n'&&!dest.ends_with(L"\r"))dest+=L'\r';dest+=c;}
 }
+#include "docx_preview.hpp"
 void preview(const Archive& ar,const Entry& e,Preview& p){
  ArchiveLock source(ar);
  S ext=lower(P(e.name).extension().wstring());
  bool pic=thumbnailPixels::picture(e.name);
- check(!e.dir&&(!e.enc||ar.key)&&(pic||textFile(ext)),tr(L"请选择图片或文本。加密内容请先通过工具菜单输入密码。"));
+ bool docx=ext==L".docx";
+ check(!e.dir&&(!e.enc||ar.key)&&(pic||docx||textFile(ext)),tr(L"请选择图片、文本或 DOCX 文件。加密内容请先输入密码。"));
+ if(docx)check(!p.editing,tr(L"仅可编辑文本。"));
  check(e.size<=(pic?32ull:2ull)*1024*1024,tr(L"文件过大，请解压后查看。"));
  // 加密内容只在内存中预览，正常关闭、取消及解码异常时释放明文缓冲。
  p.sensitive=e.enc||bool(ar.key);
@@ -343,6 +399,10 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  }
  check(!r.code&&r.data.size()==e.size,tr(L"预览读取失败。"));
  p.title=tr(L"预览 · ")+nameSafety::label(e.name,false,true);
+ if(docx){
+  docxPreview::read(r.data,p.text);
+  p.title+=tr(L"    仅显示正文");return;
+ }
  if(pic){
   check(!p.editing,tr(L"仅可编辑文本。"));p.stream=SHCreateMemStream((BYTE*)r.data.data(),(UINT)r.data.size());check(p.stream,tr(L"图像加载失败"));
   Gdiplus::GdiplusStartupInput input;

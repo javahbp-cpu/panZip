@@ -228,6 +228,9 @@ Reply engine(vector<S> args,bool gui=false,P dir={},size_t limit=96ull<<20,Key k
 }
 void success(const Reply& r){
  if(r.code==255)throw S(L"操作已取消");
+ // 界面只显示前 380 字节，先从完整的引擎返回中识别密码错误。
+ if(r.code==2&&(r.data.find("Wrong password?")!=string::npos||r.data.find("ERROR: Wrong password")!=string::npos))
+  throw S(L"密码不正确或目录不可读取。");
  if(r.code)throw S(L"任务未完成，请检查压缩包、密码或磁盘空间。\n")+decode(r.data.substr(0,380));
 }
 struct Entry{
@@ -835,14 +838,47 @@ void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,con
 #include "publish.hpp"
 #include "decode_worker.hpp"
 function<Key(const P&)> requestArchiveKey;
+struct BatchPasswords{
+ Key verified;
+ bool share=false;
+ static inline thread_local BatchPasswords* active=nullptr;
+ struct Scope{
+  BatchPasswords* old;
+  explicit Scope(BatchPasswords* batch):old(exchange(active,batch)){}
+  ~Scope(){active=old;}
+ };
+ static bool rejected(const S& error){
+  return error==L"密码不正确或目录不可读取。"||error==L"RAR 密码不正确。"||
+         error==L"RAR 密码不正确或加密目录已损坏。"||error==L"RAR 密码不正确或数据损坏。";
+ }
+ template<class Run> static P use(const P& file,Run run){
+  auto batch=active;
+  if(batch&&batch->verified){
+   try{return run(batch->verified);}
+   catch(const S& error){
+    // 只在解码器报告密码不匹配时重问。磁盘或发布失败不能再次写入。
+    if(!rejected(error))throw;
+    batch->verified.reset();checkpoint();
+   }
+  }
+  if(batch)batch->share=false;
+  auto key=requestArchiveKey(file);
+  if(!key&&batch)cancelTask=true;
+  check(bool(key),L"操作已取消");
+  auto result=run(key);
+  if(batch&&batch->share)batch->verified=key;
+  return result;
+ }
+};
 P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},bool compat=false,bool gui=true,function<void(P)> scanBeforePublish={},menu::Action output=menu::Smart,const outputFiles::Ask& ask={}){
  ArchiveLock source(a);
  // 由主窗口采集密码，兼容解码器无需访问交互桌面或密码库。
  if(!a.key&&(a.locked||(subset.empty()?any_of(a.files.begin(),a.files.end(),[](const Entry& e){return e.enc;}):
        any_of(subset.begin(),subset.end(),[&](int i){return a.files.at(i).enc;})))){
   check(gui&&requestArchiveKey,L"加密文件请在图形界面中输入密码。");
-  checkpoint();auto key=requestArchiveKey(a.file);check(bool(key),L"操作已取消");
-  return unpack(inspect(a.file,a.cp,key),parent,test,subset,compat,gui,scanBeforePublish,output,ask);
+  checkpoint();return BatchPasswords::use(a.file,[&](const Key& key){
+   return unpack(inspect(a.file,a.cp,key),parent,test,subset,compat,gui,scanBeforePublish,output,ask);
+  });
  }
  check(!a.locked,L"密码不正确或目录不可读取。");
  unsigned parts=1;

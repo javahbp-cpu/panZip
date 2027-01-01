@@ -3,7 +3,7 @@ Open an archive
 Drag an archive into panZip or press Ctrl + O. Double-click a folder to enter it. Alt + ↑ goes up one level and Alt + ← takes you back.
 
 Find and preview a file
-Ctrl + F searches the entire archive. Ctrl + Shift + F searches several archives. Select a picture or text file and press F4 to preview it. Press F5 to test the archive.
+Ctrl + F searches the entire archive. Ctrl + Shift + F searches several archives. Select a picture or text file and press F4 to preview it. Press F5 to test the archive. Press Space to preview images, text and DOCX body text. Use the arrow keys to switch files.
 
 【Extraction】
 Take just a few files
@@ -13,7 +13,7 @@ Extract everything
 Press Ctrl + E and choose a destination. This extracts the whole archive, even when a search shows only one result. Choose to keep both copies to avoid overwriting an existing file.
 
 Undo an extraction
-Press Ctrl + Z and check the destination before confirming. Undo permanently deletes the new files that have not changed since extraction. It cannot bring the original archive back from the Recycle Bin.
+Press Ctrl + Z and check the destination before confirming. Undo permanently deletes the new files that have not changed since extraction. It cannot bring the original archive back from the Recycle Bin. Press Ctrl+Z to undo up to five extractions, one batch at a time.
 
 More extraction options → Extract nested archives…
 Continues while each archive contains only one ZIP, 7Z or RAR. Stops at other content and keeps the original archive.
@@ -33,11 +33,11 @@ Protect file names
 Choose 7Z when creating an encrypted archive if you also want to hide file names. Enter the password twice. An encrypted ZIP still shows the names.
 
 Save a password
-Only passwords you choose to save go into Windows Credential Manager. Other programs running under the same account may be able to read them.
+Only passwords you choose to save go into Windows Credential Manager. Other programs running under the same account may be able to read them. Link a saved password to a local archive to recognize it after a rename. Windows Hello on Windows 11 can check access in panZip. Copied passwords are cleared after 30 seconds if the clipboard is unchanged.
 
 【Tasks】
 Extract several archives
-Press Ctrl + J, add the archives, choose a destination and start. If one archive fails, the queue continues. You can retry just the failed tasks.
+Press Ctrl + J, add the archives, choose a destination and start. If one archive fails, the queue continues. You can retry just the failed tasks. Reuse one password for a batch and see name conflicts before extracting.
 
 Resume an interrupted ZIP
 For a resumable ZIP, keep the archive and its .partial folder in place. Add the same ZIP again, enable resume and select the same destination. panZip verifies the files already written. This does not apply to 7Z or RAR.

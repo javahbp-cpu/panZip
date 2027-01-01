@@ -26,6 +26,45 @@ struct Item{
  P backup;
  Stamp original;
 };
+// 仍用同一份加密清单原子替换。只有一条时沿用旧版格式，历史总量也受 32 MiB 限制。
+constexpr size_t historyLimit=5;
+inline vector<string_view> history(string_view data){
+ if(data.empty())return {};
+ localData::Reader r{data};
+ auto tag=r.text();
+ if(tag==L"panZip undo 2")return {data};
+ valid(tag==L"panZip history 1");
+ vector<string_view> entries;
+ while(!r.input.empty()){
+  auto n=r.number<DWORD>();
+  valid(entries.size()<historyLimit&&n&&n<=r.input.size());
+  auto entry=r.input.substr(0,n);r.input.remove_prefix(n);
+  valid(localData::Reader{entry}.text()==L"panZip undo 2");
+  entries.push_back(entry);
+ }
+ valid(!entries.empty());return entries;
+}
+inline string encodeHistory(const vector<string_view>& entries){
+ valid(!entries.empty()&&entries.front().size()<=localData::maxBytes);
+ if(entries.size()==1)return string(entries.front());
+ localData::Writer w;w.text(L"panZip history 1");
+ size_t count=0;
+ for(auto entry:entries){
+  if(count==historyLimit||entry.size()+sizeof(DWORD)>localData::maxBytes-w.data.size())break;
+  w.number(DWORD(entry.size()));w.data.append(entry);++count;
+ }
+ return count<2?string(entries.front()):std::move(w.data);
+}
+// 防止多个右键解压进程同时读到同一份旧清单，或覆盖正要撤销的记录。
+struct JournalLock{
+ Handle gate{CreateMutexW(nullptr,FALSE,L"Local\\panZip.UndoHistory")};
+ JournalLock(){
+  valid(gate.h!=nullptr);
+  auto status=WaitForSingleObject(gate,30000);
+  valid(status==WAIT_OBJECT_0||status==WAIT_ABANDONED);
+ }
+ ~JournalLock(){ReleaseMutex(gate);}
+};
 struct Record{
  S archive;
  vector<Item> items;
@@ -38,7 +77,8 @@ struct Record{
   return std::move(w.data);
  }
  static Record decode(const string& bytes){
-  localData::Reader r{bytes};valid(r.text()==L"panZip undo 2");
+  auto entries=history(bytes);valid(!entries.empty());
+  localData::Reader r{entries.front()};valid(r.text()==L"panZip undo 2");
   Record result;result.archive=r.text();auto count=r.number<DWORD>();valid(count&&count<=100000);
   for(DWORD i=0;i<count;++i){
    Item item;item.dest=r.text();item.stamp.decode(r);item.backup=r.text();
@@ -55,20 +95,40 @@ struct Record{
 struct Session;
 inline thread_local Session* current=nullptr;
 // 只在明确的交互解压操作内记录，预览、测试、编辑和拖放的临时文件不进入清单。
-struct Session{
- Session* prior=current;
+struct Batch{
  Record record;
  bool disabled=false;
  size_t bytes=0;
+ void disable(){disabled=true;record.items.clear();}
+ bool save()noexcept{
+  if(disabled||record.items.empty())return false;
+  Record latest=std::move(record);
+  try{
+   auto encoded=latest.encode();
+   JournalLock guard;
+   auto previous=localData::load(journal());
+   auto entries=history(previous);entries.insert(entries.begin(),encoded);
+   localData::save(journal(),encodeHistory(entries));return true;
+  }catch(...){return false;}
+ }
+};
+struct Session:Batch{
+ Session* prior=current;
+ Batch* group=nullptr;
+ bool finished=false;
  explicit Session(S name,bool enabled=true){
   record.archive=std::move(name);current=enabled?this:nullptr;
  }
+ // 任务中心逐个启动工作线程。上一个线程已 join 后才会转交同一批记录。
+ explicit Session(Batch& batch):Batch(std::move(batch)),group(&batch){current=this;}
  Session(const Session&)=delete;
- ~Session(){
+ bool finish()noexcept{
+  if(exchange(finished,true))return false;
   current=prior;
-  if(!disabled&&!record.items.empty())try{localData::save(journal(),record.encode());}catch(...){}
+  if(group){*group=std::move(static_cast<Batch&>(*this));return false;}
+  return save();
  }
- void disable(){disabled=true;record.items.clear();}
+ ~Session(){finish();}
 };
 // 先分配好本批记录，再由各线程填入各自的文件标识。撤销依赖原有的目录遍历顺序。
 struct Capture{size_t index;P path;};
@@ -165,8 +225,10 @@ inline void removeItem(const Item& item,Result& result,Handle& file){
  else if(!item.stamp.directory())++result.removed;
 }
 inline Result apply(const string& approved,bool forget=false){
+ JournalLock guard;
  Handle lock(CreateFileW(journal().c_str(),GENERIC_READ|DELETE,0,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
  valid(lock.h!=INVALID_HANDLE_VALUE&&localData::read(lock)==approved);
+ auto entries=history(approved);valid(!entries.empty());
  Result result;
  if(!forget){
   auto record=Record::decode(approved);
@@ -196,8 +258,13 @@ inline Result apply(const string& approved,bool forget=false){
    catch(const fs::filesystem_error&){++result.kept;}
   }
  }
- FILE_DISPOSITION_INFO erase{TRUE};
- valid(SetFileInformationByHandle(lock,FileDispositionInfo,&erase,sizeof(erase))!=FALSE);
+ if(entries.size()==1){
+  FILE_DISPOSITION_INFO erase{TRUE};
+  valid(SetFileInformationByHandle(lock,FileDispositionInfo,&erase,sizeof(erase))!=FALSE);
+ }else{
+  entries.erase(entries.begin());
+  lock.close();localData::save(journal(),encodeHistory(entries));
+ }
  return result;
 }
 } // namespace undo

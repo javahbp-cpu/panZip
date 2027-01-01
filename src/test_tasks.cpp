@@ -4,9 +4,12 @@
 #include <iostream>
 #include "test_registry.hpp"
 #include "test_password_match.hpp"
+#include "test_preview312.hpp"
+#include "test_undo_history.hpp"
 #include "test_drag_target.hpp"
 #include "test_nested_extract.hpp"
 #include "test_names.hpp"
+#include "test_conflict312.hpp"
 #include "test_space.hpp"
 #include "test_network.hpp"
 #include "test_sandbox.hpp"
@@ -165,7 +168,7 @@ void testUpdateDownload(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.11.0"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.12.0"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -1386,6 +1389,7 @@ void testComparison(const P& root){
 }
 void testUndo(const P& root){
  using namespace undo;
+ IsolatedUndoHistory isolated(root);
  {
   // 跨过一个整批，验证目录顺序、逐文件身份以及未提交时回滚。
   auto folder=root/L"many",target=root/L"saved";
@@ -1441,7 +1445,7 @@ void testUndo(const P& root){
  bool rejected=false;
  try{apply(first);}catch(const S&){rejected=true;}
  check(rejected&&recent()==second&&fs::exists(b)&&fs::exists(c),L"journal replaced before confirmation");
- undo::apply(second,true);check(recent().empty()&&fs::exists(c),L"forget only");
+ undo::apply(second,true);check(Record::decode(recent()).items.front().dest==b&&fs::exists(c),L"forget newest only");undo::apply(recent(),true);
  auto replace=pack({src/L"edited"},root/L"replace.zip");
  ofstream(root/L"replace.zip:Zone.Identifier",ios::binary)<<"[ZoneTransfer]\r\nZoneId=3\r\n";
  auto one=inspect(replace);
@@ -2091,8 +2095,8 @@ int wmain(int argc,wchar_t** argv){
    return 0;
   }
   sandboxTest::run(stage.path);sandboxTest::content(stage.path);
-  testPasswordMatch();testNestedExtract(stage.path);
-  testNames(stage.path);testSpaceGuard();testNetworkPaths();
+  testPreview312(stage.path);testPasswordMatch();testPasswordTools(stage.path);testNestedExtract(stage.path);
+  testNames(stage.path);testConflict312(stage.path);testSpaceGuard();testNetworkPaths();
   check(decodeJob::budget(512ull<<20)==(512ull<<20)&&decodeJob::budget(48ull<<30)==(4ull<<30),L"job memory bounds");
   static_assert(LIBDEFLATE_VERSION_MAJOR==1&&LIBDEFLATE_VERSION_MINOR==27);
   check(libdeflate_crc32(0,"123456789",9)==0xcbf43926u,L"libdeflate CRC32");
@@ -2137,7 +2141,7 @@ int wmain(int argc,wchar_t** argv){
   testOrigin(stage.path);
   {Stage independent(stage.path);testManyOrigins(independent.path);}
   testExtraction(stage.path);
-  testUndo(stage.path);
+  testUndo(stage.path);testUndoHistory(stage.path);
   testComparison(stage.path);
   testIndexDialog(stage.path);
   P src=stage.path/L"资料",out=stage.path/L"输出",missing=stage.path/L"缺失.zip";
@@ -2177,10 +2181,12 @@ int wmain(int argc,wchar_t** argv){
   command(t::Pause);check(pausedTask,L"7Z pause");command(t::Pause);wait(idle);
   check(d.jobs[0].state==t::Complete&&d.jobs[0].detail.starts_with(L"复用")&&
         d.jobs[1].state==t::Failed&&d.jobs[2].state==t::Complete,L"continue");
+  check(d.undoSaved&&undo::Record::decode(localData::load(undo::journal())).items.size()>=800,L"two completed archives in one undo record");
   check(IsWindowEnabled(GetDlgItem(w,t::Retry))&&!IsWindowEnabled(GetDlgItem(w,IDOK)),L"retry button");
   fs::copy_file(zip,missing);
   command(t::Retry);wait(idle);
   check(d.jobs[1].state==t::Complete&&!fs::exists(out/L"资料 (4)")&&fs::exists(out/L"资料 (3)/399"),L"retry");
+  check(d.undoSaved&&undo::Record::decode(localData::load(undo::journal())).archive==missing.filename().native(),L"retry uses separate history entry");
   DestroyWindow(w);
   P rar=stage.path/L"资料 & 样本.rar";
   fs::copy_file(home/L"v11/test_read_format_rar5_stored.rar",rar);
