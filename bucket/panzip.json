@@ -1,12 +1,12 @@
 {
-    "version": "3.11.0",
+    "version": "3.12.0",
     "description": "Open-source file archiver for Windows with ZIP, RAR and 7Z extraction and cross-archive search.",
     "homepage": "https://github.com/javahbp-cpu/panZip",
     "license": "GPL-3.0-only",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/javahbp-cpu/panZip/releases/download/v3.11.0/panZip.exe",
-            "hash": "337bf85dfd570e95c24bac2bf1ce4439672bb614404b10057f3f36123ef79343"
+            "url": "https://github.com/javahbp-cpu/panZip/releases/download/v3.12.0/panZip.exe",
+            "hash": "826697fc8bd685310e23dc7bad5014fdf9a8047e40cafd902869f578475b96f7"
         }
     },
     "bin": "panZip.exe",
