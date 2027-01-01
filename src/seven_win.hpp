@@ -246,11 +246,10 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
  StreamOutput out{a,paths,testing,preview,disk.get(),space};
  workers=1;
  if(!testing)for(auto e:entries)if(!e->dir&&!e->size){checkpoint();out.open(size_t(e-a.files.data()));out.close();}
- // 固实 RAR 共享同一本字典。解压单组 7Z 大包时也只保留一份字典，写入上一块时继续解码下一块。
+ // 固实 RAR 共享同一本字典。写入上一块时继续解码下一块。
  bool serialRar=disk&&a.rar&&requestedThreads!=1&&
   (entries.size()==1||any_of(a.rar->files.begin(),a.rar->files.end(),[](const auto& f){return f.solid;}));
- bool singleGroup=a.seven&&a.seven->folders.size()==1;
- if(disk&&(!disk->pacer.fast||serialRar||singleGroup)){
+ if(disk&&(!disk->pacer.fast||serialRar)){
   // 同一时间只推进一个解码流。按文件切分后，由单个后台线程按顺序写盘。
   // 暂停期间任一端失败，都要唤醒另一端再等待线程退出。
   auto poll=[&]{disk->queue.checkRun();};
@@ -275,7 +274,8 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
   vector<sevenWin::sz::Folder> segments;
   auto available=availablePhysicalMemory();
   unsigned count=parallel?sevenWin::groupWorkers(*a.seven,selected,groups,available,testing):1;
-  if(parallel&&singleGroup&&a.seven->folders.front().codec.id==sevenWin::sz::Lzma2&&
+  // 大包写盘沿用组内流水线，把 CRC 和文件切分留给写线程，避免两份字典争用同一写入锁。
+  if(parallel&&!disk&&a.seven->folders.size()==1&&a.seven->folders.front().codec.id==sevenWin::sz::Lzma2&&
      entries.size()==a.files.size()&&bytes>=(64u<<20)&&
      (bulk||zipFastSeek(a.file))){
    auto& f=a.seven->folders.front();

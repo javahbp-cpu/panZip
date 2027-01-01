@@ -73,7 +73,7 @@ void testStreamDisk(const P& dir){
  for(auto n:{0u,17u,4095u,4096u,unsigned(chunk-1),unsigned(chunk),unsigned(chunk+1),unsigned(2*chunk-1),unsigned(2*chunk),unsigned(2*chunk+1),unsigned(bytes.size())}){
   Entry e;e.size=n;e.name=to_wstring(n);a.files.push_back(e);rar->files.emplace_back();
  }
- // 模式 3 覆盖固态盘上的单组 7Z 和固实 RAR，按文件切块后由同一线程顺序写入。
+ // 模式 3 覆盖固态盘上的固实 RAR，按文件切块后由同一线程顺序写入。
  for(int mode:{0,1,2,3}){
   StreamDisk disk(path);
   disk.pacer.fast=mode==1||mode==3;
