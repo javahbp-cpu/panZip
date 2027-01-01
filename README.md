@@ -8,8 +8,9 @@
 </h1>
 
 <p align="center">
-  右键批量解压 ZIP、RAR 和 7Z。在多个压缩包里找文件，或对比两个版本的变化。<br>
-  免费开源。免安装版只有一个 3.92 MiB 的 EXE，双击就能用，无需管理员权限。<br>
+  右键批量解压 ZIP、RAR 和 7Z，每个包放进单独的文件夹。<br>
+  跨压缩包搜索文件，选中后单独提取。大 ZIP 解压中断后，可以接着解。<br>
+  免费开源。免安装版只有 3.92 MiB，双击就能用，无需管理员权限。<br>
   Free, open-source file archiver for Windows · <a href="./README.en.md"><strong>English guide &amp; downloads →</strong></a>
 </p>
 
@@ -329,7 +330,7 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 ## <img src="./assets/sections/feedback.svg" width="26" height="26" align="absmiddle" alt=""> 解压常见问题
 
 <details>
-<summary>没装 WinRAR 或 7-Zip，怎么打开 RAR 文件？</summary>
+<summary>没装 WinRAR 或 7-Zip，用什么解压工具打开 RAR？</summary>
 
 下载上面的免安装版，双击 `panZip.exe`，把 RAR 文件拖进窗口。点「解压到」可以解压整个包，只需要几个文件就选中后拖到目标文件夹。
 
@@ -361,9 +362,11 @@ panZip 能解压 RAR，不能创建 RAR。要把文件打包发给别人，按 <
 </details>
 
 <details>
-<summary>解压速度慢，开 64 个线程有用吗？</summary>
+<summary>ZIP 多线程解压要开到 64 个线程吗？</summary>
 
-先看包里有几个文件。常规 ZIP 里的多个文件可以同时解压，只有一个大文件时，多开线程帮不上忙。ZIP 线程设置不影响 RAR 和 7Z 解码。[查看大包和小包的实测用时](#benchmark)
+一般用默认的自动设置就好。比如 ZIP 里有几千张照片，panZip 可以同时解压多张。包里只有一个大视频时，多开线程也没用。
+
+64 是 ZIP 解码线程的上限，改这个设置不会影响 RAR 和 7Z 解码。[查看大包和小包的实测用时](#benchmark)
 
 </details>
 

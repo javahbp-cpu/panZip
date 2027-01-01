@@ -8,7 +8,8 @@
 </h1>
 
 <p align="center">
-  Extract ZIP, RAR and 7Z files, search across archives or compare two versions.<br>
+  Right-click to extract ZIP, RAR and 7Z archives into separate folders.<br>
+  Find files across archives, extract just the ones you need or resume a large ZIP extraction.<br>
   Free and open source. Run a single 3.92 MiB EXE without installation or admin rights.
 </p>
 
@@ -354,9 +355,11 @@ Open **Tools → Encoding → Compare encodings** to compare filenames side by s
 </details>
 
 <details>
-<summary>Will 64 threads speed up extraction?</summary>
+<summary>Should I use 64 threads for ZIP extraction?</summary>
 
-The ZIP extractor can process multiple files in parallel. It cannot split a single large file across workers. The ZIP thread limit does not affect RAR or 7Z decoding. [Compare extraction times](#benchmark)
+Leave the thread count on Auto for most archives. If a ZIP contains thousands of photos, panZip can extract several at once. Extra threads won’t help if it contains a single large video.
+
+The ZIP extractor supports up to 64 decoding threads. This setting has no effect on RAR or 7Z decoding. [Compare extraction times](#benchmark)
 
 </details>
 
