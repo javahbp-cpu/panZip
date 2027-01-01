@@ -57,11 +57,21 @@ S archiveComment(const Archive& a){
  ArchiveLock source(a);
  if(a.zipComment)return *a.zipComment;
  if(a.native||a.tar||a.seven||a.rar)return {};
+ // ZIPX 的文件列表由兼容引擎读取。直接读取尾部可保留 UTF-8 注释及原有换行。
+ if(archiveNames::zipContainer(lower(a.file.extension().wstring()))&&a.diskSize>=22){
+  decodeIO::Stream in(a.file);unsigned char end[22];U at=a.diskSize-22;S text;
+  if(zipDirectory::readEnd(in,at,end,text)&&!text.empty())return text;
+ }
  auto r=engine({L"l",L"-slt",L"-sccUTF-8",L"--",a.src().wstring()},false,{},96ull<<20,a.key);success(r);
  string text=r.data;erase(text,'\r');auto at=text.find("\nComment = ");auto past=text.find("\n----------\n");
  if(at==string::npos||at>past)return {};
  at+=11;if(text.substr(at,3)=="\n{\n"){at+=3;past=text.find("\n}\n",at);}else past=text.find('\n',at);
  return decode(text.substr(at,min<size_t>(past-at,65535)));
+}
+inline bool acceptsAddition(const Archive& a){
+ auto ext=lower(a.file.extension().wstring());
+ return (ext==L".zip"||ext==L".zipx"||ext==L".7z")&&!a.nameClashes&&a.cp==0&&!a.locked&&
+         none_of(a.files.begin(),a.files.end(),[](auto& f){return f.enc;});
 }
 void editable(const Archive& a){
  S e=lower(a.file.extension().wstring());
@@ -74,7 +84,8 @@ void editable(const Archive& a){
 }
 enum class Edit{Add,Delete,Rename,Replace};
 // 先逐项核对工作副本，再允许替换原包。不能只看用户点选的名称是否消失。
-void verifyEdit(const Archive& before,const Archive& after,Edit op,const vector<S>& paths){
+void verifyEdit(const Archive& before,const Archive& after,Edit op,const vector<S>& paths,
+                const vector<zipWriter::File>* added=nullptr){
  constexpr auto mismatch=L"修改结果与预期不符，原文件未变。";
  map<wstring_view,const Entry*> remaining;
  for(auto& e:after.files){
@@ -101,13 +112,54 @@ void verifyEdit(const Archive& before,const Archive& after,Edit op,const vector<
   if(chosen&&op==Edit::Rename)consume(paths[1]+e.name.substr(paths[0].size()),&e);
   else consume(name,chosen&&op==Edit::Replace?nullptr:&e);
  }
- if(op==Edit::Add)for(auto& path:paths)consume(path,nullptr);
+ if(added){
+  for(auto& item:*added){
+   checkpoint();
+   auto name=decode(item.name);bool dir=(item.attr&FILE_ATTRIBUTE_DIRECTORY)!=0;
+   if(dir)name.pop_back();
+   replace(name.begin(),name.end(),L'/',L'\\');
+   auto pos=remaining.find(name);
+   check(pos!=remaining.end()&&pos->second->dir==dir&&pos->second->size==item.size,mismatch);
+   remaining.erase(pos);
+  }
+ }else if(op==Edit::Add)for(auto& path:paths)consume(path,nullptr);
  check(remaining.empty(),mismatch);
 }
-P modify(const Archive& a,Edit op,vector<S> paths,P cwd={}){
+// 兼容引擎按工作目录下的相对路径添加文件。仅在进入包内子目录后才需要准备这棵目录树。
+inline void stageAddition(const P& root,const vector<zipWriter::File>& items){
+ U size=0;
+ for(auto& item:items){
+  check(item.size<=UINT64_MAX-size,L"文件总大小过大。");
+  size+=item.size;
+ }
+ outputFiles::space(size,fs::space(root).available);
+ totalBytes=size;doneBytes=0;workers=1;
+ for(auto& item:items){
+  checkpoint();
+  auto file=ioPath(root/P(decode(item.name)).make_preferred());
+  if(item.attr&FILE_ATTRIBUTE_DIRECTORY){fs::create_directories(file);continue;}
+  fs::create_directories(file.parent_path());
+  Handle out(CreateFileW(file.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_SEQUENTIAL_SCAN,nullptr));
+  check(out.h!=INVALID_HANDLE_VALUE,L"无法准备要添加的文件。");
+  zipWriter::stream(item,[&](const unsigned char* data,DWORD n){
+   DWORD written=0;
+   check(WriteFile(out,data,n,&written,nullptr)&&written==n,L"临时文件写入失败，请检查可用空间。");
+   doneBytes+=n;
+  });
+  check(SetFileTime(out,nullptr,nullptr,&item.stamp),L"无法保留文件的修改时间。");
+ }
+ workers=0;
+}
+P modify(const Archive& a,Edit op,vector<S> paths,P cwd={},const S& folder={}){
  ArchiveLock source(a);
  editable(a);check(!paths.empty(),L"未选择文件。");check(op!=Edit::Rename||paths.size()==2,L"重命名需要源文件和目标名。");
  const bool rename=op==Edit::Rename;
+ if(!folder.empty()){
+  auto name=folder.substr(0,folder.size()-1);
+  check(op==Edit::Add&&folder.back()==L'\\'&&safePath(name)&&
+        any_of(a.files.begin(),a.files.end(),[&](auto& e){return (e.dir&&e.name==name)||e.name.starts_with(folder);}),
+        L"找不到要添加到的文件夹，请重新打开压缩包。");
+ }
  const S oldDir=rename?paths[0]+L"\\":S{},newDir=rename?lower(paths[1])+L"\\":S{};
  set<S> names;
  for(auto& e:a.files){
@@ -117,16 +169,41 @@ P modify(const Archive& a,Edit op,vector<S> paths,P cwd={}){
   check(names.insert(std::move(key)).second,L"压缩包中存在重名项，不能安全修改。");
  }
  for(size_t i=0;i<paths.size();i++){
-  auto& path=paths[i];check(safePath(path),L"无效名称。");auto key=lower(path);bool exists=names.contains(key);
+  auto& path=paths[i];check(safePath(path),L"无效名称。");auto key=lower(folder+path);bool exists=names.contains(key);
   if(op==Edit::Add){
    auto prefix=key+L"\\";auto it=names.lower_bound(prefix);
    check(!exists&&(it==names.end()||!it->starts_with(prefix)),L"包中已有同名文件或目录。");
   }
   else if(rename&&i==1)check(!exists||key==lower(paths[0]),L"包中已有同名文件。");
   else check(exists,L"所选文件不存在。");
-  if(op==Edit::Add||op==Edit::Replace)check(fs::is_regular_file(cwd/path)&&!fs::equivalent(cwd/path,a.file),L"请选择普通文件。");
+  if(op==Edit::Replace)check(fs::is_regular_file(cwd/path)&&!fs::equivalent(cwd/path,a.file),L"请选择普通文件。");
  }
  names.clear();
+ vector<zipWriter::File> added;
+ unique_ptr<Stage> nested;
+ if(op==Edit::Add){
+  vector<P> sources;
+  for(auto& path:paths){
+   check(P(path).filename()==P(path),L"请选择同一目录中的文件。");
+   sources.push_back(cwd/path);
+  }
+  // 复用打包时的目录与链接检查，先取得整棵树的预期清单，再创建工作副本。
+  fengzip::DirectoryBudget budget{fengzip::zipEntries,fengzip::zipDirectoryBytes/sizeof(wchar_t)};
+  check(zipWriter::collect(sources,added,&budget),L"添加的项目路径过长。");
+  auto prefix=utf8(folder);replace(prefix.begin(),prefix.end(),'\\','/');
+  for(auto& f:added){
+   checkpoint();
+   if(!(f.attr&FILE_ATTRIBUTE_DIRECTORY))check(!fs::equivalent(f.path,a.file),L"不能把压缩包添加到自身。");
+   if(!folder.empty()){
+    check(folder.size()<=budget.units&&prefix.size()+f.name.size()<=65535,L"添加后的路径过长。");
+    budget.units-=folder.size();f.name=prefix+f.name;
+   }
+  }
+  if(!folder.empty()){
+   nested=make_unique<Stage>(fs::temp_directory_path(),folder.size()+256,true);
+   stageAddition(nested->path,added);cwd=nested->path;
+  }
+ }
  P parent=a.file.parent_path();
  // 兼容引擎还会给工作副本追加临时后缀。不要让原包的长文件名挤占这段空间。
  Stage stage(parent,32);P copy=stage.path/(L"work"+a.file.extension().wstring());
@@ -134,12 +211,16 @@ P modify(const Archive& a,Edit op,vector<S> paths,P cwd={}){
  // 没有文件修订号时，修改前还需核对副本中即将被删除或覆盖的条目。
  if(!a.sourceStamp||!a.sourceStamp->revision)verifyEdit(a,inspect(copy),Edit::Add,{});
  S command=op==Edit::Rename?L"rn":op==Edit::Delete?L"d":L"a";
- vector<S> args={command,L"-spd",L"-ssc",L"-bso0",L"-bsp0",L"--",copy.wstring()};
- for(auto& s:paths)args.push_back(s);
+ vector<S> args={command,L"-spd",L"-ssc",L"-bso0",L"-bsp0"};
+ // 仅给已核对的相对路径保留父目录，否则引擎默认把最后一级放到根目录。
+ if(nested)args.push_back(L"-spf2");
+ args.insert(args.end(),{L"--",copy.wstring()});
+ for(auto& s:paths)args.push_back(nested?folder+s:op==Edit::Add?L".\\"+s:s);
  success(engine(std::move(args),false,cwd));checkpoint();
+ nested.reset();
  auto verify=inspect(copy);
  success(engine({L"t",L"-bso0",L"--",copy.wstring()}));
- verifyEdit(a,verify,op,paths);
+ verifyEdit(a,verify,op,paths,op==Edit::Add?&added:nullptr);
  // 写回前再次核对版本，原文件以独立备份保留。
  checkpoint();editable(a);
  P backup=availableName(parent,a.file.filename().native(),L".bak");

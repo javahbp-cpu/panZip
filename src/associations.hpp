@@ -68,6 +68,12 @@ bool pointsElsewhere(const P& app) noexcept{
 bool shellCopy(const P& app){
  return lower(app.parent_path().parent_path().wstring())==lower(integration::folder().parent_path().wstring());
 }
+// 读取系统当前实际使用的程序。登记为候选项不代表用户已经改了默认值。
+inline S defaultApp(LPCWSTR ext){
+ wchar_t value[32768];DWORD n=DWORD(size(value));
+ if(AssocQueryStringW(ASSOCF_NOTRUNCATE,ASSOCSTR_EXECUTABLE,ext,L"open",value,&n)!=S_OK)return {};
+ return value;
+}
 bool takeOffer(const P& app,bool emptyLaunch) noexcept{
  if(!emptyLaunch)return false;
  try{
@@ -80,13 +86,34 @@ bool takeOffer(const P& app,bool emptyLaunch) noexcept{
   RegCloseKey(marker);
   if(disposition!=REG_CREATED_NEW_KEY)return false;
   // 用户可能已经通过 Windows 的“打开方式”直接选过这个 EXE。
-  for(auto ext:extensions){
-   wchar_t path[32768];DWORD length=DWORD(size(path));
-   if(AssocQueryStringW(ASSOCF_NOTRUNCATE,ASSOCSTR_EXECUTABLE,ext,L"open",path,&length)!=S_OK||
-      lower(path)!=lower(app.native()))return true;
-  }
+  for(auto ext:extensions)if(lower(defaultApp(ext))!=lower(app.native()))return true;
  }catch(...){}
  return false;
+}
+template<class Query> S report(const P& app,Query query){
+ S connected,other,unknown;
+ auto target=lower(app.lexically_normal().wstring());
+ for(auto ext:extensions){
+  auto program=query(ext);
+  auto& group=program.empty()?unknown:lower(P(program).lexically_normal().wstring())==target?connected:other;
+  if(!group.empty())group+=L"、";
+  S label(ext+1);CharUpperBuffW(label.data(),DWORD(label.size()));group+=label;
+ }
+ S out;
+ auto line=[&](LPCWSTR title,const S& list){
+  if(list.empty())return;
+  if(!out.empty())out+=L"    ";
+  out+=title;out+=list;
+ };
+ line(L"用这份 panZip 打开  ",connected);line(L"其他程序或版本  ",other);line(L"未查到默认程序  ",unknown);
+ return out;
+}
+inline bool waiting=false,leftWindow=false;
+inline void watch(){waiting=true;leftWindow=false;}
+inline bool returned(WPARAM state){
+ if(!waiting)return false;
+ if(LOWORD(state)==WA_INACTIVE){leftWindow=true;return false;}
+ return leftWindow&&exchange(waiting,false);
 }
 void show(HWND parent,bool first=false){
  // 菜单副本会随升级或移除而清理，不能用作长期关联目标。
@@ -96,10 +123,14 @@ void show(HWND parent,bool first=false){
   if(chooseAction(parent,L"panZip",L"双击压缩包时用 panZip 打开？",
       L"可在 Windows 设置中选择 ZIP、RAR 或 7Z。以后也可以从「工具 → 文件关联」设置。",
       {{IDYES,L"去设置"},{IDNO,L"暂不设置"}},IDNO)!=IDYES)return;
- }else if(MessageBoxW(parent,L"将 panZip 添加到 ZIP、RAR 和 7Z 的打开方式？\n\n请在 Windows 设置中选择默认应用。移动程序后需重新设置。",
-                     L"文件关联",MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK)return;
+ }else{
+  auto message=report(executable,defaultApp)+L"\n\n可在 Windows 设置中逐项选择。移动程序后需重新设置。";
+  if(chooseAction(parent,L"文件关联",L"双击压缩包时用什么打开？",message.c_str(),
+      {{IDYES,L"去设置"},{IDCANCEL,L"关闭"}})!=IDYES)return;
+ }
  registerApp(executable);
  SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);
+ watch();
  if(IsWindows10OrGreater()){
   if((INT_PTR)ShellExecuteW(parent,L"open",L"ms-settings:defaultapps?registeredAppUser=panZip",nullptr,nullptr,SW_SHOWNORMAL)>32)return;
  }else{
@@ -109,6 +140,7 @@ void show(HWND parent,bool first=false){
    if(SUCCEEDED(hr))return;
   }
  }
+ waiting=false;
  MessageBoxW(parent,L"已添加 panZip。请右键压缩包，在「打开方式」中选择 panZip。",L"文件关联",MB_OK);
 }
 }

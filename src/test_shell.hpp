@@ -46,7 +46,7 @@ void testShell(const P& root){
  }
  for(auto version:{"1.3.0","1.4.0","1.5.0","1.6.0","1.7.0"}){
   TestRegistry test;
-  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/3.6.0";
+  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/3.7.0";
   auto setupLegacy=[&]{
    fs::create_directories(prev);
    write(prev/L"FengZip.exe","old");write(prev/L"FengZipShell.dll","old");
@@ -67,9 +67,9 @@ void testShell(const P& root){
   check(integration::remove(prev)&&!fs::exists(prev),L"remove legacy menu");
   cout<<"shell "<<version<<" upgrade and failure rollback PASS"<<endl;
  }
- for(auto version:{"1.7.1","1.8.0","1.8.1","1.8.2","1.9.0","2.0.0","2.0.1","2.0.2","2.1.0","2.2.0","2.3.0","2.3.1","2.3.2","2.3.3","2.4.0","2.4.1","2.4.2","2.4.3","2.5.0","2.5.1","2.5.2","2.5.3","2.5.4","2.5.5","2.6.0","2.6.1","2.7.0","2.8.0","3.0.0","3.0.1","3.1.0","3.1.1","3.2.0","3.2.1","3.3.0","3.3.1","3.3.2","3.3.3","3.4.0","3.4.1","3.4.2","3.4.3","3.4.4","3.4.5","3.4.6","3.5.0","3.5.1","3.5.2","3.5.3","3.5.4","3.5.5","3.5.6","3.5.7"}){
+ for(auto version:{"1.7.1","1.8.0","1.8.1","1.8.2","1.9.0","2.0.0","2.0.1","2.0.2","2.1.0","2.2.0","2.3.0","2.3.1","2.3.2","2.3.3","2.4.0","2.4.1","2.4.2","2.4.3","2.5.0","2.5.1","2.5.2","2.5.3","2.5.4","2.5.5","2.6.0","2.6.1","2.7.0","2.8.0","3.0.0","3.0.1","3.1.0","3.1.1","3.2.0","3.2.1","3.3.0","3.3.1","3.3.2","3.3.3","3.4.0","3.4.1","3.4.2","3.4.3","3.4.4","3.4.5","3.4.6","3.5.0","3.5.1","3.5.2","3.5.3","3.5.4","3.5.5","3.5.6","3.5.7","3.6.0"}){
   TestRegistry test;
-  auto prev=root/L"panZip/Shell"/version,next=root/L"panZip/Shell/3.6.0";
+  auto prev=root/L"panZip/Shell"/version,next=root/L"panZip/Shell/3.7.0";
   integration::install(prev,self,dll);
   check(integration::previousFolder(next)==prev,L"detect panZip menu");
   check(integration::install(next,self,dll)&&!fs::exists(prev)&&integration::registered(next),L"upgrade panZip menu");
@@ -122,6 +122,31 @@ void testShell(const P& root){
  }
  IExplorerCommand* end=nullptr;check(commands->Next(1,&end,nullptr)==S_FALSE,L"hidden item");
  commands->Release();
+ {
+  menu::Presets shortcuts;
+  shortcuts.count=2;
+  auto& extract=shortcuts.data[0];extract.position=0;extract.action=menu::Smart;wcscpy(extract.title,L"解压到桌面");
+  auto& backup=shortcuts.data[1];backup.position=1;backup.date=1;wcscpy(backup.title,L"打包备份");
+  check(menu::writePresets(shortcuts)&&SUCCEEDED(cmd->EnumSubCommands(&commands)),L"custom commands");
+  IExplorerCommand* first=nullptr;
+  check(commands->Next(1,&first,nullptr)==S_OK,L"first shortcut");
+  EXPCMDSTATE state;PWSTR title=nullptr;GUID id{};
+  check(SUCCEEDED(first->GetCanonicalName(&id))&&id.Data1==menu::clsid.Data1+menu::Count&&
+        SUCCEEDED(first->GetTitle(only,&title))&&S(title)==extract.title,L"extract preset title");
+  CoTaskMemFree(title);
+  check(first->GetState(plain,TRUE,&state)==S_OK&&state==ECS_HIDDEN&&
+        first->GetState(archives,TRUE,&state)==S_OK&&state==ECS_ENABLED,L"extract preset selection");
+  first->Release();
+  IEnumExplorerCommand* clone=nullptr;
+  check(commands->Clone(&clone)==S_OK&&clone->Next(1,&first,nullptr)==S_OK,L"clone preset commands");
+  check(SUCCEEDED(first->GetTitle(plain,&title))&&S(title)==backup.title&&
+        first->GetState(plain,TRUE,&state)==S_OK&&state==ECS_ENABLED,L"pack preset");
+  CoTaskMemFree(title);first->Release();clone->Release();
+  check(commands->Skip(1)==S_OK&&commands->Next(1,&first,nullptr)==S_OK&&
+        SUCCEEDED(first->GetTitle(only,&title))&&S(title)==menu::items[order.front()].title,L"preset skip");
+  CoTaskMemFree(title);first->Release();commands->Release();
+  cout<<"Shell custom commands, archive filtering and stable enumeration PASS"<<endl;
+ }
  }
  cmd->Release();plain->Release();archives->Release();only->Release();
  check(unload()==S_OK,L"unload");FreeLibrary(mod);

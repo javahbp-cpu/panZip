@@ -45,10 +45,17 @@ HRESULT readPath(IShellItemArray* files,DWORD i,path& p){
 }
 class Command final:public ComObject<IExplorerCommand>{
  Action id;
+ BYTE command;
+ GUID revision{};
+ wchar_t label[std::size(Preset{}.title)]{};
 public:
- explicit Command(Action a):id(a){}
+ explicit Command(Action a):id(a),command(a){}
+ Command(BYTE index,const Presets& presets):
+  id(Action(presets.data[index].action)),command(Count+index),revision(presets.revision){
+  std::copy_n(presets.data[index].title,std::size(label),label);
+ }
  HRESULT STDMETHODCALLTYPE GetTitle(IShellItemArray*,LPWSTR* out) override{
-  auto hr=out?SHStrDupW(items[id].title,out):E_POINTER;
+  auto hr=out?SHStrDupW(command>=Count?label:items[id].title,out):E_POINTER;
   if(id==Root&&SUCCEEDED(hr))menuTrace::mark(menuTrace::Title);
   return hr;
  }
@@ -61,7 +68,7 @@ public:
  HRESULT STDMETHODCALLTYPE GetToolTip(IShellItemArray*,LPWSTR* out) override{if(out)*out=nullptr;return E_NOTIMPL;}
  HRESULT STDMETHODCALLTYPE GetCanonicalName(GUID* out) override{
   if(!out)return E_POINTER;
-  *out=clsid;out->Data1+=id;return S_OK;
+  *out=clsid;out->Data1+=command;return S_OK;
  }
  HRESULT STDMETHODCALLTYPE GetState(IShellItemArray* files,BOOL slow,EXPCMDSTATE* state) override{
   if(!state)return E_POINTER;
@@ -79,7 +86,7 @@ public:
    DWORD n=0;if(!files||FAILED(files->GetCount(&n))||!n)return S_OK;
    if((id==Open&&n!=1)||(id==Separate&&n<2))return S_OK;
    // 已经是压缩包时优先显示解压命令，仍可用“添加到压缩包”重新打包。
-   if(id==Zip||id==Seven||id==TarGz||id==Separate){
+   if(command<Count&&(id==Zip||id==Seven||id==TarGz||id==Separate)){
     if(!slow&&n>16)return E_PENDING;
     bool allArchives=true;
     for(DWORD i=0;i<n;i++){
@@ -105,7 +112,8 @@ public:
  HRESULT launch(IShellItemArray* files){
   try{
    DWORD n=0;if(id==Root||!files||FAILED(files->GetCount(&n))||!n||(id==Open&&n!=1)||(id==Separate&&n<2))return E_INVALIDARG;
-   auto exe=application();wstring cmd=L"\""+exe.wstring()+L"\" "+items[id].arg;
+   auto exe=application();wstring cmd=L"\""+exe.wstring()+L"\" "+
+     (command>=Count?argument(revision,command-Count):wstring(items[id].arg));
    for(DWORD i=0;id!=Customize&&i<n;i++){
     path p;HRESULT hr=readPath(files,i,p);if(FAILED(hr))return hr;
     cmd+=L" \""+p.wstring()+L"\"";
@@ -125,17 +133,19 @@ public:
  HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand** out) override;
 };
 class Commands final:public ComObject<IEnumExplorerCommand>{
- Order order;
+ Presets presets;
+ Layout order;
  ULONG index;
 public:
- explicit Commands(Order values=readOrder(),ULONG pos=0):order(values),index(pos){}
+ Commands(const Presets& values,const Layout& list,ULONG pos=0):presets(values),order(list),index(pos){}
  HRESULT STDMETHODCALLTYPE Next(ULONG n,IExplorerCommand** out,ULONG* fetched) override{
   if(fetched)*fetched=0;
   if(!out||(!fetched&&n!=1))return E_POINTER;
   ULONG i=0;
-  while(i<n&&index<order.size()){
-   if(order[index]&hidden){++index;continue;}
-   out[i]=new(std::nothrow) Command(actionOf(order[index]));
+  while(i<n&&index<order.size){
+   auto value=order.entries[index];
+   if(value&hidden){++index;continue;}
+   out[i]=value>=Count?new(std::nothrow) Command(value-Count,presets):new(std::nothrow) Command(actionOf(value));
    if(!out[i]){while(i)out[--i]->Release();return E_OUTOFMEMORY;}
    ++i;++index;
   }
@@ -144,19 +154,20 @@ public:
   return i==n?S_OK:S_FALSE;
  }
  HRESULT STDMETHODCALLTYPE Skip(ULONG n) override{
-  while(n&&index<order.size())if(!(order[index++]&hidden))--n;
+  while(n&&index<order.size)if(!(order.entries[index++]&hidden))--n;
   return n?S_FALSE:S_OK;
  }
  HRESULT STDMETHODCALLTYPE Reset() override{index=0;return S_OK;}
  HRESULT STDMETHODCALLTYPE Clone(IEnumExplorerCommand** out) override{
   if(!out)return E_POINTER;
-  *out=new(std::nothrow) Commands(order,index);return *out?S_OK:E_OUTOFMEMORY;
+  *out=new(std::nothrow) Commands(presets,order,index);return *out?S_OK:E_OUTOFMEMORY;
  }
 };
 HRESULT Command::EnumSubCommands(IEnumExplorerCommand** out){
  if(!out)return E_POINTER;
  *out=nullptr;if(id!=Root)return E_NOTIMPL;
- *out=new(std::nothrow) Commands();
+ Presets presets;readPresets(presets);
+ *out=new(std::nothrow) Commands(presets,Layout(readOrder(),presets));
  if(*out)menuTrace::mark(menuTrace::Enumerated);
  return *out?S_OK:E_OUTOFMEMORY;
 }

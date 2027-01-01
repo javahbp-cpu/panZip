@@ -1,7 +1,8 @@
 #pragma once
+#include "pack_comment.hpp"
 namespace packing {
 enum {Name=1400,Folder,Browse,Format,Level,Hint,Recommend,Separate,Remember,More,Summary,
-      VolumeLabel,Volume,Unit,Encrypt,VolumeHint,SavedLabel,Preview};
+      VolumeLabel,Volume,Unit,Encrypt,VolumeHint,SavedLabel,Preview,DateTime,Comment,DateHint};
 constexpr unsigned levels[]={0,1,3,5,7,9};
 constexpr wchar_t prefName[]=L"Compression1";
 struct Choice{
@@ -40,7 +41,24 @@ inline S stem(const P& path){
  S name=fs::is_directory(path)?path.filename().wstring():path.stem().wstring();
  return safePath(name)?name:L"Archive";
 }
-struct Plan{P dest;PackOptions options;Key key;bool separate=false;};
+inline S dateSuffix(){
+ SYSTEMTIME t{};GetLocalTime(&t);
+ wchar_t stamp[24]{};
+ swprintf(stamp,size(stamp),L"_%04u%02u%02u_%02u%02u%02u",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
+ return stamp;
+}
+inline P datedName(const P& path,const S& stamp,bool split=false){
+ if(stamp.empty())return path;
+ auto name=path.filename().wstring(),ext=archiveSuffix(path);
+ name.resize(name.size()-ext.size());
+ // 分卷需为 .001 等后缀留空间。极长文件重名时把编号放到日期前，保留完整的时间。
+ auto leaf=fitName(name,stamp+ext+(split?L".001":L""));
+ if(split)leaf.resize(leaf.size()-4);
+ auto result=path.parent_path()/leaf;
+ if(!split&&leaf.size()>248&&fs::exists(ioPath(result)))return availableName(path.parent_path(),name,stamp+ext,2);
+ return result;
+}
+struct Plan{P dest;PackOptions options;Key key;bool separate=false;S stamp;};
 struct Dialog{
  int px(int n)const{return appearance::scale(w,n);}
  const vector<P>& files;
@@ -48,6 +66,7 @@ struct Dialog{
  bool levelsReady=false,hadStore=false,hadLevel=false;
  HWND w=nullptr;
  Plan plan;
+ CommentDialog comment;
  Suggestion suggestion;
  const vector<SaveFormat>& formats()const{return saveFormats(secure);}
  HWND control(int id){return GetDlgItem(w,id);}
@@ -71,8 +90,9 @@ struct Dialog{
   SetWindowPos(w,nullptr,window.left,y,window.right-window.left,h,SWP_NOZORDER|SWP_NOACTIVATE);
   for(int id=VolumeLabel;id<=SavedLabel;id++)ShowWindow(control(id),expanded?SW_SHOW:SW_HIDE);
   for(int id=1100;id<=1104;id++)ShowWindow(control(id),expanded?SW_SHOW:SW_HIDE);
-  for(int id:{IDOK,IDCANCEL}){
-   RECT area{IDOK==id?193L:261L,expanded?211L:150L,0,0};MapDialogRect(w,&area);
+  for(int id:{int(Comment),int(DateHint),IDOK,IDCANCEL}){
+   RECT area{id==Comment?12L:id==DateHint?83L:id==IDOK?193L:261L,(expanded?211L:150L)+(id==DateHint?4L:0L),0,0};
+   MapDialogRect(w,&area);
    SetWindowPos(control(id),nullptr,area.left,area.top,0,0,SWP_NOZORDER|SWP_NOSIZE);
   }
   SetDlgItemTextW(w,More,expanded?L"密码与分卷  ▴":L"密码与分卷  ▾");
@@ -112,18 +132,24 @@ struct Dialog{
   ShowWindow(control(Preview),each?SW_SHOW:SW_HIDE);
   if(each){
    auto sample=stem(files.front());
-   if(sample.size()>22)sample=sample.substr(0,20)+L"…";
-   auto msg=L"生成 "+to_wstring(files.size())+L" 个包，例如 "+sample+suffix();
+   size_t limit=plan.stamp.empty()?22:10;
+   if(sample.size()>limit)sample=sample.substr(0,limit-IS_HIGH_SURROGATE(sample[limit-1]))+L"…";
+   auto msg=L"生成 "+to_wstring(files.size())+L" 个包，例如 "+sample+plan.stamp+suffix();
    SetDlgItemTextW(w,Preview,msg.c_str());
   }
+  SetDlgItemTextW(w,DateHint,plan.stamp.c_str());
   bool volumeSet=!field(control(Volume)).empty();
   bool conflict=!split&&(encrypt||volumeSet);
+  bool canComment=(suffix()==L".zip"||suffix()==L".zipx")&&!encrypt&&!volumeSet;
+  bool noteConflict=!comment.value.empty()&&!canComment;
+  EnableWindow(control(Comment),canComment||noteConflict);
+  SetDlgItemTextW(w,Comment,comment.value.empty()?L"添加注释…":L"已加注释…");
   EnableWindow(control(Level),adjustable());
   EnableWindow(control(Encrypt),!secure&&(split||encrypt));
   EnableWindow(control(Volume),split||volumeSet);
   SetDlgItemTextW(w,VolumeHint,volumeSet?L"每组分卷单独存放":L"留空不分卷");
   EnableWindow(control(More),split||conflict||expanded);
-  EnableWindow(control(IDOK),!conflict);
+  EnableWindow(control(IDOK),!conflict&&!noteConflict);
   if(conflict&&!expanded){expanded=true;layout();}
   for(int id=1100;id<=1104;id++)EnableWindow(control(id),encrypt&&split);
   EnableWindow(control(Remember),suffix()!=L".exe");
@@ -131,6 +157,7 @@ struct Dialog{
   S volume=field(control(Volume));
   if(split)summary+=volume.empty()?L"   ·   不分卷":L"   ·   "+volume+L" MiB / 卷";
   if(conflict)summary=L"请改用 ZIP 或 7Z，或清除加密和分卷";
+  if(noteConflict)summary=L"请选「本次不加」，或用未加密的单卷 ZIP / ZIPX";
   SetDlgItemTextW(w,Summary,summary.c_str());
   auto& choice=suggestion.choice;
   bool matched=choice.suffix==suffix()&&choice.level==level();
@@ -162,7 +189,7 @@ struct Dialog{
   SetWindowTextW(w,title.c_str());
   S base=files.size()>1?first.parent_path().filename().wstring():stem(first);
   if(!safePath(base))base=L"Archive";
-  SetDlgItemTextW(w,Name,(base+L".zip").c_str());SetDlgItemTextW(w,Folder,first.parent_path().c_str());
+  SetDlgItemTextW(w,Name,fitName(base,L".zip").c_str());SetDlgItemTextW(w,Folder,first.parent_path().c_str());
   for(auto& f:formats())SendDlgItemMessageW(w,Format,CB_ADDSTRING,0,(LPARAM)f.label);
   for(int id:{int(Format),int(Level),1100})SendDlgItemMessageW(w,id,CB_SETITEMHEIGHT,WPARAM(-1),px(22));
   for(int id:{int(Name),int(Folder),int(Volume),1101,1103})
@@ -172,7 +199,10 @@ struct Dialog{
   CheckDlgButton(w,Encrypt,secure?BST_CHECKED:BST_UNCHECKED);
   CheckDlgButton(w,Separate,separate?BST_CHECKED:BST_UNCHECKED);
   ShowWindow(control(Separate),files.size()>1?SW_SHOW:SW_HIDE);
-  if(files.size()==1){RECT pos{56,99,0,0};MapDialogRect(w,&pos);SetWindowPos(control(Remember),nullptr,pos.left,pos.top,0,0,SWP_NOSIZE|SWP_NOZORDER);}
+  if(files.size()==1)for(int id:{DateTime,Remember}){
+   RECT pos{id==DateTime?56L:159L,99,0,0};MapDialogRect(w,&pos);
+   SetWindowPos(control(id),nullptr,pos.left,pos.top,0,0,SWP_NOSIZE|SWP_NOZORDER);
+  }
   suggestion=suggest(files,secure);
   SetDlgItemTextW(w,Hint,suggestion.reason.c_str());
   auto initial=preference();
@@ -199,6 +229,8 @@ struct Dialog{
   auto volume=field(control(Volume));
   bool encrypt=checked(Encrypt);
   check(canSplit()||(!encrypt&&volume.empty()),L"请改用 ZIP 或 7Z，或先取消加密并清空分卷大小。");
+  check(comment.value.empty()||((ext==L".zip"||ext==L".zipx")&&!encrypt&&volume.empty()),
+        L"注释仅适用于未加密、不分卷的 ZIP 或 ZIPX。");
   unsigned mb=0;
   if(!volume.empty()){
    check(volume.size()<=6&&volume.find_first_not_of(L"0123456789")==S::npos&&stoul(volume)>0,L"请填写每卷大小，单位为 MiB，留空不分卷。");
@@ -215,7 +247,7 @@ struct Dialog{
   if(!level&&!canSplit())throw S(L"仅打包适用于 ZIP 和 7Z，请选择其他压缩等级。");
   P dest=dir/(each?P(L"Archive"+ext):saveName(name,formats(),selection(Format)+1,false));
   check(lower(archiveSuffix(dest))==ext,L"文件名和压缩格式不一致，请更换文件名。");
-  plan={dest,{level,mb},key,each};
+  plan={dest,{level,mb,comment.value},key,each,plan.stamp};
   if(ext!=L".exe")remember({ext,level},checked(Remember));
   EndDialog(w,IDOK);
  }
@@ -228,6 +260,11 @@ struct Dialog{
   }else if(id==Name&&event==EN_KILLFOCUS)typedName();
   else if(id==Format&&event==CBN_SELCHANGE)formatChanged();
   else if(id==Recommend)chooseFormat(suggestion.choice);
+  else if(id==DateTime){plan.stamp=checked(DateTime)?dateSuffix():S{};refresh();}
+  else if(id==Comment){
+   auto rc=DialogBoxParamW(appInst,MAKEINTRESOURCEW(138),w,CommentDialog::proc,(LPARAM)&comment);
+   check(rc!=-1,L"无法打开注释窗口。");refresh();
+  }
   else if(id==Encrypt){refresh();if(checked(Encrypt))SetFocus(control(1101));}
   else if(id==Separate||(id==Level&&event==CBN_SELCHANGE)||(id==Volume&&event==EN_CHANGE))refresh();
   else if(id==More){

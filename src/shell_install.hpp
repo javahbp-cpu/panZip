@@ -40,9 +40,9 @@ void removeLegacy(const vector<S>& keys){
 P folder(){
  PWSTR raw=nullptr;
  check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)),L"无法获取本地应用目录。");
- P base(raw);CoTaskMemFree(raw);return base/L"panZip"/L"Shell"/L"3.6.0";
+ P base(raw);CoTaskMemFree(raw);return base/L"panZip"/L"Shell"/L"3.7.0";
 }
-constexpr const wchar_t* earlierVersions[]={L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1",L"2.0.2",L"2.1.0",L"2.2.0",L"2.3.0",L"2.3.1",L"2.3.2",L"2.3.3",L"2.4.0",L"2.4.1",L"2.4.2",L"2.4.3",L"2.5.0",L"2.5.1",L"2.5.2",L"2.5.3",L"2.5.4",L"2.5.5",L"2.6.0",L"2.6.1",L"2.7.0",L"2.8.0",L"3.0.0",L"3.0.1",L"3.1.0",L"3.1.1",L"3.2.0",L"3.2.1",L"3.3.0",L"3.3.1",L"3.3.2",L"3.3.3",L"3.4.0",L"3.4.1",L"3.4.2",L"3.4.3",L"3.4.4",L"3.4.5",L"3.4.6",L"3.5.0",L"3.5.1",L"3.5.2",L"3.5.3",L"3.5.4",L"3.5.5",L"3.5.6",L"3.5.7"};
+constexpr const wchar_t* earlierVersions[]={L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1",L"2.0.2",L"2.1.0",L"2.2.0",L"2.3.0",L"2.3.1",L"2.3.2",L"2.3.3",L"2.4.0",L"2.4.1",L"2.4.2",L"2.4.3",L"2.5.0",L"2.5.1",L"2.5.2",L"2.5.3",L"2.5.4",L"2.5.5",L"2.6.0",L"2.6.1",L"2.7.0",L"2.8.0",L"3.0.0",L"3.0.1",L"3.1.0",L"3.1.1",L"3.2.0",L"3.2.1",L"3.3.0",L"3.3.1",L"3.3.2",L"3.3.3",L"3.4.0",L"3.4.1",L"3.4.2",L"3.4.3",L"3.4.4",L"3.4.5",L"3.4.6",L"3.5.0",L"3.5.1",L"3.5.2",L"3.5.3",L"3.5.4",L"3.5.5",L"3.5.6",L"3.5.7",L"3.6.0"};
 P previousFolder(const P& dir){
  if(get(verb,L"ExplorerCommandHandler")!=guid)return {};
  auto dll=P(get(handler));
@@ -140,6 +140,16 @@ bool singleValid(const S& key,const P& app){
  }
  return true;
 }
+// 切换菜单时进程可能中断。只处理当前版本完整登记的兼容菜单，不动第三方同名项。
+bool duplicateSingle(const P& app,bool remove=false){
+ bool found=false;
+ for(auto& key:singleKeys){
+  if(get(key,L"Owner")!=singleOwner||!singleValid(key,app))continue;
+  found=true;
+  if(remove)check(RegDeleteTreeW(HKEY_CURRENT_USER,key.c_str())==ERROR_SUCCESS,L"无法清理重复的兼容菜单。");
+ }
+ return found;
+}
 enum class MenuState { Off, On, Single, Repair, Upgrade };
 MenuState menuState(const P& dir){
  if(!previousFolder(dir).empty())return MenuState::Upgrade;
@@ -160,6 +170,7 @@ MenuState menuState(const P& dir){
     !present(app)||!present(shellLibrary(dir)))return MenuState::Repair;
  if(single)for(auto& key:singleKeys)
   if(!singleValid(key,app))return MenuState::Repair;
+ if(!single&&duplicateSingle(app))return MenuState::Repair;
  return single?MenuState::Single:MenuState::On;
 }
 bool sameProgram(const P& app,const P& source){
@@ -241,6 +252,7 @@ bool remove(const P& dir){
  if(!registered(dir))return true;
  checkPaths(dir,{});
  if(compatible())clearSingle();
+ else duplicateSingle(dir/L"panZip.exe",true);
  if(get(verb,L"ExplorerCommandHandler")==guid)drop(verb);
  if(!get(handler).empty()){drop(handler);drop(server);}
  else if(!hasKey(handler)&&hasKey(server))drop(server);
@@ -284,6 +296,10 @@ bool install(const P& dir,const P& source,string_view dll,const P& expectedPrev=
    put(verb,L"ExplorerCommandHandler",guid);put(verb,L"MUIVerb",menu::items[menu::Root].title);
    put(verb,L"Icon",app.wstring()+L",0");put(verb,L"MultiSelectModel",L"Player");
    if(single)writeSingle(app);
+   else{
+    duplicateSingle(app,true);
+    if(!prev.empty())duplicateSingle(prev/L"panZip.exe",true);
+   }
    put(handler,nullptr,lib.wstring());
   }catch(...){
    if(!prev.empty()){

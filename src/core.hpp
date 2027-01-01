@@ -897,7 +897,10 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
  if(space)space->admit(0,false,true);
  lease.release();
  checkpoint();if(test)return {};
- if(scanBeforePublish)scanBeforePublish(temp);
+ if(scanBeforePublish){
+  outputFiles::PhaseGuard scanning;outputFiles::phase=L"正在扫描解压文件…";
+  scanBeforePublish(temp);
+ }
  checkpoint();
  return publishTree(a,parent,temp,mark,output,ask,subset.empty());
 }
@@ -905,12 +908,16 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
 #include "zip_writer.hpp"
 #include "tar_writer.hpp"
 #include "seven_writer.hpp"
-struct PackOptions{unsigned level=3,volumeMiB=0;};
+struct PackOptions{unsigned level=3,volumeMiB=0;S comment;bool verify=false;};
 P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions options={}){
  check(!files.empty(),L"请选择文件");P dir=files.front().parent_path();
  for(auto& p:files)check(p.parent_path()==dir,L"请从同一目录选择文件。");
  S ext=lower(dest.extension().wstring());bool seven=ext==L".7z"||ext==L".exe";
  check(options.level<=9&&(!options.volumeMiB||(!advanced&&(ext==L".zip"||ext==L".7z"))),L"分卷仅支持 ZIP 和 7Z。");
+ check(options.comment.empty()||(!advanced&&!key&&!options.volumeMiB&&(ext==L".zip"||ext==L".zipx")),
+       L"注释仅适用于未加密、不分卷的 ZIP 或 ZIPX。");
+ auto comment=zipWriter::commentBytes(options.comment);
+ check(!advanced||!options.verify,L"请在高级压缩窗口中设置校验。");
  auto level=L"-mx="+to_wstring(options.level);
  check(!key||(!advanced&&(ext==L".zip"||ext==L".7z")),L"加密仅支持 ZIP 与 7Z。");
  if(key&&ext==L".zip")check(all_of(key->value.begin(),key->value.end(),[](wchar_t c){return c>=32&&c<=126;}),L"当前 ZIP 引擎仅支持可打印的 ASCII 密码。使用中文密码请选 7Z。");
@@ -954,6 +961,14 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions 
  }
  if(!args.empty())success(engine(std::move(args),advanced,dir,96ull<<20,key));
  if(advanced)return dest.parent_path();
+ checkpoint();
+ if(!comment.empty())zipWriter::appendComment(tmp,comment);
+ if(options.verify){
+  // 先在暂存目录校验完整压缩包（分卷从首卷开始），取消或失败时不留下半成品。
+  outputFiles::PhaseGuard guard;outputFiles::phase=L"正在检查压缩包…";
+  auto path=tmp;if(options.volumeMiB)path+=L".001";
+  unpack(inspect(path,0,key),{},true,{},false,false);
+ }
  checkpoint();
  if(options.volumeMiB){
   // 整组分卷只移动一次，避免部分卷发布或和同名旧卷混在一起。

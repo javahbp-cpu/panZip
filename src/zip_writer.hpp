@@ -1,13 +1,38 @@
 #pragma once
 #include "deflate_writer.hpp"
 namespace zipWriter {
+inline string commentBytes(const S& text){
+ if(text.empty())return {};
+ auto bytes=utf8(text);
+ check(bytes.size()<=UINT16_MAX,L"注释过长，请将 UTF-8 内容缩短到 65,535 字节以内。");
+ check(zipDirectory::strictName(bytes,CP_UTF8)==text&&text.front()!=0xfeff&&
+       none_of(text.begin(),text.end(),[](wchar_t c){return c<32&&c!=L'\r'&&c!=L'\n'&&c!=L'\t';}),
+       L"注释中有无法保存的字符，请检查后重试。");
+ return bytes;
+}
+// 内置 ZIP 和兼容引擎生成的 ZIPX 均以同一条 EOCD 结束。只修改尚未发布的新文件。
+inline void appendComment(const P& file,const string& bytes){
+ constexpr auto error=L"无法写入压缩包注释，未保存压缩包。";
+ Handle h(CreateFileW(file.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+ BY_HANDLE_FILE_INFORMATION info{};
+ check(h.h!=INVALID_HANDLE_VALUE&&GetFileInformationByHandle(h,&info)&&info.nNumberOfLinks==1&&
+       !(info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)),error);
+ unsigned char end[22];LARGE_INTEGER at{};at.QuadPart=-22;
+ check(SetFilePointerEx(h,at,nullptr,FILE_END),error);
+ readExact(h,end,sizeof(end));
+ check(zipDirectory::dword(end)==0x06054b50&&!zipDirectory::word(end+20)&&bytes.size()<=UINT16_MAX,error);
+ at.QuadPart=-2;WORD length=WORD(bytes.size());DWORD written=0;
+ check(SetFilePointerEx(h,at,nullptr,FILE_END)&&
+       WriteFile(h,&length,sizeof(length),&written,nullptr)&&written==sizeof(length)&&
+       WriteFile(h,bytes.data(),length,&written,nullptr)&&written==length,error);
+}
 // 小文件按批并行，大文件分块压缩，按需要写入 ZIP64 字段。
 constexpr U streamAt=32ull<<20;
 struct File{
  P path;string name,data;U size=0,packed=0,offset=0;DWORD crc=0,attr=0;
  WORD date=0,time=0,method=0;FILETIME stamp{};
 };
-inline bool collect(const vector<P>& files,vector<File>& items){
+inline bool collect(const vector<P>& files,vector<File>& items,fengzip::DirectoryBudget* budget=nullptr){
  if(files.empty())return true;
  // 从目录根开始使用扩展路径，保证深层子文件枚举和相对路径计算使用同一前缀。
  auto parent=extendedPath(files.front()).parent_path();
@@ -23,6 +48,7 @@ inline bool collect(const vector<P>& files,vector<File>& items){
    f.size=U(info.nFileSizeHigh)<<32|info.nFileSizeLow;
   }
   auto name=path.lexically_relative(parent).wstring();
+  if(budget)check(budget->take(name.size()),L"添加的项目或路径过多，请分批添加。");
   check(safePath(name)&&seen.insert(lower(name)).second,L"压缩路径无效或有重名项目。");
   replace(name.begin(),name.end(),L'\\',L'/');
   f.name=utf8(name)+(dir?"/":"");

@@ -6,7 +6,7 @@
 
 namespace menu {
 inline constexpr GUID clsid={0x2A103E05,0xFC47,0x4BF1,{0x84,0x07,0xA8,0xFB,0x47,0xD0,0x8B,0xC9}};
-enum Action : unsigned char {Root,Open,Here,Folder,Smart,Pack,Zip,Seven,Secure,TarGz,Separate,Customize,Count};
+enum Action : unsigned char {Root,Open,Here,Folder,Smart,Pack,Zip,Seven,Secure,TarGz,Separate,Customize,Count,Shortcut};
 struct Item{const wchar_t* title;const wchar_t* arg;};
 inline constexpr Item items[]={
  {L"panZip",L""},{L"打开压缩包",L"/view"},{L"解压到当前文件夹",L"/here"},
@@ -41,6 +41,9 @@ inline Order readOrder(){
 inline bool writeOrder(const Order& order){
  return valid(order)&&RegSetKeyValueW(HKEY_CURRENT_USER,settings,orderKey,REG_BINARY,order.data(),sizeof(order))==ERROR_SUCCESS;
 }
+} // namespace menu
+#include "menu_presets.hpp"
+namespace menu {
 // 只识别明确的分卷后缀，避免把报表.202 等普通文件当成压缩包。
 struct Part{
  std::wstring prefix,tail;
@@ -85,6 +88,7 @@ inline bool archive(const std::filesystem::path& path){
  return formats.find(L"|"+ext+L"|")!=std::wstring_view::npos;
 }
 inline Action parse(const std::wstring& arg){
+ if(arg.starts_with(presetPrefix))return Shortcut;
  for(int i=1;i<Count;i++)if(arg==items[i].arg)return Action(i);
  return Root;
 }

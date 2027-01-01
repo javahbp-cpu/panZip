@@ -185,11 +185,12 @@ void start(shared_ptr<Archive> a,vector<int> selected,vector<int> ids,Drag drag)
  auto source=new Source;
  struct Scope{
   Source* source;
+  bool legacy=GetWindowLongW(win,GWL_EXSTYLE)&WS_EX_ACCEPTFILES;
   ~Scope(){
    source->closed=true;
    if(state!=State::Idle){
     state=State::Cleaning;
-    DragAcceptFiles(win,TRUE);
+    if(legacy)DragAcceptFiles(win,TRUE);
    }
    SetEvent(source->job->finished);source->Release();
   }
@@ -198,7 +199,7 @@ void start(shared_ptr<Archive> a,vector<int> selected,vector<int> ids,Drag drag)
   job->run(*a,selected,ids,result);
  });
  state=State::Dragging;
- DragAcceptFiles(win,FALSE);
+ if(scope.legacy)DragAcceptFiles(win,FALSE);
  DWORD effect=0;
  auto hr=drag(static_cast<IDataObject*>(source),static_cast<IDropSource*>(source),DROPEFFECT_COPY,&effect);
  if(FAILED(hr)&&!cancelTask)source->job->failed=true;

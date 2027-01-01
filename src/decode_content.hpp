@@ -9,7 +9,7 @@ inline S decodeText(const string& data){
 }
 
 namespace decodeJob {
-enum class Mode:DWORD { Extract,Cache,Preview,Search,Repair,Catalog };
+enum class Mode:DWORD { Extract,Cache,Preview,Search,Repair,Catalog,Thumbnails };
 enum Outcome:BYTE { Skipped,Miss,Hit };
 struct Transfer{
  Mode mode=Mode::Extract;
@@ -17,6 +17,8 @@ struct Transfer{
  const S* term=nullptr;
  vector<BYTE>* results=nullptr;
  Archive* catalog=nullptr;
+ vector<BYTE>* pictures=nullptr;
+ stop_token stop;
 };
 constexpr DWORD maxTransfer=32u<<20;
 inline void previewBytes(const Archive& a,const Entry& e,string& data){
@@ -29,30 +31,32 @@ inline void previewBytes(const Archive& a,const Entry& e,string& data){
  }
  check(data.size()==e.size,L"预览读取失败。");
 }
-// 固实 7Z、RAR 和 TAR 每包只读一次。父进程只接收每条记录的匹配状态。
-inline void findText(const Archive& a,const vector<const Entry*>& list,const S& term,BYTE* result){
- vector<bool> selected(a.files.size()),hits(a.files.size());
- for(auto e:list){
-  check(!e->dir&&!e->enc&&e->size&&e->size<=(2u<<20),decodeIO::badRequest);
-  selected.at(size_t(e-a.files.data()))=true;
- }
+// 搜索和缩略图按批次处理。固实 7Z、RAR 和 TAR 每批只读一次，回调按传入的顺序编号。
+template<class Consume> inline void visitContent(const Archive& a,const vector<const Entry*>& list,U limit,Consume consume){
+ for(auto e:list)check(!e->dir&&!e->enc&&e->size&&e->size<=limit,decodeIO::badRequest);
  if(!a.seven&&!a.rar&&!a.tar){
   check(a.fast||zipSelection::indexed(a,list),decodeIO::badRequest);
   ZipReader reader(a.file);
   for(size_t i=0;i<list.size();++i){
    checkpoint();
-   try{result[i]=containsNoCase(decodeText(reader.value(*list[i])),term)?Hit:Miss;}
+   try{consume(i,reader.value(*list[i]));}
    catch(const bad_alloc&){throw;}
-   catch(...){checkpoint();result[i]=Skipped;}
+   catch(...){checkpoint();}
   }
   return;
+ }
+ vector<bool> selected(a.files.size());
+ vector<unsigned> slots(a.files.size());
+ for(unsigned j=0;j<list.size();++j){
+  auto i=size_t(list[j]-a.files.data());
+  selected.at(i)=true;slots[i]=j;
  }
  string bytes;
  auto match=[&](size_t i,const unsigned char* data,size_t n){
   check(i<a.files.size()&&selected[i]&&bytes.size()<=a.files[i].size&&n<=a.files[i].size-bytes.size(),decodeIO::badRequest);
   bytes.append(reinterpret_cast<const char*>(data),n);
   if(bytes.size()==a.files[i].size){
-   hits[i]=containsNoCase(decodeText(bytes),term);bytes.clear();
+   consume(slots[i],bytes);bytes.clear();
   }
  };
  if(a.tar)tarStream::extract(a,list,{},true,nullptr,match);
@@ -61,7 +65,12 @@ inline void findText(const Archive& a,const vector<const Entry*>& list,const S& 
   if(a.seven)fengzip::seven::extract(source,*a.seven,selected,match,checkpoint);
   else rarWin::extract(source,a,selected,match);
  }
- for(size_t i=0;i<list.size();++i)result[i]=hits[size_t(list[i]-a.files.data())]?Hit:Miss;
+}
+inline void findText(const Archive& a,const vector<const Entry*>& list,const S& term,BYTE* result){
+ fill_n(result,list.size(),Skipped);
+ visitContent(a,list,2u<<20,[&](size_t i,const string& bytes){
+  result[i]=containsNoCase(decodeText(bytes),term)?Hit:Miss;
+ });
 }
 inline void recover(const Archive& a,const vector<const Entry*>& list,const P& root,BYTE* result){
  ZipReader reader(a.file);

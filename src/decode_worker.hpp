@@ -1,5 +1,6 @@
 #pragma once
 #include "decode_content.hpp"
+#include "thumbnail_pixels.hpp"
 #include "decode_broker.hpp"
 namespace decodeJob {
 // 工作进程只解压到主进程已创建的暂存区。目标命名、覆盖确认、来源标记和发布仍由主进程负责。
@@ -10,7 +11,7 @@ inline DWORD nameCheck(const Entry& entry){
 // TAR 的目录本身就需要一次完整解码。传递已审核的目录，避免子进程多解一次整包。
 struct TarEntry{U size;DWORD crc;unsigned length;};
 struct Request{
- static constexpr DWORD version=0x36001;
+ static constexpr DWORD version=0x37001;
  DWORD magic=version;
  unsigned threads=0,volumes=1;
  decodeIO::Call io;
@@ -28,7 +29,8 @@ struct Request{
  atomic_int running=0;
  Choice* choices(){return reinterpret_cast<Choice*>(this+1);}
  TarEntry* directory(){return reinterpret_cast<TarEntry*>(choices()+count);}
- wchar_t* names(){return reinterpret_cast<wchar_t*>(directory()+files);}
+ // 非 TAR 任务没有附带目录。载荷偏移必须和 bytes() 中的实际条目数一致。
+ wchar_t* names(){return reinterpret_cast<wchar_t*>(directory()+(tar?files:0));}
  BYTE* buffer(){return reinterpret_cast<BYTE*>(names()+chars);}
  static U bytes(U count,U entries,U chars,U extra=0){
   return sizeof(Request)+count*sizeof(Choice)+entries*sizeof(TarEntry)+chars*sizeof(wchar_t)+extra;
@@ -133,6 +135,10 @@ inline void execute(Request& r){
    partial.sizes.emplace(e,prefix);
   }
  }
+ if(r.mode==Mode::Thumbnails){
+  check(r.test&&r.payload==list.size()*thumbnailPixels::slot,invalid);
+  thumbnailPixels::decode(a,list,r.buffer());return;
+ }
  if(r.mode==Mode::Preview){
   check(r.test&&list.size()==1&&list[0]->size==r.payload,invalid);
   string bytes;
@@ -213,6 +219,9 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
                 ZipPartial* partial,outputFiles::SpaceGuard* space,Transfer extra={}){
  // 缓存已在沙箱解码，后续只按已核对的范围复制明文字节。
  if(extra.results)extra.results->assign(list.size(),Skipped);
+ bool thumbnails=extra.mode==Mode::Thumbnails;
+ if(thumbnails)check(extra.pictures&&test&&!extra.stop.stop_requested()&&enabled&&!worker&&
+                     !list.empty()&&list.size()<=thumbnailPixels::batch&&thumbnailPixels::supported(a),invalid);
  if(!enabled||worker||(a.inner&&extra.mode==Mode::Extract)){
   if(extra.preview)return previewBytes(a,*list.at(0),*extra.preview);
   if(extra.term)return findText(a,list,*extra.term,extra.results->data());
@@ -228,6 +237,7 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
  if(a.tar)for(auto& e:a.files)chars+=e.name.size();
  check(chars<=(32u<<20)&&a.files.size()<=fengzip::zipEntries,invalid);
  U payload=extra.preview?list.at(0)->size:extra.results?list.size():0;
+ if(thumbnails)payload=list.size()*thumbnailPixels::slot;
  if(extra.term)payload+=extra.term->size()*sizeof(wchar_t);
  check(payload<=maxTransfer,invalid);
  auto bytes=Request::bytes(list.size(),a.tar?a.files.size():0,chars,payload);
@@ -239,7 +249,7 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
  if(!test)copyText(r.root,fs::absolute(root).native());
  if(a.key)copyText(r.password,a.key->value);
  r.volumes=unsigned(broker.sources.size());
- r.threads=requestedThreads;r.cp=a.cp;r.size=a.diskSize;r.modified=a.modified.time_since_epoch().count();
+ r.threads=thumbnails?1:requestedThreads;r.cp=a.cp;r.size=a.diskSize;r.modified=a.modified.time_since_epoch().count();
  r.count=list.size();r.files=a.files.size();r.test=test;r.resume=partial!=nullptr;
  r.tar=a.tar;r.chars=chars;r.mode=extra.mode;r.payload=DWORD(payload);
  // 父进程单独保存输出边界，绝不按子进程可改写的长度或指针读取结果。
@@ -262,7 +272,8 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
  }
  bool external=broker.needsEngine();
  decodeSandbox::Profile profile;
- Group group;group.acquire(external?2:1);profile.create();
+ Group group;group.acquire(external?2:1,thumbnails);profile.create();
+ if(thumbnails)check(!extra.stop.stop_requested()&&!external,invalid);
  if(external)broker.prepare(group,list);
  PROCESS_INFORMATION pi{};
  {
@@ -270,9 +281,12 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
   launch(mapping,bytes,pi,partial?partial->marker:nullptr,broker,r,profile.sid);
  }
  Handle process(pi.hProcess),thread(pi.hThread);
+ if(thumbnails)SetPriorityClass(process,BELOW_NORMAL_PRIORITY_CLASS);
  group.start(process,thread,&profile);
+ auto launched=GetTickCount64();
  U initial=doneBytes.load(),reused=partial&&partial->reused?partial->reused->load():0;
  auto report=[&]{
+  if(thumbnails)return;
   doneBytes=initial+r.done.load();workers=r.running.load();
   if(partial&&partial->reused)*partial->reused=reused+r.used.load();
  };
@@ -283,6 +297,7 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
    auto status=WaitForMultipleObjects(2,events,FALSE,20);
    if(status==WAIT_OBJECT_0)break;
    check(status==WAIT_TIMEOUT||status==WAIT_OBJECT_0+1,L"无法读取解码进度。");
+   if(thumbnails)check(!extra.stop.stop_requested()&&GetTickCount64()-launched<8000,invalid);
    r.pause=pausedTask.load();r.stop=cancelTask.load();
    if(!r.pause)report();
    if(cancelTask){
@@ -299,6 +314,7 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
   throw error.empty()?S(L"解码进程意外停止，可能内存不足。请关闭其他任务后重试。"):error;
  }
  if(extra.preview)extra.preview->assign(reinterpret_cast<const char*>(view.tail),view.length);
+ if(thumbnails)extra.pictures->assign(view.tail,view.tail+view.length);
  if(extra.results){
   auto end=view.tail+view.length;
   copy(end-list.size(),end,extra.results->begin());

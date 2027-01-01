@@ -16,7 +16,7 @@ struct Group{
  bool pair=false;
  // 不同启动器可能已经分别在各自的 Windows 作业中，不能再共享同一父作业。
  // 用有名称的独立作业原子占用额度。最后一个句柄关闭时，系统收回额度并清理该任务。
- void acquire(unsigned processes=1){
+ void acquire(unsigned processes=1,bool background=false){
   check(!worker&&(processes==1||processes==2),decodeSandbox::denied);
   decodeSandbox::notice();
   // Windows 7 不支持嵌套作业。两端仍受同一作业的进程数、内存与退出限制。
@@ -34,13 +34,13 @@ struct Group{
     info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_JOB_MEMORY|JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|
                                            JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION|JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
     info.BasicLimitInformation.ActiveProcessLimit=processes;
-    info.JobMemoryLimit=total/count;
+    info.JobMemoryLimit=background?min<U>(total/count,256*mib):total/count;
     check(SetInformationJobObject(task,JobObjectExtendedLimitInformation,&info,sizeof(info)),
           L"系统不允许设置解码内存上限。");
     return;
    }
    // 等待期间不能一直占用盘锁，避免与另一窗口的暂停任务相互等待。
-   check(attempt<60,L"同时解压的任务较多，请等其他任务完成后重试。");
+   check(!background&&attempt<60,L"同时解压的任务较多，请等其他任务完成后重试。");
    checkpoint();Sleep(80);
   }
  }

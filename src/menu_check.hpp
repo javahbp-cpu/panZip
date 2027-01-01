@@ -114,8 +114,11 @@ void testDll(Report& r,const P& lib,string_view dll,const menu::Order& order,boo
   hr=cmd.p->EnumSubCommands(&items.p);
  }
  if(FAILED(hr)){r.add(L"菜单接口",L"COM 错误 "+code(hr),switchTip);return;}
+ menu::Presets presets;menu::readPresets(presets);
+ menu::Layout layout(order,presets);
  unsigned count=0;
- for(auto id:order)if(!(id&menu::hidden)){
+ for(int i=0;i<layout.size;i++){
+  auto id=layout.entries[i];if(id&menu::hidden)continue;
   Com<IExplorerCommand> item;GUID key=menu::clsid,got{};key.Data1+=id;
   if(items.p->Next(1,&item.p,nullptr)!=S_OK||FAILED(item.p->GetCanonicalName(&got))||got!=key){
    r.add(L"菜单命令",L"返回的命令或顺序与设置不符",settingsTip);return;
@@ -200,9 +203,13 @@ Report inspectMenu(const P& dir,const P& source,string_view dll,bool system=true
     if(hasValue(menu::settings,menu::orderKey)&&(RegGetValueW(HKEY_CURRENT_USER,menu::settings,menu::orderKey,RRF_RT_REG_BINARY,nullptr,raw.data(),&n)!=ERROR_SUCCESS||n!=sizeof(raw)||!menu::valid(raw)))
      r.add(L"自定义命令",L"设置无效，已使用默认顺序",L"请在「自定义右键菜单」中恢复默认并保存。");
     if(!hidden.empty())r.add(L"手动隐藏",hidden+L"（可在自定义菜单中恢复）");
+    menu::Presets presets;
+    if(!menu::readPresets(presets))r.add(L"快捷操作",L"设置无效，已跳过快捷操作",L"请重新保存自定义右键菜单。");
+    else if(presets.count)r.add(L"快捷操作",L"已保存 "+to_wstring(presets.count)+L" 项");
    }
    checkPaths(dir,{});
    auto app=dir/L"panZip.exe",lib=shellLibrary(dir);
+   if(!single&&duplicateSingle(app))r.add(L"重复菜单",L"标准菜单和兼容菜单同时存在",settingsTip);
    if(!present(app))r.add(L"菜单程序",L"panZip.exe 缺失、为空或不可读",settingsTip);
    else if(!sameProgram(app,source))r.add(L"菜单程序",L"与当前运行的 EXE 不一致",fileTip);
    else r.add(L"菜单程序",L"panZip.exe 内容一致");

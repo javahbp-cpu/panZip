@@ -1,0 +1,73 @@
+#pragma once
+#include "choice.hpp"
+namespace afterExtract {
+// 仅本次选择生效。保留原包是默认值，分卷、兼容解码和部分提取都不提供回收。
+enum Action:DWORD { Stay=1, Open, Exit, Recycle, RecycleExit };
+inline bool recycle(Action choice){return choice==Recycle||choice==RecycleExit;}
+inline bool shouldExit(Action choice,bool recycled){return choice==Exit||(choice==RecycleExit&&recycled);}
+inline bool allowed(const Archive& a){
+ auto ext=lower(a.file.extension().wstring());
+ return IsWindows8OrGreater()&&a.sourceStamp&&!a.locked&&a.file.is_absolute()&&a.file.native().size()<MAX_PATH&&
+        a.file.root_name().native().size()==2&&GetDriveTypeW(a.file.root_path().c_str())==DRIVE_FIXED&&
+        !menu::part(a.file).number&&((ext==L".zip"&&a.fast&&!a.fromEngine)||
+        (ext==L".7z"&&a.seven)||(ext==L".rar"&&a.rar&&a.rarVolumes.size()==1));
+}
+struct Options{
+ Action choice=Stay;
+ bool canRecycle=false;
+ void setup(IFileDialogCustomize* ui){
+  if(FAILED(ui->AddComboBox(1702)))return;
+  ui->SetControlLabel(1702,L"解压成功后");
+  ui->AddControlItem(1702,Stay,L"解压后保持当前窗口");
+  ui->AddControlItem(1702,Open,L"打开解压位置");
+  ui->AddControlItem(1702,Exit,L"退出 panZip");
+  if(canRecycle){
+   ui->AddControlItem(1702,Recycle,L"将原包移到回收站…");
+   ui->AddControlItem(1702,RecycleExit,L"回收原包并退出…");
+  }
+  ui->SetSelectedControlItem(1702,Stay);
+ }
+ void read(IFileDialogCustomize* ui){
+  DWORD n=0;
+  if(SUCCEEDED(ui->GetSelectedControlItem(1702,&n))&&n>=Stay&&n<=(canRecycle?RecycleExit:Exit))choice=Action(n);
+ }
+};
+inline bool unchanged(const Archive& a){
+ if(!allowed(a))return false;
+ Handle file(fileIdentity::open(a.file));BY_HANDLE_FILE_INFORMATION id{};
+ if(!GetFileInformationByHandle(file,&id)||id.nNumberOfLinks!=1||
+    (id.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_READONLY|FILE_ATTRIBUTE_REPARSE_POINT)))return false;
+ try{return a.sourceStamp->same(fileIdentity::info(file,false));}catch(...){return false;}
+}
+inline void toBin(HWND owner,const Archive& a){
+ // 交给 Windows 回收，失败不降级到 DeleteFile。保留系统的永久删除警告。
+ struct Operation{
+  IFileOperation* op=nullptr;IShellItem* item=nullptr;
+  ~Operation(){if(item)item->Release();if(op)op->Release();}
+ } s;
+ constexpr auto failed=L"回收原包未完成，请检查原文件和回收站。";
+ check(SUCCEEDED(CoCreateInstance(CLSID_FileOperation,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&s.op)))&&
+       SUCCEEDED(s.op->SetOwnerWindow(owner))&&
+       SUCCEEDED(s.op->SetOperationFlags(FOF_ALLOWUNDO|FOFX_RECYCLEONDELETE|FOF_WANTNUKEWARNING))&&
+       SUCCEEDED(SHCreateItemFromParsingName(a.file.c_str(),nullptr,IID_PPV_ARGS(&s.item)))&&
+       SUCCEEDED(s.op->DeleteItem(s.item,nullptr)),failed);
+ check(unchanged(a),L"原包有变化或正在使用，已取消回收。");
+ BOOL stopped=TRUE;
+ check(SUCCEEDED(s.op->PerformOperations())&&SUCCEEDED(s.op->GetAnyOperationsAborted(&stopped))&&!stopped&&
+       !fs::exists(a.file),failed);
+}
+inline bool apply(HWND w,Action choice,const Archive& archive,const P& result){
+ if(result.empty()||choice==Stay)return false;
+ if(choice==Open){
+  auto dir=fs::is_directory(result)?result:result.parent_path();
+  check(fs::is_directory(dir)&&(INT_PTR)ShellExecuteW(w,L"open",dir.c_str(),nullptr,nullptr,SW_SHOW)>32,L"解压已完成，但无法打开保存位置。");
+ }
+ if(recycle(choice)){
+  auto text=nameSafety::visible(archive.file.native())+L"\n\n撤销解压不会还原原包。";
+  if(chooseAction(w,L"解压完成",L"将原压缩包移到回收站？",text.c_str(),
+     {{IDYES,L"移到回收站"},{IDCANCEL,L"保留原包"}})!=IDYES)return false;
+  toBin(w,archive);return true;
+ }
+ return false;
+}
+}

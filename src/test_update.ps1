@@ -25,7 +25,7 @@ try {
  $rc=Join-Path $dir 'old.rc'
  $res=Join-Path $dir 'old.res'
  # 默认模拟上一正式版，Legacy 仍保留仅含中文版本资源的旧程序。
- $oldVersion=if($Legacy){'1.6.0'}elseif($FromVersion){$FromVersion}else{'3.5.7'}
+ $oldVersion=if($Legacy){'1.6.0'}elseif($FromVersion){$FromVersion}else{'3.6.0'}
  if([version]$oldVersion -ge [version](Get-Item -LiteralPath $exePath).VersionInfo.ProductVersion){throw 'The update fixture must be older than the signed EXE'}
  Write-Output "Testing update from $oldVersion to $((Get-Item -LiteralPath $exePath).VersionInfo.ProductVersion)"
  $meta=(Get-Content ../src/app.rc -Raw) -replace '(?s)^.*?1 VERSIONINFO','1 VERSIONINFO'
@@ -35,7 +35,7 @@ try {
   $meta=$meta -replace '(?s)  BLOCK "040904b0".*?  BLOCK "080404b0"', '  BLOCK "080404b0"' -replace '0x409,1200','0x804,1200'
  }
  [IO.File]::WriteAllText($rc,$meta,[Text.UTF8Encoding]::new($false))
- & "$bin/windres.exe" -c 65001 $rc -O coff -o $res
+ & "$bin/windres.exe" -c 65001 -I ../src $rc -O coff -o $res
  if($LASTEXITCODE){throw 'fixture rc'}
  & "$bin/clang++.exe" -std=c++20 -O1 -Wall -Wextra -Wno-missing-field-initializers -municode -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE '-Ilibdeflate-1.27' '-Ibrotli-1.2.1/c/include' '-Ilz4-1.12.0/lib' '-Iyyjson-0.13.0/src' ../src/test_update.cpp codecs-msvcrt.a $res -o $fixture -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lwinhttp -lbcrypt -lcrypt32 -lversion
  if($LASTEXITCODE){throw 'fixture build'}

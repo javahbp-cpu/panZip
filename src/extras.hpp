@@ -3,11 +3,13 @@
 #include "name_safety.hpp"
 #include <wincred.h>
 #include <shlwapi.h>
+#include <versionhelpers.h>
+#include "after_extract.hpp"
 HWND win,listBox,query,progress;
 HINSTANCE appInst;
 S field(HWND w){int n=GetWindowTextLengthW(w);S s(n+1,0);GetWindowTextW(w,s.data(),n+1);s.resize(n);return s;}
 void warning(S s,HWND w=nullptr){MessageBoxW(w?w:win,s.c_str(),L"panZip",MB_OK|MB_ICONWARNING);}
-P pickFolder(S title,P initial={},HWND owner=win,const S& summary={},const P& alternate={}){
+P pickFolder(S title,P initial={},HWND owner=win,const S& summary={},const P& alternate={},afterExtract::Options* after=nullptr){
  IFileOpenDialog* dialog=nullptr;P path;
  if(SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog)))){
   dialog->SetOptions(FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST);dialog->SetTitle(title.c_str());
@@ -15,7 +17,7 @@ P pickFolder(S title,P initial={},HWND owner=win,const S& summary={},const P& al
   if(!summary.empty()&&SUCCEEDED(dialog->QueryInterface(IID_PPV_ARGS(&custom)))){
    custom->AddText(1700,summary.c_str());
    if(!alternate.empty())custom->AddText(1701,(L"选 "+alternate.root_name().wstring().substr(0,1)+L" 盘上的文件夹，可减少系统盘写入。").c_str());
-   custom->Release();
+   if(after)after->setup(custom);
   }
   IShellItem* item=nullptr;
   if(!alternate.empty()&&SUCCEEDED(SHCreateItemFromParsingName(alternate.c_str(),nullptr,IID_PPV_ARGS(&item)))){
@@ -25,14 +27,15 @@ P pickFolder(S title,P initial={},HWND owner=win,const S& summary={},const P& al
   if(SUCCEEDED(dialog->Show(owner))&&SUCCEEDED(dialog->GetResult(&item))){
    PWSTR p=nullptr;if(SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH,&p))){path=p;CoTaskMemFree(p);}item->Release();
   }
+  if(custom){if(after&&!path.empty())after->read(custom);custom->Release();}
   dialog->Release();
  }
  return path;
 }
-vector<P> choose(bool archives,bool multi,HWND owner=win){
+vector<P> choose(bool archives,bool multi,HWND owner=win,LPCWSTR title=nullptr){
  vector<wchar_t> buf(65536);OPENFILENAMEW of{sizeof(of)};of.hwndOwner=owner;of.lpstrFile=buf.data();of.nMaxFile=DWORD(buf.size());
  of.lpstrFilter=archives?L"压缩文件\0*.zip;*.7z;*.rar;*.tar;*.gz;*.tgz;*.bz2;*.xz;*.iso;*.jar;*.cab;*.wim;*.001;*.zip.???;*.7z.???;*.apk;*.zipx;*.zst;*.lzma;*.xpi;*.msi;*.deb;*.rpm;*.txz;*.tbz;*.tbz2;*.tlz;*.lzma;*.arj;*.lzh;*.lha;*.exe;*.dmg;*.cpio;*.vhd;*.vhdx;*.vmdk;*.img;*.udf;*.chm;*.z;*.xar;*.zstd;*.br;*.asar;*.lz4;*.uu;*.uue;*.xxe\0所有文件\0*.*\0":L"所有文件\0*.*\0";
- of.lpstrTitle=archives?L"打开压缩包":L"选择要压缩的文件";
+ of.lpstrTitle=title?title:archives?L"打开压缩包":L"选择要压缩的文件";
  of.Flags=OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR|(multi?OFN_ALLOWMULTISELECT:0);
  vector<P> v;
  if(GetOpenFileNameW(&of)){
@@ -250,9 +253,7 @@ inline void appendPreviewLines(S& dest,wstring_view text){
 void preview(const Archive& ar,const Entry& e,Preview& p){
  ArchiveLock source(ar);
  S ext=lower(P(e.name).extension().wstring());
- static const set<S> images={L".jpg",L".jpeg",L".png",L".bmp",L".gif",L".tif",L".tiff"};
-
- bool pic=images.contains(ext);
+ bool pic=thumbnailPixels::picture(e.name);
  check(!e.dir&&(!e.enc||ar.key)&&(pic||textFile(ext)),L"请选择图片或文本。加密内容请先通过工具菜单输入密码。");
  check(e.size<=(pic?32ull:2ull)*1024*1024,L"文件过大，请解压后查看。");
  // 加密内容只在内存中预览，正常关闭、取消及解码异常时释放明文缓冲。

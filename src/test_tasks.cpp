@@ -161,7 +161,7 @@ void testUpdateDownload(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.6.0"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.7.0"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -304,6 +304,13 @@ void testShellSync(const P& root){
  }
  shell::switchSingle(dir,false);flags(true,true);
  check(!shell::hasKey(shell::singleKeys[0])&&!shell::hasKey(shell::singleKeys[1]),L"switch back");
+ shell::writeSingle(dir/L"panZip.exe");
+ diagnose(L"标准菜单和兼容菜单同时存在");
+ shell::put(shell::singleKeys[1],L"Owner",L"other");
+ check(sync()&&!sync()&&!shell::hasKey(shell::singleKeys[0])&&shell::get(shell::singleKeys[1],L"Owner")==L"other",
+       L"repair duplicate once, keep unrelated static menu");
+ shell::put(shell::singleKeys[1],L"Owner",shell::singleOwner);
+ check(sync()&&!shell::hasKey(shell::singleKeys[1]),L"repair remaining duplicate directory menu");
  check(shell::remove(dir),L"reset isolated first launch");flags(false,true);
  cout<<"Menu checks, missing registration, EXE, DLL, icon, hidden state, compatibility mode PASS"<<endl;
  auto order=menu::defaults();order[1]|=menu::hidden;swap(order[0],order[4]);
@@ -387,6 +394,9 @@ void testShellSync(const P& root){
 void testAssociations(const P& root){
  using namespace associations;
  P app=root/L"中文 & spaces/panZip.exe",moved=root/L"new location/便携.exe";
+ auto message=report(app,[&](S ext){return ext==L".zip"?app.native():ext==L".7z"?moved.native():S{};});
+ check(message==L"用这份 panZip 打开  ZIP    其他程序或版本  7Z    未查到默认程序  RAR",L"association result by path");
+ watch();check(!returned(WA_ACTIVE)&&!returned(WA_INACTIVE)&&returned(WA_ACTIVE)&&!returned(WA_ACTIVE),L"refresh on return once");
  {
   TestRegistry firstLaunch;
   check(!takeOffer(app,false)&&!takeOffer(integration::folder()/L"panZip.exe",true),
@@ -556,6 +566,7 @@ void testDragOut(HWND w,const P& root){
  FORMATETC format{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};
  // 通过真实 Shell 文件夹的 IDropTarget 验证松手交付，不移动系统鼠标。
  auto dest=root/L"drag target";fs::create_directory(dest);
+ auto dropMode=GetWindowLongW(w,GWL_EXSTYLE)&WS_EX_ACCEPTFILES;
  for(int i=0;i<5;i++){
   dragOut::start(current,{0},{0},[&](IDataObject* data,IDropSource* source,DWORD allowed,DWORD* effect)->HRESULT{
    check(allowed==DROPEFFECT_COPY&&busy&&task.joinable(),L"copy only");
@@ -608,6 +619,7 @@ void testDragOut(HWND w,const P& root){
    return DRAGDROP_S_DROP;
   });
   waitFinish();
+  check((GetWindowLongW(w,GWL_EXSTYLE)&WS_EX_ACCEPTFILES)==dropMode,L"restore original drop mode");
   check(status.find(i<3?L"已取消拖出":L"拖出完成")!=S::npos&&!fs::exists(copy),L"drag delivery and cleanup");
  }
  ifstream output(dest/file.filename(),ios::binary);
@@ -957,6 +969,8 @@ void testHelpBook(){
  appearance::dark=initial;
  cout<<"Help topics, search, license, narrow reflow and both themes PASS"<<endl;
 }
+#include "test_thumbnails.hpp"
+#include "test_workflow.hpp"
 void testLazyList(const vector<P>& files){
  testHelpBook();
  WNDCLASSW wc{};wc.hInstance=appInst;wc.lpfnWndProc=proc;wc.lpszClassName=L"panZipTest";
@@ -1027,6 +1041,13 @@ void testLazyList(const vector<P>& files){
  SendMessageW(w,WM_TIMER,1,0);
  check(status.find(L"/s")==S::npos&&transferSpeed.baseline==500&&started==original,L"resume excludes reused bytes");
  check(transferSpeed.sample(transferSpeed.since+1000,1700,false)==1200,L"speed after queue");
+ doneBytes=3999;
+ for(auto stage:{L"正在写入 Windows 来源标记…",L"正在保存解压结果…",L"正在扫描解压文件…"}){
+  outputFiles::PhaseGuard guard;outputFiles::phase=stage;
+  SendMessageW(w,WM_TIMER,1,0);
+  check(status.starts_with(stage)&&status.find(L"99%")==S::npos,L"completion phase replaces percentage");
+ }
+ check(!outputFiles::phase,L"restore completion phase");
  busy=false;resumable=false;savedProgress.reusedBytes=0;workers=0;totalBytes=doneBytes=0;
  for(auto& file:files){
   load(file);
@@ -1051,6 +1072,8 @@ void testLazyList(const vector<P>& files){
   SetWindowTextW(query,L"no-such-file");check(!ListView_GetItemCount(listBox),L"filter");
   command(CLEAR);check(!current&&visible.empty()&&visible.capacity()==0&&iconCache.empty()&&GetWindowTextLengthW(query)==0,L"home again");
  }
+ testDropIn(w,files.front().parent_path());
+ testThumbnails(w,files.front().parent_path());
  testFolderView(w);
  testListActions(w,files.front().parent_path());
  testDragOut(w,files.front().parent_path());
@@ -1082,6 +1105,20 @@ void testExplorerJobs(const P& root){
  for(auto [arg,ext]:vector<pair<S,S>>{{L"/zip",L".zip"},{L"/7z",L".7z"},{L"/targz",L".tar.gz"}}){
   run(arg,src);
   unpack(inspect(dir/(L"月报"+ext)),{},true);
+ }
+ {
+  menu::Presets saved;saved.count=2;
+  auto backup=dir/L"归档";fs::create_directory(backup);
+  auto& save=saved.data[0];wcscpy(save.title,L"备份报表");
+  save.location=menu::Chosen;save.position=0;save.verify=1;
+  check(backup.native().size()<size(save.folder),L"preset target length");
+  wcscpy(save.folder,backup.c_str());
+  auto& expand=saved.data[1];wcscpy(expand.title,L"解压到同名目录");
+  expand.action=menu::Folder;expand.position=1;
+  check(menu::writePresets(saved),L"save shell shortcuts");
+  run(menu::argument(saved.revision,0),src);
+  run(menu::argument(saved.revision,1),backup/L"月报.zip");
+  check(fs::file_size(backup/L"月报/月报.csv")==3,L"shell shortcuts open no main window");
  }
  for(S arg:{L"/here",L"/folder",L"/unpack"}){
   auto out=dir/arg.substr(1);fs::create_directory(out);
@@ -1119,6 +1156,8 @@ void testExplorerJobs(const P& root){
  cancelTask=shellTask=false;win=statusLine=progress=nullptr;
  cout<<"Explorer quick pack, extract, cancel and automatic exit PASS"<<endl;
 }
+#include "test_pack_options.hpp"
+#include "test_presets.hpp"
 void testPacking(const P& root){
  namespace p=packing;
  TestRegistry registry;
@@ -1196,7 +1235,9 @@ void testPacking(const P& root){
  ListView_SetCheckState(editor.list,0,FALSE);editor.command(menuEditor::Down);
  check(editor.order[1]==(menu::Open|menu::hidden)&&editor.selected()==1,L"move hidden");
  editor.command(menuEditor::Up);editor.command(menuEditor::Reset);editor.read();
- check(editor.order==menu::defaults(),L"reset order");DestroyWindow(w);
+ check(editor.order==menu::defaults(),L"reset order");
+ testPresets(editor,files,root);
+ DestroyWindow(w);
  cout<<"Compression dialog, preferences, separate archives, ZIP/7Z volumes and menu editor PASS"<<endl;
 }
 void writeTestEntries(const P& path,const vector<pair<string,string>>& entries);
@@ -1921,6 +1962,7 @@ void testPopup(){
  check(o.text().find(L"0x80070005")!=S::npos,L"invocation HRESULT");
 }
 int wmain(int argc,wchar_t** argv){
+ if(argc==4&&S(argv[1])==L"--decode-worker")return wWinMain(GetModuleHandleW(nullptr),nullptr,nullptr,SW_HIDE);
  if(argc>1&&S(argv[1])==L"--sandbox-probe")return sandboxTest::probe(argc,argv);
  if(argc==2&&S(argv[1]).starts_with(L"--popup-"))return popupChild(S(argv[1])==L"--popup-yes");
  namespace t=extraction;
@@ -1939,6 +1981,7 @@ int wmain(int argc,wchar_t** argv){
    check(RegisterClassW(&wc),L"list window class");
    auto w=CreateWindowW(wc.lpszClassName,L"panZip",WS_OVERLAPPEDWINDOW,0,0,900,600,nullptr,nullptr,appInst,nullptr);
    check(w&&!IsWindowVisible(w),L"hidden list");
+   testThumbnails(w,stage.path);
    testFolderView(w);
    testListActions(w,stage.path);
    auto dir=stage.path/L"entries";fs::create_directory(dir);
@@ -1958,6 +2001,7 @@ int wmain(int argc,wchar_t** argv){
   cout<<"Linked yyjson 0.13.0 and LZ4 1.12.0 PASS"<<endl;
   testLogo();
   testAssociations(stage.path);
+  testChecksums(stage.path);testCompletion(stage.path);testEncryptedConflicts(stage.path);
   testPopup();
   testUpdateDownload();testEvidence();
   testShellSync(stage.path);
@@ -1977,6 +2021,7 @@ int wmain(int argc,wchar_t** argv){
   }
   testExplorerJobs(stage.path);
   testPacking(stage.path);
+  testPackOptions(stage.path);
   testNestedDrag(stage.path);
   testExactArchiveNames(stage.path);
   testImplicitFolders(stage.path);
