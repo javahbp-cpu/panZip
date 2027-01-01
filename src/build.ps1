@@ -43,7 +43,7 @@ Set-Content -LiteralPath 'licenses.txt' -Value $licenses -Encoding utf8NoBOM
 $helpText=Get-Content -LiteralPath '../使用说明.txt' -Raw -Encoding utf8
 $gpl=Get-Content -LiteralPath '../LICENSE' -Raw -Encoding utf8
 Set-Content -LiteralPath 'help.txt' -Value ($helpText+"`n【GNU GPL v3】`n`n"+$gpl) -NoNewline -Encoding utf8NoBOM
-& "$bin/clang++.exe" -std=c++20 @sections -O2 -Wall -Wextra -Wno-missing-field-initializers -shared -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE ../src/shell.cpp ../src/shell.def -o panZipShell.dll -ladvapi32 -lole32 -luuid -lshlwapi '-Wl,--strip-all'
+& "$bin/clang++.exe" -std=c++20 @sections -Oz -Wall -Wextra -Wno-missing-field-initializers -shared -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE ../src/shell.cpp ../src/shell.def -o panZipShell.dll -ladvapi32 -lole32 -luuid -lshlwapi '-Wl,--strip-all'
 if($LASTEXITCODE){throw "Explorer extension build failed"}
 & "$bin/clang.exe" -O2 -static @includes ../src/pack_resources.c codecs-msvcrt.a -o resource-pack.exe
 if($LASTEXITCODE){throw 'Resource compressor build failed'}
@@ -66,8 +66,8 @@ $dib=[byte[]]::new(40+256*256*4+256*32)
 [Buffer]::BlockCopy([int[]]@(40,256,512,0x00200001),0,$dib,0,16)
 [Buffer]::BlockCopy($raw,54,$dib,40,256*256*4)
 [IO.File]::WriteAllBytes((Join-Path $PWD.Path 'startup.dib'),$dib)
-foreach($file in 'panZipShell.dll','startup.dib','help.txt'){
- & ./resource-pack.exe $file "$file.deflate"
+foreach($file in '7zip-26.06-norar/Lang/zh-cn.txt','7zip-26.06-norar/Lang/zh-tw.txt','panZipShell.dll','startup.dib','help.txt'){
+ & ./resource-pack.exe $file "$([IO.Path]::GetFileName($file)).deflate"
  if($LASTEXITCODE){throw "Cannot compress component $file"}
 }
 # 兼容引擎的两个前端共用一份字典。普通启动和右键菜单不需要加载它们。

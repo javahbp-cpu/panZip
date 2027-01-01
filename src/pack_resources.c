@@ -13,7 +13,7 @@ int main(int argc,char** argv){
  uint32_t size=(uint32_t)length;
  unsigned char* data=malloc(size);
  if(!data||fread(data,1,size,in)!=size||fclose(in))return 1;
- struct libdeflate_compressor* enc=libdeflate_alloc_compressor(10);
+ struct libdeflate_compressor* enc=libdeflate_alloc_compressor(12);
  if(!enc)return 1;
  size_t bound=libdeflate_deflate_compress_bound(enc,size);
  unsigned char* packed=malloc(bound);

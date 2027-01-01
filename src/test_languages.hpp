@@ -2,6 +2,17 @@
 void testLanguages(HWND window){
  using i18n::Language;
  TestRegistry isolated;
+ auto invalid=[](auto parse){
+  try{parse();}catch(const S&){return;}
+  check(false,L"invalid language resource accepted");
+ };
+ invalid([]{i18n::readIndex(wstring_view(L"a\0a\0",4));});
+ invalid([]{i18n::readCatalog(L"unfinished",1);});
+ invalid([]{i18n::readCatalog(S(L"a\0\0",3),2);});
+ invalid([]{i18n::readCatalog(S(L"a\0",2),2);});
+ invalid([]{i18n::readCatalog(S(L"a\0b\0",4),1);});
+ LPCWSTR retained=nullptr;
+ S previous;
  check(i18n::preference()==Language::Auto&&i18n::systemLanguage(0x0804)==Language::Simplified&&
        i18n::systemLanguage(0x1004)==Language::Simplified&&i18n::systemLanguage(0x0404)==Language::Traditional&&
        i18n::systemLanguage(0x0c04)==Language::Traditional&&i18n::systemLanguage(0x1404)==Language::Traditional&&
@@ -21,6 +32,8 @@ void testLanguages(HWND window){
  SetWindowTextW(query,L"密码");
  for(unsigned n=1;n<size(i18n::names);n++){
   command(LANG_BASE+n);
+  if(retained)check(previous==retained,L"previous translation pointer remains valid");
+  if(n==2){retained=i18n::lookup(L"打开");check(retained!=nullptr,L"translation missing");previous=retained;}
   check(i18n::current()==Language(n)&&i18n::preference()==Language(n),L"language persistence");
   check(integration::get(integration::classes+L"panZip.Archive.rar")==associations::typeName(L".rar")&&integration::get(zip)==L"My ZIP"&&integration::get(choice,L"ProgId")==L"Other.App",L"retain user file associations");
   auto dc=GetDC(window);auto old=SelectObject(dc,body);

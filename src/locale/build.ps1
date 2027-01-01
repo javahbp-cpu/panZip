@@ -4,6 +4,7 @@ $utf8=[Text.UTF8Encoding]::new($false)
 $catalog=Get-Content -LiteralPath "$PSScriptRoot/messages.json" -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
 if(($catalog.languages -join ',') -cne 'zh-CN,zh-TW,en,ja,ko,de,fr,es,pt-BR,ru'){throw 'Unexpected language order'}
 $keys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+[void]$keys.Add('@help')
 foreach($row in $catalog.messages){
  if(!$keys.Add($row[0])){throw "Duplicate key: $($row[0])"}
  foreach($text in $row){
@@ -14,16 +15,17 @@ foreach($row in $catalog.messages){
   }
  }
 }
-$generated=foreach($lang in 'zh-TW','en','ja','ko','de','fr','es','pt-BR','ru'){
+# 221 只存一份原文索引，222 至 230 按完全相同的行序存译文。
+$generated=foreach($lang in $catalog.languages){
  $index=[Array]::IndexOf($catalog.languages,$lang)
- if($index -lt 1){throw "Unknown language: $lang"}
  $lines=[Text.StringBuilder]::new()
  foreach($row in $catalog.messages){
-  if($row.Count -ne $catalog.languages.Count -or !$row[$index] -or !$row[0]){throw "Missing $lang translation for $($row[0])"}
-  [void]$lines.Append($row[0]).Append([char]0).Append($row[$index]).Append([char]0)
+  if($row.Count -ne $catalog.languages.Count -or !$row[$index]){throw "Missing $lang translation for $($row[0])"}
+  [void]$lines.Append($row[$index]).Append([char]0)
  }
- $guide=Get-Content -LiteralPath "$PSScriptRoot/help/$lang.txt" -Raw -Encoding utf8
- [void]$lines.Append('@help').Append([char]0).Append($guide).Append([char]0)
+ $guide=if(!$index){'@help'}else{Get-Content -LiteralPath "$PSScriptRoot/help/$lang.txt" -Raw -Encoding utf8}
+ if(!$guide -or $guide.Contains([char]0)){throw "Invalid guide for $lang"}
+ [void]$lines.Append($guide).Append([char]0)
  [IO.File]::WriteAllText((Join-Path $PWD.Path 'locale.bin'),$lines.ToString(),$utf8)
  & ./resource-pack.exe locale.bin "locale-$lang.deflate"
  if($LASTEXITCODE){throw "Cannot compress $lang"}

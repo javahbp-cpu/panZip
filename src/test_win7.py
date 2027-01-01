@@ -1,6 +1,7 @@
 """Compare the shipped binaries' imports against the Windows 7 export list."""
 import ctypes as c
 import hashlib
+import json
 import struct
 import zlib
 import os
@@ -87,7 +88,13 @@ try:
     assert data.endswith(b'\n') and b'\r' not in data and 1 <= len(changes) <= 3
     assert all(s.strip() == s and 0 < len(s.encode('utf-16le')) <= 72 and '|' not in s for s in changes)
     print('Embedded release notes and version PASS')
-    for ident, file in zip([210, 201, 201, 202, 204, 208, 212], [*payloads, build/'help.txt', None]):
+    catalog = json.loads((base/'src/locale/messages.json').read_bytes())
+    languages = catalog['languages']
+    assert len(languages) == 10
+    resources = list(zip([210, 201, 201, 202, 204, 208, 212], [*payloads, build/'help.txt', None]))
+    resources += [(205, build/'7zip-26.06-norar/Lang/zh-cn.txt'), (206, build/'7zip-26.06-norar/Lang/zh-tw.txt')]
+    resources += [(221+i, None) for i in range(len(languages))]
+    for ident, file in resources:
         resource = ptr(k.FindResourceW(module, ptr(ident), ptr(10)))
         assert resource.value, (file, c.get_last_error())
         length = k.SizeofResource(module, resource)
@@ -108,8 +115,14 @@ try:
         assert len(data) == size and zlib.crc32(data) == crc, ident
         if ident == 212:
             assert struct.unpack_from('<IiiHHI', data) == (40, 256, 512, 1, 32, 0)
+        elif ident >= 221:
+            i = ident - 221
+            guide = (base/'src/locale/help'/f'{languages[i]}.txt').read_bytes() if i else b'@help'
+            expected = [row[i].encode('utf8') for row in catalog['messages']]
+            assert data == b'\0'.join(expected + [guide, b'']), languages[i]
         else:
             assert data == file.read_bytes(), file
+    print('Shared keys, translations and help for all 10 languages PASS')
 finally:
     k.FreeLibrary(module)
 assert (base/'src/manifest.xml').read_bytes() in binary

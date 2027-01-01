@@ -71,7 +71,7 @@ struct EngineFiles{
     static constexpr const wchar_t* names[]={L"7z.exe",L"7z.dll",L"7zG.exe",L"7z.sfx",L"Lang/zh-cn.txt",L"Lang/zh-tw.txt",L"License.txt"};
     string decoded;
     string_view bytes;
-    if(id<=204){decoded=decodeResource(id);bytes=decoded;}
+    if(id<=206){decoded=decodeResource(id);bytes=decoded;}
     else bytes=rawResource(id);
     ofstream out(engineDir/names[id-201],ios::binary);out.write(bytes.data(),bytes.size());out.close();
     check(out.good(),L"临时目录写入失败，请检查磁盘空间和权限。");
@@ -86,8 +86,11 @@ struct EngineFiles{
 #ifndef CORE_TEST
 namespace i18n {
 inline void load(Language lang){
- if(lang!=Language::Simplified&&catalogs[DWORD(lang)].empty())
-  prepare(lang,decode(decodeResource(220+int(lang))));
+ if(lang==Language::Simplified)return;
+ auto& table=catalogs[DWORD(lang)];
+ if(!table.text.empty())return;
+ if(keys.empty())keys=readIndex(decode(decodeResource(221)));
+ table=readCatalog(decode(decodeResource(220+int(lang))),keys.size());
 }
 inline void selectLanguage(Language pref,bool persist){
  auto lang=resolve(pref);load(lang);
@@ -95,12 +98,19 @@ inline void selectLanguage(Language pref,bool persist){
  active.store(lang);
 }
 }
+// 窗口和设置代码优先减小体积，解码和写盘路径保留原有速度优化。
+#ifdef __clang__
+#pragma clang attribute push(__attribute__((minsize)), apply_to=function)
+#endif
 #include "shell_install.hpp"
 #include "update.hpp"
 #include "shell_sync.hpp"
 #include "menu_check.hpp"
 #include "resume.hpp"
 #include "window.hpp"
+#ifdef __clang__
+#pragma clang attribute pop
+#endif
 #endif
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
  // 未安装 KB2533623 的 Windows 7 不导出 SetDefaultDllDirectories。
