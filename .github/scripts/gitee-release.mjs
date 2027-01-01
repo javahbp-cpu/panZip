@@ -88,7 +88,7 @@ function releaseBody(release, files) {
 async function request(url, options = {}, allowMissing = false) {
   const write = !!options.method;
   // 跨境上传可能超过普通 API 的时限。超时后仍由下次运行先核对附件。
-  const timeout = options.body instanceof FormData ? 300000 : 90000;
+  const timeout = options.body instanceof FormData ? 12 * 60_000 : 90_000;
   for (let attempt = 0; ; attempt++) {
     let response;
     let reason = '网络错误';
