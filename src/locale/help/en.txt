@@ -15,6 +15,9 @@ Press Ctrl + E and choose a destination. This extracts the whole archive, even w
 Undo an extraction
 Press Ctrl + Z and check the destination before confirming. Undo permanently deletes the new files that have not changed since extraction. It cannot bring the original archive back from the Recycle Bin.
 
+More extraction options → Extract nested archives…
+Continues while each archive contains only one ZIP, 7Z or RAR. Stops at other content and keeps the original archive.
+
 【Compression】
 Create an archive
 Press Ctrl + N, select the files and choose a format and destination. To make a separate archive for each item, select the option to compress separately.

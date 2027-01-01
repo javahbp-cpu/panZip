@@ -3,6 +3,9 @@
 #include "main.cpp"
 #include <iostream>
 #include "test_registry.hpp"
+#include "test_password_match.hpp"
+#include "test_drag_target.hpp"
+#include "test_nested_extract.hpp"
 #include "test_names.hpp"
 #include "test_space.hpp"
 #include "test_network.hpp"
@@ -162,7 +165,7 @@ void testUpdateDownload(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.9.0"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.10.0"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -1880,8 +1883,43 @@ void testExtraction(const P& root){
   suggested=root;summary(sample,{1},&suggested);check(suggested.empty(),L"only selected bytes count");
   sample.locked=true;suggested=root;summary(sample,{},&suggested);check(suggested.empty(),L"unknown output size");
  }
+ check(extraction::runningPercent(0,0)==0&&extraction::runningPercent(50,100)==50&&
+       extraction::runningPercent(100,100)==99&&extraction::runningPercent(500,100)==99,L"progress cannot complete during work");
  auto simple=unpack(a,out);
  check(fs::exists(simple/L"清单.txt")&&!fs::exists(simple/L"资料"),L"collapse");
+ {
+  vector<int> selection;
+  extractionUI::Plan plan;
+  extractionUI::summary(a,selection,nullptr,&plan);
+  check(plan.top==L"资料"&&plan.folder&&!plan.wrapped,L"preview smart root");
+  extractionUI::Review view{a,selection,plan,simple,true};
+  HWND dialog=CreateDialogParamW(appInst,MAKEINTRESOURCEW(160),nullptr,extractionUI::reviewProc,(LPARAM)&view);
+  check(dialog&&!IsWindowVisible(dialog)&&field(GetDlgItem(dialog,IDOK))==L"保留两份"&&
+        !(GetWindowLongW(GetDlgItem(dialog,IDNO),GWL_STYLE)&WS_VISIBLE)&&TreeView_GetCount(GetDlgItem(dialog,2111))==2,
+        L"preview before extraction: collapse repeated directories and never merge existing ones");
+  DestroyWindow(dialog);
+  Archive many;many.file=root/L"多项.zip";
+  for(int i=0;i<1600;i++)many.files.emplace_back().name=to_wstring(i)+L".txt";
+  extractionUI::summary(many,selection,nullptr,&plan);
+  check(plan.top==L"多项"&&plan.wrapped&&plan.folder,L"multiple top items");
+  extractionUI::Review largeView{many,selection,plan,out/plan.top,false};
+  dialog=CreateDialogParamW(appInst,MAKEINTRESOURCEW(160),nullptr,extractionUI::reviewProc,(LPARAM)&largeView);
+  check(dialog&&TreeView_GetCount(GetDlgItem(dialog,2111))==int(extractionUI::Review::maxNodes)&&
+        !field(GetDlgItem(dialog,2113)).empty(),L"bounded destination tree");
+  DestroyWindow(dialog);
+  selection={42};
+  extractionUI::summary(many,selection,nullptr,&plan);
+  check(plan.top==L"42.txt"&&!plan.folder&&!plan.wrapped&&extractionUI::review(nullptr,many,selection,out,plan,false)==IDOK,
+        L"selected file only, no redundant prompt");
+  check(!extractionUI::writeDenied(out)&&!extractionUI::writeDenied(LR"(\\server\share)"),L"local permission check skips network drives");
+  many.files[0].name=many.files[1].name=L"copy.txt";
+  extractionUI::summary(many,{0,1},nullptr,&plan);
+  check(plan.folder&&plan.wrapped&&plan.top==L"多项",L"two numbered files need a wrapper");
+  many.files[0].name=L"..\\outside.txt";
+  extractionUI::summary(many,{0},nullptr,&plan);
+  check(plan.top.empty(),L"never probe unsafe names");
+  cout<<"Destination preview, conflicts, bounded tree and progress PASS"<<endl;
+ }
  auto folder=unpack(a,out,false,{},false,false,{},menu::Folder);
  check(fs::exists(folder/L"资料/资料/资料/清单.txt"),L"preserve explicit folder");
  resumeZip::Progress progress;
@@ -2004,7 +2042,7 @@ int wmain(int argc,wchar_t** argv){
  try{
   appInst=GetModuleHandleW(nullptr);
   OleInitialize(nullptr);
-  INITCOMMONCONTROLSEX classes{sizeof(classes),ICC_LISTVIEW_CLASSES|ICC_PROGRESS_CLASS};
+  INITCOMMONCONTROLSEX classes{sizeof(classes),ICC_LISTVIEW_CLASSES|ICC_TREEVIEW_CLASSES|ICC_PROGRESS_CLASS};
   InitCommonControlsEx(&classes);
   dpi=screenDpi();home=fs::current_path();engineDir=home/L"7zip-26.06-norar";
   Stage stage(home);localData::storage()=stage.path/L"state";
@@ -2027,6 +2065,7 @@ int wmain(int argc,wchar_t** argv){
    return 0;
   }
   sandboxTest::run(stage.path);sandboxTest::content(stage.path);
+  testPasswordMatch();testNestedExtract(stage.path);
   testNames(stage.path);testSpaceGuard();testNetworkPaths();
   check(decodeJob::budget(512ull<<20)==(512ull<<20)&&decodeJob::budget(48ull<<30)==(4ull<<30),L"job memory bounds");
   static_assert(LIBDEFLATE_VERSION_MAJOR==1&&LIBDEFLATE_VERSION_MINOR==27);
@@ -2058,6 +2097,7 @@ int wmain(int argc,wchar_t** argv){
   testPacking(stage.path);
   testPackOptions(stage.path);
   testEncodingPreview(stage.path);
+  testDragTarget(stage.path);
   testNestedDrag(stage.path);
   testExactArchiveNames(stage.path);
   testImplicitFolders(stage.path);

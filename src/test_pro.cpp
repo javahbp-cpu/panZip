@@ -237,7 +237,7 @@ void testRarPassword(const P& dir){
     check(rejected,L"wrong directory key");
    }
    int requests=0;
-   requestArchiveKey=[&]{++requests;return key;};
+   requestArchiveKey=[&](const P&){++requests;return key;};
    auto out=unpack(locked,dir/(S(version)+suffix));
    requestArchiveKey={};
    check(requests==1,L"prompt only once");
@@ -277,7 +277,7 @@ void testRarPassword(const P& dir){
  try{unpack(combined,{},true);}catch(const S&){changed=true;}
  check(changed,L"stale RAR part");
  auto data=inspect(base/L"rar5-psw.rar");
- requestArchiveKey=[]{return Key{};};
+ requestArchiveKey=[](const P&){return Key{};};
  bool cancelled=false;
  try{unpack(data,dir/L"skip-locked");}catch(const S& msg){cancelled=msg==L"操作已取消";}
  requestArchiveKey={};

@@ -15,8 +15,9 @@ inline bool allowed(const Archive& a){
 }
 struct Options{
  Action choice=Stay;
- bool canRecycle=false;
+ bool canRecycle=false,canPreview=false,preview=false;
  void setup(IFileDialogCustomize* ui){
+  if(canPreview)ui->AddCheckButton(1703,tr(L"解压前预览目录"),preview);
   if(FAILED(ui->AddComboBox(1702)))return;
   ui->SetControlLabel(1702,tr(L"解压成功后"));
   ui->AddControlItem(1702,Stay,tr(L"解压后保持当前窗口"));
@@ -26,9 +27,11 @@ struct Options{
    ui->AddControlItem(1702,Recycle,tr(L"将原包移到回收站…"));
    ui->AddControlItem(1702,RecycleExit,tr(L"回收原包并退出…"));
   }
-  ui->SetSelectedControlItem(1702,Stay);
+  ui->SetSelectedControlItem(1702,choice);
  }
  void read(IFileDialogCustomize* ui){
+  BOOL checked=FALSE;
+  if(canPreview&&SUCCEEDED(ui->GetCheckButtonState(1703,&checked)))preview=checked;
   DWORD n=0;
   if(SUCCEEDED(ui->GetSelectedControlItem(1702,&n))&&n>=Stay&&n<=(canRecycle?RecycleExit:Exit))choice=Action(n);
  }

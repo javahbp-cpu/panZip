@@ -1,7 +1,44 @@
 #pragma once
+#include "drag_target.hpp"
 namespace dragOut {
 enum class State{Idle,Dragging,Preparing,Copying,Cleaning};
 inline State state=State::Idle; // 只在窗口线程访问。
+inline dragTarget::Hover* active=nullptr;
+// 拖到另一块屏幕时主窗口可能被遮住。只在位置已核实时显示路径，不抢焦点或接收拖放。
+struct PathTip{
+ HWND window{};
+ TOOLINFOW tool{sizeof(tool)};
+ S text;
+ void hide(){
+  if(window)DestroyWindow(window);
+  window=nullptr;text.clear();
+ }
+ void show(HWND owner,const S& label){
+  if(label.empty()){hide();return;}
+  if(!window){
+   window=CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TRANSPARENT,TOOLTIPS_CLASSW,nullptr,
+     WS_POPUP|TTS_NOPREFIX|TTS_ALWAYSTIP,0,0,0,0,owner,nullptr,appInst,nullptr);
+   if(!window)return;
+   tool.hwnd=owner;tool.uFlags=TTF_TRACK|TTF_ABSOLUTE|TTF_TRANSPARENT;tool.uId=1;
+   text=label;tool.lpszText=text.data();
+   if(!SendMessageW(window,TTM_ADDTOOLW,0,(LPARAM)&tool)){hide();return;}
+   SendMessageW(window,TTM_SETMAXTIPWIDTH,0,appearance::scale(owner,450));
+  }else if(text!=label){
+   text=label;tool.lpszText=text.data();
+   SendMessageW(window,TTM_UPDATETIPTEXTW,0,(LPARAM)&tool);
+  }
+  POINT point{};
+  if(!GetCursorPos(&point)){hide();return;}
+  auto offset=appearance::scale(owner,24);
+  SendMessageW(window,TTM_TRACKPOSITION,0,MAKELPARAM(point.x+offset,point.y+offset));
+  SendMessageW(window,TTM_TRACKACTIVATE,TRUE,(LPARAM)&tool);
+ }
+};
+inline PathTip tip;
+inline S hoverPath(){
+ try{if(active&&state==State::Dragging)return active->update();}catch(...){}
+ return {};
+}
 
 // 文件与 PIDL 都归工作线程。同步交给窗口线程做 OLE 拖放，返回后再清理临时目录。
 struct Items{
@@ -24,8 +61,7 @@ struct Items{
   }
  }
 };
-template<class Deliver>
-bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids,Deliver deliver,shared_ptr<Stage>* retain=nullptr){
+inline vector<P> collect(const Archive& a,const vector<int>& selected,const vector<int>& ids,const P& stage,P& folder){
  check(!selected.empty()&&!ids.empty(),tr(L"没有可拖出的文件。"));
  // 同一目录的选项需要一个确定的解压基准目录。不能靠路径是否存在猜测，
  // 否则选中 docs 时可能交给资源管理器的却是 docs\docs。
@@ -33,10 +69,8 @@ bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids
  bool together=all_of(selected.begin(),selected.end(),[&](int i){
   checkpoint();return P(a.files.at(i).name).parent_path()==parent;
  });
- auto stage=make_shared<Stage>(fs::temp_directory_path(),0,true);
- P root=unpack(a,stage->path,false,ids,false,false,{},together?menu::Here:menu::Smart);
+ P root=unpack(a,stage,false,ids,false,false,{},together?menu::Here:menu::Smart);
  workers=0;
- P folder;
  vector<P> candidates;
  if(together){
   folder=parent.empty()?root:root/parent;
@@ -63,6 +97,26 @@ bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids
   // 不同父目录的条目以整棵选中树交给 Shell，保留相对路径。
   folder=root.parent_path();candidates.push_back(root);
  }
+ return candidates;
+}
+inline P direct(const Archive& a,const vector<int>& selected,const vector<int>& ids,const dragTarget::Destination& dest){
+ checkpoint();
+ dragTarget::Directory directory;
+ auto changed=tr(L"目标文件夹已变化，请重新拖放。");
+ try{check(dest.id.file&&dest.id.same(directory.lock(dest.path)),changed);}
+ catch(const S&){throw S(changed);}
+ // 与 Shell 交付共用选中树。只在目标卷暂存，最终移动而不再拷贝整份文件。
+ Stage stage(dest.path);P folder;
+ auto files=collect(a,selected,ids,stage.path,folder);
+ for(auto& file:files){
+  checkpoint();outputFiles::save(a,file,dest.path/file.filename(),{});
+ }
+ return dest.path;
+}
+template<class Deliver>
+bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids,Deliver deliver,shared_ptr<Stage>* retain=nullptr){
+ auto stage=make_shared<Stage>(fs::temp_directory_path(),0,true);P folder;
+ auto candidates=collect(a,selected,ids,stage->path,folder);
  check(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),tr(L"无法准备拖出的文件。"));
  struct ComScope{~ComScope(){CoUninitialize();}} comScope;
  Items items;items.load(folder,candidates);
@@ -79,12 +133,21 @@ struct Transfer{
  Handle finished{CreateEventW(nullptr,TRUE,FALSE,nullptr)};
  atomic<Items*> items=nullptr;
  atomic_bool copied=false,failed=false;
+ dragTarget::Destination destination;
  HRESULT failureCode=S_OK;
  Transfer(){check(request.h&&ready.h&&finished.h,tr(L"无法创建拖放任务。"));}
  void run(const Archive& a,const vector<int>& selected,const vector<int>& ids,Result& result){
   result.msg=tr(L"已取消拖出");
   HANDLE events[]={finished.h,request.h};
   if(WaitForMultipleObjects(2,events,FALSE,INFINITE)!=WAIT_OBJECT_0+1){
+   if(!destination.path.empty()&&!cancelTask){
+    try{
+     result.path=direct(a,selected,ids,destination);result.msg=tr(L"拖出完成");
+    }catch(...){
+     if(!cancelTask){result.msg=tr(L"拖出失败");result.dragError=failure();}
+    }
+    return;
+   }
    if(failed)result.dragError=tr(L"目标不接受拖入的文件。");
    return;
   }
@@ -118,16 +181,19 @@ struct Transfer{
  }
 };
 
-struct Source:IDataObject,IDropSource{
+struct Source:IDataObject,IDropSource,IDropSourceNotify{
  virtual ~Source()=default;
  atomic<ULONG> refs=1;
  shared_ptr<Transfer> job=make_shared<Transfer>();
  bool released=false,rendering=false,closed=false,delivered=false;
+ dragTarget::Hover hover;
+ dragTarget::Destination confirmed;
  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** out)override{
   if(!out)return E_POINTER;
   *out=nullptr;
   if(id==IID_IUnknown||id==IID_IDataObject)*out=static_cast<IDataObject*>(this);
   else if(id==IID_IDropSource)*out=static_cast<IDropSource*>(this);
+  else if(id==__uuidof(IDropSourceNotify))*out=static_cast<IDropSourceNotify*>(this);
   else return E_NOINTERFACE;
   AddRef();return S_OK;
  }
@@ -135,10 +201,19 @@ struct Source:IDataObject,IDropSource{
  ULONG STDMETHODCALLTYPE Release()override{auto n=--refs;if(!n)delete this;return n;}
  HRESULT STDMETHODCALLTYPE QueryContinueDrag(BOOL escape,DWORD keys)override{
   if(escape||cancelTask||closed||(keys&MK_RBUTTON))return DRAGDROP_S_CANCEL;
-  if(keys&MK_LBUTTON)return S_OK;
+  if(keys&MK_LBUTTON){hover.feedback();return S_OK;}
+  tip.hide();
+  try{confirmed=hover.release(keys);}catch(...){}
+  if(cancelTask||closed||!confirmed.path.empty())return DRAGDROP_S_CANCEL;
   released=true;return DRAGDROP_S_DROP;
  }
- HRESULT STDMETHODCALLTYPE GiveFeedback(DWORD)override{return DRAGDROP_S_USEDEFAULTCURSORS;}
+ HRESULT STDMETHODCALLTYPE DragEnterTarget(HWND target)override{hover.enter(target);return S_OK;}
+ HRESULT STDMETHODCALLTYPE DragLeaveTarget()override{tip.hide();hover.enter(nullptr);return S_OK;}
+ HRESULT STDMETHODCALLTYPE GiveFeedback(DWORD effect)override{
+  hover.accepted=effect==DROPEFFECT_COPY;
+  hover.feedback();
+  return DRAGDROP_S_USEDEFAULTCURSORS;
+ }
  HRESULT STDMETHODCALLTYPE QueryGetData(FORMATETC* f)override{
   if(!f)return E_POINTER;
   if(f->cfFormat!=CF_HDROP)return DV_E_FORMATETC;
@@ -190,9 +265,10 @@ void start(shared_ptr<Archive> a,vector<int> selected,vector<int> ids,Drag drag)
   Source* source;
   bool legacy=GetWindowLongW(win,GWL_EXSTYLE)&WS_EX_ACCEPTFILES;
   ~Scope(){
+   active=nullptr;tip.hide();
    source->closed=true;
    if(state!=State::Idle){
-    state=State::Cleaning;
+    state=source->job->destination.path.empty()?State::Cleaning:State::Preparing;
     if(legacy)DragAcceptFiles(win,TRUE);
    }
    SetEvent(source->job->finished);source->Release();
@@ -206,9 +282,14 @@ void start(shared_ptr<Archive> a,vector<int> selected,vector<int> ids,Drag drag)
   }
  });
  state=State::Dragging;
+ active=&source->hover;
  if(scope.legacy)DragAcceptFiles(win,FALSE);
  DWORD effect=0;
  auto hr=drag(static_cast<IDataObject*>(source),static_cast<IDropSource*>(source),DROPEFFECT_COPY,&effect);
+ if(hr==DRAGDROP_S_CANCEL&&!cancelTask&&!source->confirmed.path.empty()&&!source->released){
+  source->job->destination=std::move(source->confirmed);
+  return;
+ }
  source->job->failureCode=hr;
  if(!cancelTask&&(FAILED(hr)||(hr==DRAGDROP_S_DROP&&!((effect&DROPEFFECT_COPY)&&source->delivered))))source->job->failed=true;
  source->job->copied=hr==DRAGDROP_S_DROP&&(effect&DROPEFFECT_COPY)&&source->delivered;

@@ -72,29 +72,87 @@ P saveName(P path,const vector<SaveFormat>& formats,DWORD index,bool typed=true)
  return path.parent_path()/(name+chosen);
 }
 const S vaultPrefix=L"FengZip/v1/";
-void fillCredentials(HWND box){
-  DWORD count=0;PCREDENTIALW* records=nullptr;
-  if(CredEnumerateW((vaultPrefix+L"*").c_str(),0,&count,&records)){
-   for(DWORD i=0;i<count;i++)SendMessageW(box,CB_ADDSTRING,0,(LPARAM)(records[i]->TargetName+vaultPrefix.size()));
-   CredFree(records);
+namespace savedPassword {
+// 只比对名称，完整文件名优先。分卷使用整组的名称，不用目录、前缀或模糊匹配。
+struct Match{
+ S file,stem;
+ int index=-1;
+ explicit Match(const P& archive):file(archive.filename().native()){
+  if(file.empty())return;
+  auto part=menu::part(file);
+  if(part.number){
+   stem=part.prefix.substr(0,part.prefix.size()-(part.tail.empty()?1:5));
+   if(part.tail.empty())stem=P(stem).stem().native();
+  }else stem=file.substr(0,file.size()-archiveSuffix(file).size());
+ }
+ void consider(wstring_view name,int position){
+  if(position<0||name.empty())return;
+  if(name==file||(index<0&&name==stem))index=position;
+ }
+};
+inline void wipe(CREDENTIALW* record){
+ if(record&&record->CredentialBlob&&record->CredentialBlobSize)
+  SecureZeroMemory(record->CredentialBlob,record->CredentialBlobSize);
+}
+inline bool decode(const CREDENTIALW& record,Secret& value){
+ auto bytes=record.CredentialBlobSize;
+ if(record.Type!=CRED_TYPE_GENERIC||!record.CredentialBlob||!bytes||
+    bytes%sizeof(wchar_t)||bytes>512*sizeof(wchar_t))return false;
+ value.value.resize(bytes/sizeof(wchar_t));
+ memcpy(value.value.data(),record.CredentialBlob,bytes);
+ return value.value.find(L'\0')==S::npos;
+}
+inline bool selected(HWND box,int index,Secret& value){
+ wchar_t name[256]{};
+ auto length=SendMessageW(box,CB_GETLBTEXTLEN,index,0);
+ if(length<=0||length>=int(size(name))||SendMessageW(box,CB_GETLBTEXT,index,(LPARAM)name)!=length)return false;
+ auto target=vaultPrefix+name;
+ PCREDENTIALW record=nullptr;
+ if(!CredReadW(target.c_str(),CRED_TYPE_GENERIC,0,&record))return false;
+ auto release=[](PCREDENTIALW r){wipe(r);CredFree(r);};
+ unique_ptr<CREDENTIALW,decltype(release)> guard(record,release);
+ return record->TargetName&&target==record->TargetName&&decode(*record,value);
+}
+inline void read(HWND edit,Secret& value){
+ value.value.resize(GetWindowTextLengthW(edit)+1);
+ int length=GetWindowTextW(edit,value.value.data(),int(value.value.size()));
+ value.value.resize(length);
+}
+inline void clear(HWND edit){
+ SetWindowTextW(edit,L"");
+ SendMessageW(edit,EM_EMPTYUNDOBUFFER,0,0);
+}
+}
+int fillCredentials(HWND box,const P& archive={}){
+ savedPassword::Match match(archive);
+ DWORD count=0;PCREDENTIALW* records=nullptr;
+ if(CredEnumerateW((vaultPrefix+L"*").c_str(),0,&count,&records)){
+  for(DWORD i=0;i<count;i++){
+   auto r=records[i];
+   savedPassword::wipe(r);
+   if(r->Type!=CRED_TYPE_GENERIC||!r->TargetName||!wstring_view(r->TargetName).starts_with(vaultPrefix))continue;
+   auto name=r->TargetName+vaultPrefix.size();
+   match.consider(name,int(SendMessageW(box,CB_ADDSTRING,0,(LPARAM)name)));
   }
+  CredFree(records);
+ }
+ return match.index;
 }
 bool passwordControl(HWND w,WPARAM a,bool creating){
  int id=LOWORD(a);auto box=GetDlgItem(w,1100);
  if(id==1100&&HIWORD(a)==CBN_SELCHANGE){
-  auto sel=SendMessageW(box,CB_GETCURSEL,0,0);wchar_t n[256]{};
-  if(sel>=0&&SendMessageW(box,CB_GETLBTEXTLEN,sel,0)<256){
-   SendMessageW(box,CB_GETLBTEXT,sel,(LPARAM)n);PCREDENTIALW rec=nullptr;
-   if(CredReadW((vaultPrefix+n).c_str(),CRED_TYPE_GENERIC,0,&rec)){
-    Secret value;value.value.assign((wchar_t*)rec->CredentialBlob,rec->CredentialBlobSize/2);
-    SetDlgItemTextW(w,1101,value.value.c_str());if(creating)SetDlgItemTextW(w,1103,value.value.c_str());CredFree(rec);
-   }
-  }return TRUE;
+  int sel=int(SendMessageW(box,CB_GETCURSEL,0,0));
+  Secret value;
+  bool ok=sel>=0&&savedPassword::selected(box,sel,value);
+  SetDlgItemTextW(w,1101,ok?value.value.c_str():L"");
+  if(creating)SetDlgItemTextW(w,1103,ok?value.value.c_str():L"");
+  SendMessageW(box,CB_SETCURSEL,ok?sel:-1,0);
+  return TRUE;
  }
  if(id==1104){for(int i:{1101,1103}){SendDlgItemMessageW(w,i,EM_SETPASSWORDCHAR,IsDlgButtonChecked(w,id)?0:0x25cf,0);InvalidateRect(GetDlgItem(w,i),nullptr,TRUE);}return TRUE;}
  return false;
 }
-struct PasswordPrompt {bool creating;Key result;};
+struct PasswordPrompt {bool creating;Key result;P archive;};
 INT_PTR CALLBACK passwordDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  auto ctx=(PasswordPrompt*)GetWindowLongPtrW(w,GWLP_USERDATA);HWND box=GetDlgItem(w,1100);
  if(m==WM_INITDIALOG){appearance::dialog(w);
@@ -102,23 +160,39 @@ INT_PTR CALLBACK passwordDlg(HWND w,UINT m,WPARAM a,LPARAM b){
   if(ctx->creating)SetWindowTextW(w,tr(L"加密压缩 · AES-256"));
   else{ShowWindow(GetDlgItem(w,1102),SW_HIDE);ShowWindow(GetDlgItem(w,1103),SW_HIDE);}
   SendDlgItemMessageW(w,1101,EM_SETLIMITTEXT,512,0);SendDlgItemMessageW(w,1103,EM_SETLIMITTEXT,512,0);
-  fillCredentials(box);
+  if(!ctx->creating&&!ctx->archive.empty()){
+   auto title=field(w)+L"  -  "+nameSafety::visible(ctx->archive.filename().native());
+   SetWindowTextW(w,title.c_str());
+  }
+  int match=fillCredentials(box,ctx->creating?P{}:ctx->archive);
+  // 复用手动选择流程，只读唯一命中的凭据，仍需用户点击确定。
+  if(match>=0){
+   SendMessageW(box,CB_SETCURSEL,match,0);
+   passwordControl(w,MAKEWPARAM(1100,CBN_SELCHANGE),false);
+   SendDlgItemMessageW(w,1101,EM_SETSEL,0,-1);
+  }
   SetFocus(GetDlgItem(w,1101));return FALSE;
+ }
+ if(m==WM_DESTROY){
+  for(int id:{1101,1103})savedPassword::clear(GetDlgItem(w,id));
+  return FALSE;
  }
  if(m==WM_CLOSE){EndDialog(w,0);return TRUE;}
  if(m!=WM_COMMAND||!ctx)return FALSE;
  int id=LOWORD(a);
  if(id==IDCANCEL){EndDialog(w,0);return TRUE;}
+ if(id==1101&&HIWORD(a)==EN_CHANGE)SendMessageW(box,CB_SETCURSEL,-1,0);
  if(passwordControl(w,a,ctx->creating))return TRUE;
  if(id==IDOK){
-  auto value=make_shared<Secret>();value->value=field(GetDlgItem(w,1101));Secret repeat;repeat.value=field(GetDlgItem(w,1103));
+  auto value=make_shared<Secret>();savedPassword::read(GetDlgItem(w,1101),*value);
+  Secret repeat;if(ctx->creating)savedPassword::read(GetDlgItem(w,1103),repeat);
   if(value->value.empty()||(ctx->creating&&value->value!=repeat.value)){warning(tr(L"请输入密码，并确认两次输入一致。"),w);return TRUE;}
   ctx->result=value;EndDialog(w,1);return TRUE;
  }
  return FALSE;
 }
-Key askKey(bool creating=false){
- PasswordPrompt ctx{creating,{}};DialogBoxParamW(appInst,MAKEINTRESOURCEW(103),GetLastActivePopup(win),passwordDlg,(LPARAM)&ctx);
+Key askKey(bool creating=false,const P& archive={}){
+ PasswordPrompt ctx{creating,{},archive};DialogBoxParamW(appInst,MAKEINTRESOURCEW(103),GetLastActivePopup(win),passwordDlg,(LPARAM)&ctx);
  return ctx.result;
 }
 INT_PTR CALLBACK renameDlg(HWND w,UINT m,WPARAM a,LPARAM b){
@@ -137,13 +211,10 @@ INT_PTR CALLBACK vaultDlg(HWND w,UINT m,WPARAM a,LPARAM){
  auto combo=GetDlgItem(w,1002),pass=GetDlgItem(w,1003);
  if(m==WM_INITDIALOG){appearance::dialog(w);
   SendMessageW(pass,EM_SETLIMITTEXT,512,0);SendMessageW(combo,CB_LIMITTEXT,100,0);
-  DWORD count=0;PCREDENTIALW* records=nullptr;
-  if(CredEnumerateW((vaultPrefix+L"*").c_str(),0,&count,&records)){
-   for(DWORD i=0;i<count;i++)SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)(records[i]->TargetName+vaultPrefix.size()));
-   CredFree(records);
-  }
+  fillCredentials(combo);
   return TRUE;
  }
+ if(m==WM_DESTROY){savedPassword::clear(pass);return FALSE;}
  if(m==WM_CLOSE){EndDialog(w,0);return TRUE;}
  if(m!=WM_COMMAND)return FALSE;
  int id=LOWORD(a);
@@ -151,14 +222,8 @@ INT_PTR CALLBACK vaultDlg(HWND w,UINT m,WPARAM a,LPARAM){
  if(id==1004){SendMessageW(pass,EM_SETPASSWORDCHAR,IsDlgButtonChecked(w,id)?0:0x25cf,0);InvalidateRect(pass,nullptr,TRUE);return TRUE;}
  if(id==1002&&HIWORD(a)==CBN_EDITCHANGE){SetWindowTextW(pass,L"");return FALSE;}
  if(id==1002&&HIWORD(a)==CBN_SELCHANGE){
-  int k=(int)SendMessageW(combo,CB_GETCURSEL,0,0);wchar_t n[256]={};
-  if(k>=0&&SendMessageW(combo,CB_GETLBTEXTLEN,k,0)<256){
-   SendMessageW(combo,CB_GETLBTEXT,k,(LPARAM)n);
-   PCREDENTIALW c=nullptr;SetWindowTextW(pass,L"");
-   if(CredReadW((vaultPrefix+n).c_str(),CRED_TYPE_GENERIC,0,&c)){
-    S p((wchar_t*)c->CredentialBlob,c->CredentialBlobSize/2);SetWindowTextW(pass,p.c_str());SecureZeroMemory(p.data(),p.size()*2);CredFree(c);
-   }
-  }
+  int k=int(SendMessageW(combo,CB_GETCURSEL,0,0));Secret value;
+  SetWindowTextW(pass,k>=0&&savedPassword::selected(combo,k,value)?value.value.c_str():L"");
   return TRUE;
  }
  if(id<1005||id>1007)return FALSE;
@@ -171,7 +236,8 @@ INT_PTR CALLBACK vaultDlg(HWND w,UINT m,WPARAM a,LPARAM){
   }
   return TRUE;
  }
- S pwd=field(pass);if(pwd.empty()){warning(tr(L"请先输入密码。"),w);return TRUE;}
+ Secret secret;savedPassword::read(pass,secret);auto& pwd=secret.value;
+ if(pwd.empty()){warning(tr(L"请先输入密码。"),w);return TRUE;}
  if(id==1006&&(found==CB_ERR||MessageBoxW(w,tr(L"更新同名密码？"),tr(L"密码管理"),MB_YESNO|MB_DEFBUTTON2)==IDYES)){
   CREDENTIALW c{};c.Type=CRED_TYPE_GENERIC;c.TargetName=key.data();c.CredentialBlobSize=DWORD(pwd.size()*2);c.CredentialBlob=(LPBYTE)pwd.data();c.Persist=CRED_PERSIST_LOCAL_MACHINE;
   if(CredWriteW(&c,0)){if(found==CB_ERR)SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)name.c_str());SetWindowTextW(w,tr(L"密码管理 · 已保存"));}
@@ -185,7 +251,7 @@ INT_PTR CALLBACK vaultDlg(HWND w,UINT m,WPARAM a,LPARAM){
   }else if(h)GlobalFree(h);
   CloseClipboard();
  }
- SecureZeroMemory(pwd.data(),pwd.size()*2);return TRUE;
+ return TRUE;
 }
 template<class T> void wipePreview(T& data){
  if(!data.empty())SecureZeroMemory(data.data(),data.size()*sizeof(typename T::value_type));

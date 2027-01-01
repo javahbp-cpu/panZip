@@ -834,14 +834,14 @@ void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,con
 #include "zip_selection.hpp"
 #include "publish.hpp"
 #include "decode_worker.hpp"
-function<Key()> requestArchiveKey;
+function<Key(const P&)> requestArchiveKey;
 P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},bool compat=false,bool gui=true,function<void(P)> scanBeforePublish={},menu::Action output=menu::Smart,const outputFiles::Ask& ask={}){
  ArchiveLock source(a);
  // 由主窗口采集密码，兼容解码器无需访问交互桌面或密码库。
  if(!a.key&&(a.locked||(subset.empty()?any_of(a.files.begin(),a.files.end(),[](const Entry& e){return e.enc;}):
        any_of(subset.begin(),subset.end(),[&](int i){return a.files.at(i).enc;})))){
   check(gui&&requestArchiveKey,L"加密文件请在图形界面中输入密码。");
-  checkpoint();auto key=requestArchiveKey();check(bool(key),L"操作已取消");
+  checkpoint();auto key=requestArchiveKey(a.file);check(bool(key),L"操作已取消");
   return unpack(inspect(a.file,a.cp,key),parent,test,subset,compat,gui,scanBeforePublish,output,ask);
  }
  check(!a.locked,L"密码不正确或目录不可读取。");

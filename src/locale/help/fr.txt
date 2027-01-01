@@ -15,6 +15,9 @@ Appuyez sur Ctrl + E et choisissez la destination. Toute l’archive sera extrai
 Annuler une extraction
 Appuyez sur Ctrl + Z et vérifiez la destination. Les fichiers créés lors de l’extraction et restés intacts seront définitivement supprimés. L’archive d’origine placée dans la Corbeille ne sera pas restaurée.
 
+Autres options d’extraction → Extraire les archives imbriquées…
+Continue si l’archive ne contient qu’un seul ZIP, 7Z ou RAR. S’arrête dès qu’il y a un autre contenu et conserve l’original.
+
 【Compression】
 Créer une archive
 Appuyez sur Ctrl + N, sélectionnez les fichiers, puis choisissez le format et la destination. Pour obtenir une archive par élément, choisissez de les compresser séparément.

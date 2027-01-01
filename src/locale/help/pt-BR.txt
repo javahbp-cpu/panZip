@@ -15,6 +15,9 @@ Pressione Ctrl + E e escolha o destino. Todo o conteúdo será extraído, mesmo 
 Desfazer uma extração
 Pressione Ctrl + Z e confira o destino antes de confirmar. Os novos arquivos que não foram alterados desde a extração serão excluídos permanentemente. O arquivo original não será restaurado da Lixeira.
 
+Mais opções de extração → Extrair arquivos aninhados…
+Continua se houver apenas um ZIP, 7Z ou RAR. Para ao encontrar outro conteúdo e mantém o original.
+
 【Compactação】
 Criar um arquivo compactado
 Pressione Ctrl + N, selecione os arquivos, escolha o formato e a pasta de destino. Para gerar um arquivo compactado por item, escolha a opção de compactar separadamente.

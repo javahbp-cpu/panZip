@@ -2,13 +2,14 @@
 #include <windowsx.h>
 #include "associations.hpp"
 #include "help_dialog.hpp"
-enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,CP18030,CPPREVIEW,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120,CUSTOM_MENU,ASSOCIATIONS,MENU_CHECK,UNDO_EXTRACT,COMPARE,THUMBNAILS=126,CHECKSUM,COPYFILES=700,COPYPATHS,PASTEFILES,ANALYZE,DUPLICATES,RECENTS,TOOLBAR,EXTRACTION_TOOLS};
+enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,CP18030,CPPREVIEW,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120,CUSTOM_MENU,ASSOCIATIONS,MENU_CHECK,UNDO_EXTRACT,COMPARE,THUMBNAILS=126,CHECKSUM,COPYFILES=700,COPYPATHS,PASTEFILES,ANALYZE,DUPLICATES,RECENTS,TOOLBAR,EXTRACTION_TOOLS,NESTED};
 constexpr int THREAD_BASE=600,LANG_MENU=770,LANG_BASE=771;
 inline constexpr LPCWSTR languageLabels[]={L"",L"语言 / Language",L"語言 / Language",L"Language",L"言語 / Language",
  L"언어 / Language",L"Sprache / Language",L"Langue / Language",L"Idioma / Language",L"Idioma / Language",L"Язык / Language"};
 static_assert(size(languageLabels)==size(i18n::names));
 constexpr UINT FINISHED=WM_APP+42, FirstPage=WM_APP+44, RarPassword=WM_APP+93;
-atomic<Key*> pendingRarKey=nullptr;
+struct KeyRequest{const P& path;Key result;};
+atomic<KeyRequest*> pendingRarKey=nullptr;
 int dpi=96;
 // PMv2 系统按窗口获取 DPI，旧 Windows 沿用系统缩放。
 int screenDpi(){
@@ -371,6 +372,7 @@ void finish(Result* item){
  dragOut::state=dragOut::State::Idle;
  unique_ptr<Result> r(item);task.join();KillTimer(win,1);SendMessageW(progress,PBM_SETMARQUEE,FALSE,0);
  SetWindowLongPtrW(progress,GWL_STYLE,GetWindowLongPtrW(progress,GWL_STYLE)&~PBS_MARQUEE);busy=false;
+ if(!cancelTask&&r->error.empty()&&r->dragError.empty()&&progress)SendMessageW(progress,PBM_SETPOS,100,0);
  if(shellTask){
   ShowWindow(win,SW_HIDE);
   if(!r->error.empty()&&!cancelTask&&r->error!=L"操作已取消")warning(r->error);
@@ -533,7 +535,7 @@ P extractWhole(const Archive& a,const P& parent,menu::Action output,const output
 void batch(vector<P> files,bool test,bool quick=false,menu::Action output=menu::Smart,P parent={},int cp=0){
  if(files.empty())return;
  files=volumes::group(files);
- if(!test&&!quick){parent=pickFolder(tr(L"解压到此文件夹（自动整理，重名保留两份）"),files[0].parent_path());if(parent.empty())return;}
+ if(!test&&!quick){parent=extractionUI::destination(win,tr(L"解压到此文件夹（自动整理，重名保留两份）"),files[0].parent_path());if(parent.empty())return;}
  begin(test?tr(L"批量检查完整性"):files.size()==1?tr(L"解压"):tr(L"批量解压"),[=](Result& r){
   undo::Session session(files.size()==1?files[0].filename().native():to_wstring(files.size())+tr(L" 个压缩包"),!test);
   size_t count=0;S failures;
@@ -643,7 +645,7 @@ void recoverDialog(){
 HMENU buildMenu(const vector<pair<int,S>>& items,const P& shellDir={}){
  HMENU menu=CreatePopupMenu();
  for(auto& [i,name]:items){
-  if(!current&&(i==ANALYZE||i==DUPLICATES||i==CPAUTO||i==CHOSEN||i==QUICK||i==SCANNED||i==COMPAT||i==UNLOCK||i==CLEAR))continue;
+  if(!current&&(i==ANALYZE||i==DUPLICATES||i==CPAUTO||i==CHOSEN||i==QUICK||i==SCANNED||i==NESTED||i==COMPAT||i==UNLOCK||i==CLEAR))continue;
   if(i==REVEAL&&!current&&lastResult.empty())continue;
   if(i==LANG_MENU){
    auto choices=CreatePopupMenu();
@@ -655,7 +657,7 @@ HMENU buildMenu(const vector<pair<int,S>>& items,const P& shellDir={}){
    }
    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(choices),languageLabels[DWORD(i18n::current())]);
   }else if(i==EXTRACTION_TOOLS){
-   auto choices=buildMenu({{CHOSEN,tr(L"解压选中项…")},{QUICK,tr(L"智能解压到当前目录")},{SCANNED,tr(L"扫描后解压…")},{COMPAT,tr(L"兼容模式解压…")},
+   auto choices=buildMenu({{CHOSEN,tr(L"解压选中项…")},{QUICK,tr(L"智能解压到当前目录")},{NESTED,tr(L"逐层解压…")},{SCANNED,tr(L"扫描后解压…")},{COMPAT,tr(L"兼容模式解压…")},
                            {BATCH,tr(L"批量解压…")},{BTEST,tr(L"批量检查完整性…")},{ZIP_THREADS,tr(L"ZIP 解压线程")}});
    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(choices),name.c_str());
   }else if(i==TOOLBAR||i==RECENTS){
@@ -752,24 +754,42 @@ void showUpdateProgress(){
  setStatus(checker.progress.describe(checker.offer.size,GetTickCount64(),percent));
  SendMessageW(progress,PBM_SETPOS,percent,0);
 }
+#include "nested_extract.hpp"
 void extractEntries(int id,vector<int> selected){
   auto a=current;
   if(!a||busy||(id==CHOSEN&&selected.empty()))return;
   P parent=a->file.parent_path();
   if(id!=TEST&&!nameSafety::confirm(win,*a,selected))return;
   afterExtract::Options after;
-  if(id!=TEST&&id!=QUICK){
+  P keepBoth;
+  if(id==NESTED){
+   parent=extractionUI::destination(win,tr(L"逐层解压…"),parent,tr(L"每层只有一个 ZIP、7Z 或 RAR 时继续解压，遇到其他内容就停在这一层。原压缩包会保留。"));
+  }else if(id!=TEST&&id!=QUICK){
    P alternate;
-   auto summary=extractionUI::summary(*a,selected,&alternate);
+   extractionUI::Plan plan;
+   auto summary=extractionUI::summary(*a,selected,&alternate,&plan);
+   after.canPreview=!plan.top.empty();
    after.canRecycle=id==EXTRACT&&afterExtract::allowed(*a);
-   parent=pickFolder(tr(L"选择解压位置"),parent,win,summary,alternate,&after);
+   for(;;){
+    parent=extractionUI::destination(win,tr(L"选择解压位置"),parent,summary,alternate,&after);
+    if(parent.empty()||!after.canPreview)break;
+    auto choice=extractionUI::review(win,*a,selected,parent,plan,after.preview);
+    if(choice==IDCANCEL)return;
+    if(choice==IDRETRY)continue;
+    if(choice==IDYES)keepBoth=parent/plan.top;
+    break;
+   }
   }
   if(parent.empty())return;
   begin(id==TEST?tr(L"检查完整性"):tr(L"解压"),[=](Result& r){
    undo::Session session(a->file.filename().native(),id!=TEST);
    if(id==SCANNED){outputFiles::PhaseGuard scanning;outputFiles::phase=tr(L"正在扫描压缩包…");scan(a->file);}
-   if(id==EXTRACT||id==QUICK)r.path=extractWhole(*a,parent,menu::Smart,extractionUI::ask);
-   else r.path=unpack(*a,parent,id==TEST,selected,id==COMPAT,true,id==SCANNED?scan:std::function<void(P)>{},menu::Smart,extractionUI::ask);
+   auto conflict=[&](const outputFiles::Conflict& c){
+    return !keepBoth.empty()&&c.path==keepBoth?outputFiles::Keep:extractionUI::ask(c);
+   };
+   if(id==NESTED)r.path=nestedExtract::run(*a,parent,conflict);
+   else if(id==EXTRACT||id==QUICK)r.path=extractWhole(*a,parent,menu::Smart,conflict);
+   else r.path=unpack(*a,parent,id==TEST,selected,id==COMPAT,true,id==SCANNED?scan:std::function<void(P)>{},menu::Smart,conflict);
    if(!r.path.empty())r.after=after.choice;
    r.msg=id==TEST?tr(L"完整性检查通过"):r.path.empty()?tr(L"已跳过"):tr(L"解压完成");
   });
@@ -951,7 +971,7 @@ void command(int id){
  if(id==PASTEFILES){clipFiles::paste();return;}
  if(id==ARCHIVE_ADD||id==ARCHIVE_RENAME||id==ARCHIVE_DELETE){editArchive(id);return;}
  if(id==UNLOCK){
-  auto key=askKey();if(!key)return;
+  auto key=askKey(false,a->file);if(!key)return;
   begin(tr(L"验证密码"),[a,key](Result& r){
    auto arch=make_shared<Archive>(inspect(a->file,a->cp,key));
    check((arch->rar&&arch->rar->headerEncrypted)||arch->locked||any_of(arch->files.begin(),arch->files.end(),[](auto& e){return e.enc;}),tr(L"压缩包没有加密项目。"));
@@ -997,42 +1017,64 @@ void command(int id){
   int i=v[0];if(a->files[i].dir){navigation::enter(a->files[i].name+L"\\",i);return;}
   begin(tr(L"读取预览"),[a,i,id](Result& r){r.view=make_shared<Preview>();r.view->editing=id==ARCHIVE_EDIT;preview(*a,a->files[i],*r.view);});return;
  }
- if(id==TEST||id==EXTRACT||id==QUICK||id==CHOSEN||id==COMPAT||id==SCANNED){
+ if(id==TEST||id==EXTRACT||id==QUICK||id==CHOSEN||id==COMPAT||id==NESTED||id==SCANNED){
   vector<int> selected;if(id==CHOSEN){selected=expanded(selection());if(selected.empty()){warning(tr(L"请先选中要提取的项目。"));return;}}
   extractEntries(id,std::move(selected));
  }
 }
-// Windows 7 没有 Segoe MDL2 Assets。用 GDI 画小图标，避免按钮显示方框。
-void drawClassicIcon(HDC dc,int id,const RECT& area){
- int x=(area.left+area.right)/2-px(12),y=(area.top+area.bottom)/2-px(12);
- auto pen=CreatePen(PS_SOLID,max(1,px(2)),GetTextColor(dc));
+// 工具栏图标统一线宽。先在小位图上以三倍分辨率作画，再平滑缩小，避免依赖系统图标字体。
+void drawClassicIcon(HDC target,int id,const RECT& area,COLORREF bg){
+ int side=px(26),extent=side*3;
+ auto dc=CreateCompatibleDC(target);
+ if(!dc)return;
+ auto bitmap=CreateCompatibleBitmap(target,extent,extent);
+ if(!bitmap){DeleteDC(dc);return;}
+ auto oldBitmap=SelectObject(dc,bitmap);
+ RECT box{0,0,extent,extent};FillRect(dc,&box,appearance::brush(dc,bg));
+ auto color=GetTextColor(target);
+ auto pen=CreatePen(PS_SOLID,max(2,MulDiv(extent,17,260)),color);
  auto oldPen=SelectObject(dc,pen),oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
- auto stroke=[&](initializer_list<POINT> points){
+ auto unit=[&](int n){return MulDiv(n+1,extent,26);};
+ auto line=[&](initializer_list<POINT> points){
   bool first=true;
   for(auto p:points){
-   if(first)MoveToEx(dc,x+px(p.x),y+px(p.y),nullptr);else LineTo(dc,x+px(p.x),y+px(p.y));
+   if(first)MoveToEx(dc,unit(p.x),unit(p.y),nullptr);else LineTo(dc,unit(p.x),unit(p.y));
    first=false;
   }
  };
  switch(id){
   case OPEN:
-   stroke({{3,18},{3,5},{10,5},{12,8},{20,8},{20,10}});
-   stroke({{3,19},{6,11},{22,11},{19,19},{3,19}});break;
+   line({{2,19},{2,5},{9,5},{11,7},{20,7},{20,10}});
+   line({{2,19},{5,10},{22,10},{19,19},{2,19}});break;
   case EXTRACT:
-   stroke({{12,3},{12,15}});stroke({{7,10},{12,15},{17,10}});stroke({{3,14},{3,20},{21,20},{21,14}});break;
+   line({{12,2},{12,15}});line({{7,10},{12,15},{17,10}});line({{3,14},{3,20},{21,20},{21,14}});break;
   case NEWZIP:
-   Rectangle(dc,x+px(3),y+px(4),x+px(21),y+px(21));stroke({{7,12},{17,12}});stroke({{12,7},{12,17}});break;
+   RoundRect(dc,unit(3),unit(3),unit(21),unit(21),unit(4),unit(4));
+   line({{7,12},{17,12}});line({{12,7},{12,17}});break;
   case ARCHIVE_MENU:
-   stroke({{4,20},{5,15},{17,3},{21,7},{9,19},{4,20}});stroke({{14,6},{18,10}});break;
-  case VIEW:
-   Ellipse(dc,x+px(3),y+px(3),x+px(17),y+px(17));stroke({{15,15},{21,21}});break;
-  case TEST:stroke({{3,12},{9,18},{21,5}});break;
+   line({{4,20},{5,15},{17,3},{21,7},{9,19},{4,20}});line({{14,6},{18,10}});break;
+  case VIEW:{
+   POINT eye[]={{2,12},{7,2},{17,2},{22,12},{17,22},{7,22},{2,12}};
+   for(auto& p:eye)p={unit(p.x),unit(p.y)};
+   PolyBezier(dc,eye,7);Ellipse(dc,unit(9),unit(9),unit(15),unit(15));break;
+  }
+  case TEST:
+   Ellipse(dc,unit(3),unit(3),unit(21),unit(21));line({{7,12},{11,16},{17,9}});break;
   case SCAN:
-   stroke({{12,3},{20,6},{19,14},{16,18},{12,21},{8,18},{5,14},{4,6},{12,3},{12,20}});break;
-  case MORE:for(int row:{6,12,18})stroke({{3,row},{21,row}});break;
-  case CANCELJOB:stroke({{5,5},{19,19}});stroke({{5,19},{19,5}});break;
+   line({{12,2},{20,5},{20,11},{18,16},{12,21},{6,16},{4,11},{4,5},{12,2}});
+   line({{12,7},{12,12}});line({{12,15},{12,16}});break;
+  case MORE:
+   SelectObject(dc,GetStockObject(DC_BRUSH));SetDCBrushColor(dc,color);
+   for(int x:{5,12,19})Ellipse(dc,unit(x-1),unit(11),unit(x+1),unit(13));
+   break;
+  case CANCELJOB:line({{5,5},{19,19}});line({{5,19},{19,5}});break;
  }
+ int oldMode=SetStretchBltMode(target,HALFTONE);
+ POINT origin{};SetBrushOrgEx(target,0,0,&origin);
+ StretchBlt(target,(area.left+area.right-side)/2,(area.top+area.bottom-side)/2,side,side,dc,0,0,extent,extent,SRCCOPY);
+ SetStretchBltMode(target,oldMode);SetBrushOrgEx(target,origin.x,origin.y,nullptr);
  SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(pen);
+ SelectObject(dc,oldBitmap);DeleteObject(bitmap);DeleteDC(dc);
 }
 void paintButton(DRAWITEMSTRUCT* info){
  int id=info->CtlID;bool disabled=info->itemState&ODS_DISABLED,hot=info->itemState&ODS_HOTLIGHT,down=info->itemState&ODS_SELECTED;
@@ -1050,9 +1092,12 @@ void paintButton(DRAWITEMSTRUCT* info){
   DrawTextW(dc,label.c_str(),-1,&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
   SelectObject(dc,old);return;
  }
- SetTextColor(dc,disabled?color(RGB(166,175,184),RGB(113,123,132)):id==EXTRACT?color(RGB(0,128,111),RGB(85,207,182)):id==OPEN?color(RGB(184,115,13),RGB(241,182,92)):id==CANCELJOB?color(RGB(187,61,41),RGB(255,144,122)):color(RGB(48,85,120),accent));
+ SetTextColor(dc,disabled?color(RGB(166,175,184),RGB(113,123,132)):id==EXTRACT?color(RGB(0,128,111),RGB(85,207,182)):id==CANCELJOB?color(RGB(187,61,41),RGB(255,144,122)):color(RGB(48,85,120),accent));
  RECT top=rc;top.top+=px(2);top.bottom=px(37);
- drawClassicIcon(dc,id,top);
+ drawClassicIcon(dc,id,top,bg);
+ if((info->itemState&ODS_FOCUS)&&!(info->itemState&ODS_NOFOCUSRECT)){
+  auto focus=rc;InflateRect(&focus,-px(2),-px(2));DrawFocusRect(dc,&focus);
+ }
  SetTextColor(dc,disabled?color(RGB(150,157,165),RGB(140,149,158)):color(RGB(30,42,54),text));
  rc.top+=px(34);rc.bottom-=px(3);auto name=field(info->hwndItem);DrawTextW(dc,name.c_str(),-1,&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
  SelectObject(dc,old);
@@ -1061,7 +1106,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  try{
  switch(m){
  case RarPassword:{
-  if(auto out=pendingRarKey.exchange(nullptr);out&&!cancelTask)*out=askKey();
+  if(auto out=pendingRarKey.exchange(nullptr);out&&!cancelTask)out->result=askKey(false,out->path);
   return 0;
  }
  case extractionUI::conflictMessage:{
@@ -1258,7 +1303,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   updates::checker.start(w,false);return 0;
  }
  if(busy){
-  U n=doneBytes,t=totalBytes,now=GetTickCount64();double sec=(now-started)/1000.;int pc=t?int(n*100.0/t):0;
+  U n=doneBytes,t=totalBytes,now=GetTickCount64();double sec=(now-started)/1000.;int pc=extraction::runningPercent(n,t);
   bool queued=diskTasks::waiting,canResume=resumable,checking=canResume&&savedProgress.checking;
   U written=n-(canResume?min(n,savedProgress.reusedBytes.load()):0);
   auto speed=transferSpeed.sample(now,written,queued||checking||!workers||!t);
@@ -1276,10 +1321,16 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    else msg+=tr(L"    可续解");
   }
   auto phase=outputFiles::phase.load();
-  if(dragOut::state==dragOut::State::Dragging)phase=tr(L"拖到文件夹后松开鼠标，按 Esc 取消");
+  if(!phase&&workers&&t&&n>=t&&!checking)phase=L"正在收尾…";
+  if(dragOut::state==dragOut::State::Dragging)phase=L"拖到文件夹后松开鼠标，按 Esc 取消";
   if(dragOut::state==dragOut::State::Copying)phase=tr(L"正在复制文件…");
   if(dragOut::state==dragOut::State::Cleaning)phase=tr(L"正在清理临时文件…");
   if(phase)msg=S(tr(phase))+buf;
+  if(dragOut::state==dragOut::State::Dragging){
+   auto path=dragOut::hoverPath();
+   if(!path.empty()){msg=tr(L"松开解压到 ")+nameSafety::visible(path);dragOut::tip.show(w,msg);}
+   else dragOut::tip.hide();
+  }
   if(browsing())msg=browseStatus();
   if(queued)msg=tr(diskTasks::message);
   setStatus(cancelTask?tr(L"正在取消…"):msg);
@@ -1356,13 +1407,13 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
                     MB_ICONWARNING|MB_OKCANCEL|MB_DEFBUTTON2)==IDOK,L"操作已取消");
  };
  auto com=OleInitialize(nullptr);
- requestArchiveKey=[]{
-  Key key;Key* empty=nullptr;
-  check(pendingRarKey.compare_exchange_strong(empty,&key),tr(L"请先完成上一次密码输入。"));
+ requestArchiveKey=[](const P& path){
+  KeyRequest request{path};KeyRequest* empty=nullptr;
+  check(pendingRarKey.compare_exchange_strong(empty,&request),tr(L"请先完成上一次密码输入。"));
   SendMessageW(win,RarPassword,0,0);
-  pendingRarKey=nullptr;return key;
+  pendingRarKey=nullptr;return request.result;
  };
- INITCOMMONCONTROLSEX common{sizeof(common),ICC_LISTVIEW_CLASSES|ICC_PROGRESS_CLASS};InitCommonControlsEx(&common);
+ INITCOMMONCONTROLSEX common{sizeof(common),ICC_LISTVIEW_CLASSES|ICC_TREEVIEW_CLASSES|ICC_PROGRESS_CLASS};InitCommonControlsEx(&common);
  dpi=screenDpi();logo=loadLogo(px(64));
  auto action=args.empty()?menu::Root:menu::parse(args.front());
  shellTask=(action>=menu::Here&&action<=menu::Separate)||action==menu::Shortcut||action==menu::DropZip;

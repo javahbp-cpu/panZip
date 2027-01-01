@@ -15,6 +15,9 @@ Pulsa Ctrl + E y elige el destino. Se extrae todo el contenido aunque la búsque
 Deshacer una extracción
 Pulsa Ctrl + Z y revisa el destino antes de confirmar. Se eliminan de forma permanente los archivos nuevos que no se hayan modificado desde la extracción. El archivo original no se recupera de la Papelera.
 
+Más opciones de extracción → Extraer archivos anidados…
+Continúa si solo hay un ZIP, 7Z o RAR. Se detiene al encontrar otro contenido y conserva el original.
+
 【Compresión】
 Crear un archivo comprimido
 Pulsa Ctrl + N, selecciona los archivos y elige el formato y el destino. Para crear un archivo comprimido por cada elemento, elige la opción de comprimir por separado.

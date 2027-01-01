@@ -15,6 +15,9 @@ Drücken Sie Ctrl + E und wählen Sie das Ziel. Auch bei nur einem Suchergebnis 
 Entpacken rückgängig machen
 Drücken Sie Ctrl + Z und prüfen Sie den Zielordner. Neu erstellte Dateien, die Sie seit dem Entpacken nicht verändert haben, werden endgültig gelöscht. Das ursprüngliche Archiv bleibt gegebenenfalls im Papierkorb.
 
+Weitere Entpackoptionen → Verschachtelte Archive entpacken…
+Enthält ein Archiv nur eine ZIP-, 7Z- oder RAR-Datei, wird diese weiter entpackt. Bei anderen Inhalten endet der Vorgang. Das Original bleibt erhalten.
+
 【Komprimieren】
 Ein Archiv erstellen
 Wählen Sie mit Ctrl + N die Dateien und anschließend Format und Zielordner. Wenn Sie die Elemente einzeln komprimieren, erhält jedes sein eigenes Archiv.

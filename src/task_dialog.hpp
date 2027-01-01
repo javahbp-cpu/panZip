@@ -1,5 +1,9 @@
 #pragma once
 namespace extraction {
+// 写完最后一块后还要校验、写来源标记并发布。成功回调才代表本次任务完成。
+inline int runningPercent(U done,U total){
+ return total?min(99,int(min(done,total)*100.0/total)):0;
+}
 inline void marquee(HWND bar,bool rolling){
  auto style=GetWindowLongPtrW(bar,GWL_STYLE);
  if(bool(style&PBS_MARQUEE)==rolling)return;
@@ -109,7 +113,10 @@ struct Dialog{
   if(phase){status(control.paused?S(tr(L"暂停中    "))+phase:S(phase));return;}
   if(m<Direct){status(m==Reading?tr(L"正在读取压缩包…"):tr(L"正在解压，当前格式不支持暂停或续解。"));return;}
   U total=totalBytes,done=min(doneBytes.load(),total);
-  int percent=total?int(done*100.0/total):0;
+  if(total&&done==total&&!control.paused&&!progress.checking){
+   marquee(GetDlgItem(w,Bar),true);status(tr(L"正在收尾…"));return;
+  }
+  int percent=runningPercent(done,total);
   SendDlgItemMessageW(w,Bar,PBM_SETPOS,percent,0);
   S msg=to_wstring(percent)+L"%    "+sizeText(done)+L" / "+sizeText(total);
   if(control.paused){status(tr(L"暂停中    ")+msg);return;}
