@@ -4,13 +4,13 @@
 
 <h1 align="center">
   <img src="./assets/sail.png" width="40" height="40" align="absmiddle" alt="">
-  panZip · Portable file archiver for Windows
+  panZip · Free ZIP and RAR extractor for Windows
 </h1>
 
 <p align="center">
-  Right-click to extract ZIP, RAR and 7Z archives into separate folders.<br>
-  Find files across archives, extract just the ones you need or resume a large ZIP extraction.<br>
-  Free and open source. Run a single 3.92 MiB EXE without installation or admin rights.
+  Right-click to unpack ZIP, RAR and 7Z files into separate folders.<br>
+  Need one file? Search across archives and extract just the one you want.<br>
+  Open source · 3.92 MiB portable EXE · No installation or admin rights required
 </p>
 
 <p align="center">
@@ -46,9 +46,11 @@
 
 <a id="quick-start"></a>
 
-## <img src="./assets/sections/start.svg" width="26" height="26" align="absmiddle" alt=""> How to open ZIP, RAR and 7Z files on Windows
+## <img src="./assets/sections/start.svg" width="26" height="26" align="absmiddle" alt=""> How to unzip files on Windows 10 and 11
 
-Drop a ZIP, RAR or 7Z into panZip. Select the files you need, press <kbd>Ctrl</kbd> + <kbd>C</kbd>, then paste them into a folder in Explorer. Extraction starts on paste. Keep panZip open until the copy finishes.
+Open `panZip.exe` and drag a ZIP, RAR or 7Z file into the window. Choose **Extract**, pick a folder and confirm.
+
+**To extract just a few files**, select them in panZip and press <kbd>Ctrl</kbd> + <kbd>C</kbd>. Paste them into a folder in File Explorer. Extraction starts when you paste, so keep panZip open until the copy finishes.
 
 | Task | Action |
 | --- | --- |
@@ -325,11 +327,13 @@ Encryption, split archives, some codecs and editing operations use bundled compa
 ## <img src="./assets/sections/feedback.svg" width="26" height="26" align="absmiddle" alt=""> Extraction questions
 
 <details>
-<summary>Can I use panZip as a free alternative to 7-Zip or WinRAR?</summary>
+<summary>How do I open RAR files without WinRAR?</summary>
 
-Yes. To open a RAR file, download the portable edition, run `panZip.exe` and drop the file into the window. Click **Extract** for the whole archive or drag selected files to a folder.
+Run the portable edition and drop the RAR file into panZip. Double-click a folder to browse it, or drag the files you want into File Explorer. You don’t need to install WinRAR or 7-Zip.
 
-You can extract RAR files, including password-protected and split archives. To create a new archive, choose ZIP or 7Z. panZip cannot create RAR files.
+For a password-protected RAR, enter the password when prompted. For a split archive, keep all the parts in one folder.
+
+panZip can extract RAR files but cannot create them. Choose ZIP or 7Z when you create an archive.
 
 </details>
 
@@ -341,7 +345,7 @@ Open **Tools → More extraction options → Scan and extract**. Microsoft Defen
 </details>
 
 <details>
-<summary>Which part of a split archive should I open?</summary>
+<summary>How do I extract 7Z or RAR files split into parts?</summary>
 
 Keep all parts in one folder under their original names. Open a part such as `photos.7z.002`, `photos.zip.002` or `photos.part2.rar`. panZip locates the first part and reports missing numbers. If the sequence looks complete, check that the last part finished downloading.
 
@@ -374,10 +378,10 @@ If the archive opens, press <kbd>F5</kbd> to check its integrity. Try **Tools �
 
 ## <img src="./assets/sections/setup.svg" width="26" height="26" align="absmiddle" alt=""> Install and uninstall on Windows
 
-Windows 10 or 11 x64 is recommended. Both editions use the same executable and run without administrator rights.
+Both editions use the same free file archiver and run without administrator rights. We recommend 64-bit Windows 10 or 11.
 
 - **[Installer](https://github.com/javahbp-cpu/panZip/releases/download/v3.11.0/panZip-3.11.0-x64-Setup.exe)** — Run setup and open panZip from Start. The default location is `%LOCALAPPDATA%\Programs\panZip`.
-- **[Portable](https://github.com/javahbp-cpu/panZip/releases/download/v3.11.0/panZip.exe)** — Save `panZip.exe` in a folder you keep and double-click it.
+- **[Portable](https://github.com/javahbp-cpu/panZip/releases/download/v3.11.0/panZip.exe)** — Save `panZip.exe` on your PC or a USB drive and double-click it.
 
 Neither download has an Authenticode signature. Use the steps below to verify your download before you run it.
 

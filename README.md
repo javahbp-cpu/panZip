@@ -11,7 +11,7 @@
   右键批量解压 ZIP、RAR 和 7Z，每个包放进单独的文件夹。<br>
   忘了文件在哪个压缩包里？搜文件名就能找到，不用逐个解压。<br>
   免费开源。免安装版只有 3.92 MiB，双击就能用，无需管理员权限。<br>
-  Free, open-source file archiver for Windows · <a href="./README.en.md"><strong>English guide &amp; downloads →</strong></a>
+  Free ZIP and RAR extractor for Windows · <a href="./README.en.md"><strong>English guide &amp; downloads →</strong></a>
 </p>
 
 <p align="center">
