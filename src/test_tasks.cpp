@@ -161,7 +161,7 @@ void testUpdateDownload(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.5.7"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.6.0"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
