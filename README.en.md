@@ -368,6 +368,18 @@ Windows 10 or 11 x64 is recommended. Both editions use the same executable and r
 Neither download has an Authenticode signature. Use the steps below to verify your download before you run it.
 
 <details>
+<summary>Install the portable edition with Scoop</summary>
+
+```powershell
+scoop bucket add panzip https://github.com/javahbp-cpu/panZip.git
+scoop install panzip/panzip
+```
+
+To upgrade, close panZip and run `scoop update panzip`. To uninstall, run `scoop uninstall panzip`.
+
+</details>
+
+<details>
 <summary>How do I remove panZip?</summary>
 
 For the installer, select panZip in Windows **Installed apps**. For the portable edition, open **Tools → Explorer context menu**, remove the menu if enabled, close panZip and delete the EXE. [Settings and cleanup](./PRIVACY.md)

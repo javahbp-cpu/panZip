@@ -143,3 +143,20 @@ test('只读检查和非法输入不创建版本', async () => {
   await assert.rejects(s.run({ tag: 'v3.5.6/other' }), /仅支持/);
   assert.deepEqual(s.writes, []);
 });
+
+test('同步十种语言的签名说明，拒绝缺少译文、签名损坏或原文不一致', async () => {
+  const s = fixture();
+  const name = 'panZip.v3.update';
+  const payload = 'panZip-Windows-x64-v3|3.5.6|8|' + hash(s.files['panZip.exe']).toUpperCase() +
+    '|说明一\n说明二' + '|First\nSecond'.repeat(9);
+  s.files[name] = signed(payload);
+  await s.run();
+  assert.deepEqual(s.copies[name], s.files[name]);
+  for (const bad of [payload.replace('First\n', ''), payload.replace('说明一', '不同'), payload + '|extra']) {
+    s.files[name] = signed(bad);
+    await assert.rejects(s.run(), /清单|更新说明/);
+  }
+  s.files[name] = signed(payload);
+  s.files[name][100] ^= 1;
+  await assert.rejects(s.run(), /签名无效/);
+});

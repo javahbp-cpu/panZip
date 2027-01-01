@@ -4,6 +4,7 @@ param(
  [switch]$Live,
  [switch]$LiveRace,
  [switch]$Legacy,
+ [switch]$Ephemeral,
  [ValidatePattern('^\d+\.\d+\.\d+$')][string]$ChannelVersion,
  [ValidatePattern('^\d+\.\d+\.\d+$')][string]$FromVersion
 )
@@ -13,14 +14,36 @@ if($FromVersion -and $Legacy){throw 'Specify either FromVersion or Legacy'}
 if($ChannelVersion -and (Get-Item -LiteralPath $exePath).VersionInfo.ProductVersion -ne $ChannelVersion){
  throw 'The supplied EXE does not match ChannelVersion'
 }
-$manifestPath=(Resolve-Path -LiteralPath $Manifest).Path
-$detailsPath=(Resolve-Path -LiteralPath ([IO.Path]::ChangeExtension($manifestPath,'v2.update'))).Path
+if($Ephemeral){
+ if($Live -or $LiveRace){throw 'Offline fixture only'}
+ $payloads=& "$PSScriptRoot/update_payload.ps1" -File (Get-Item -LiteralPath $exePath)
+}else{
+ $manifestPath=(Resolve-Path -LiteralPath $Manifest).Path
+ $detailsPath=(Resolve-Path -LiteralPath ([IO.Path]::ChangeExtension($manifestPath,'v2.update'))).Path
+}
 Set-Location (Join-Path $PSScriptRoot '../build')
 $bin=(Get-Item 'llvm-mingw-20261215-msvcrt-x86_64/bin').FullName
 $base=(Get-Location).Path
 $dir=Join-Path $base ('test-update-'+[guid]::NewGuid())
 New-Item -ItemType Directory -Path $dir | Out-Null
 try {
+ $source='../src/test_update.cpp'
+ if($Ephemeral){
+  # 测试程序只信任本轮临时公钥，私钥不落盘。不改工作区或正式程序的公钥。
+  $signer=[Security.Cryptography.ECDsaCng]::new(256)
+  try{
+   $pub=[Convert]::ToHexString($signer.Key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob))
+   $source=Join-Path $dir 'test_update.cpp'
+   Copy-Item ../src/test_update.cpp,../src/update.hpp -Destination $dir
+   [IO.File]::WriteAllText("$dir/update_key.hpp",'constexpr char updateKey[]="'+$pub+'";')
+   foreach($item in $payloads.GetEnumerator()){
+    $sig=$signer.SignData([Text.Encoding]::UTF8.GetBytes($item.Value),[Security.Cryptography.HashAlgorithmName]::SHA256)
+    [IO.File]::WriteAllText("$dir/panZip.$($item.Key)",$item.Value+'|'+[Convert]::ToHexString($sig))
+   }
+   $manifestPath="$dir/panZip.update"
+   $detailsPath="$dir/panZip.v2.update"
+  }finally{$signer.Dispose()}
+ }
  $fixture=Join-Path $dir '旧版 & test.exe'
  $rc=Join-Path $dir 'old.rc'
  $res=Join-Path $dir 'old.res'
@@ -37,7 +60,7 @@ try {
  [IO.File]::WriteAllText($rc,$meta,[Text.UTF8Encoding]::new($false))
  & "$bin/windres.exe" -c 65001 -I ../src $rc -O coff -o $res
  if($LASTEXITCODE){throw 'fixture rc'}
- & "$bin/clang++.exe" -std=c++20 -O1 -Wall -Wextra -Wno-missing-field-initializers -municode -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE '-Ilibdeflate-1.27' '-Ibrotli-1.2.1/c/include' '-Ilz4-1.12.0/lib' '-Iyyjson-0.13.0/src' ../src/test_update.cpp codecs-msvcrt.a $res -o $fixture -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lwinhttp -lbcrypt -lcrypt32 -lversion
+ & "$bin/clang++.exe" -std=c++20 -O1 -Wall -Wextra -Wno-missing-field-initializers -municode -static -D_WIN32_WINNT=0x0601 -DNOMINMAX -DUNICODE -D_UNICODE '-Ilibdeflate-1.27' '-Ibrotli-1.2.1/c/include' '-Ilz4-1.12.0/lib' '-Iyyjson-0.13.0/src' '-I../src' $source codecs-msvcrt.a $res -o $fixture -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -lshell32 -lole32 -luuid -luxtheme -ldwmapi -ladvapi32 -lshlwapi -lwinhttp -lbcrypt -lcrypt32 -lversion
  if($LASTEXITCODE){throw 'fixture build'}
  $info=(Get-Item -LiteralPath $fixture).VersionInfo
  if(($info.FileMajorPart,$info.FileMinorPart,$info.FileBuildPart -join '.') -ne $oldVersion){throw 'fixture version'}

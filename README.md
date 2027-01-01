@@ -379,6 +379,18 @@ panZip 能解压 RAR，不能创建 RAR。要把文件打包发给别人，按 <
 两个文件都没有 Windows 发布者签名。首次运行前，可以按下面的步骤核对 SHA-256。
 
 <details>
+<summary>用 Scoop 安装免安装版</summary>
+
+```powershell
+scoop bucket add panzip https://github.com/javahbp-cpu/panZip.git
+scoop install panzip/panzip
+```
+
+升级前先关闭 panZip，然后运行 `scoop update panzip`。卸载用 `scoop uninstall panzip`。
+
+</details>
+
+<details>
 <summary>怎么卸载？</summary>
 
 安装版在 Windows「已安装的应用」里找到 panZip，点「卸载」。

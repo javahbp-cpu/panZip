@@ -49,6 +49,8 @@ jobs:
           if ($info.ProductName -cne 'panZip' -or $info.FileVersion -notmatch '^\d+\.\d+\.\d+$' -or $info.ProductVersion -ne $info.FileVersion) { throw 'Unexpected version information' }
           "version=$($info.FileVersion)" >> $env:GITHUB_OUTPUT
           Get-FileHash ./panZip.exe
+      - name: Test signed multilingual update prompts with an ephemeral key
+        run: ./src/test_update.ps1 -Ephemeral
       - name: Test quota boundaries and concurrent ZIP memory and integrity
         timeout-minutes: 4
         env:

@@ -14,6 +14,7 @@ constexpr char version[]="3.9.0";
 constexpr size_t limit=64u<<20;
 constexpr wchar_t settings[]=L"Software\\FengZip";
 constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/panZip/releases/download/";
+constexpr wchar_t localizedUrl[]=L"https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.v3.update";
 constexpr wchar_t manifestUrl[]=L"https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.v2.update";
 constexpr wchar_t legacyManifestUrl[]=L"https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.update";
 constexpr wchar_t giteeLatest[]=L"https://gitee.com/hu_bao_pan/panZip/releases/latest";
@@ -21,7 +22,7 @@ constexpr wchar_t giteeApi[]=L"https://gitee.com/api/v5/repos/hu_bao_pan/panZip/
 constexpr wchar_t giteeReleases[]=L"https://gitee.com/hu_bao_pan/panZip/releases/download/";
 constexpr size_t metadataLimit=64u<<10;
 bool giteeUrl(const S& url){return url==giteeLatest||url==giteeApi||url.starts_with(giteeReleases);}
-constexpr size_t manifestLimit=1024;
+constexpr size_t manifestLimit=1024,localizedLimit=16u<<10;
 struct MissingManifest{};
 using Version=array<unsigned,3>;
 bool enabled(){
@@ -74,15 +75,15 @@ string digest(string_view data){
  BCryptDestroyHash(hash);check(ok,tr(L"无法完成 SHA-256 校验。"));return result;
 }
 // 摘要只显示短文本，拒绝异常编码、控制字符和改变文字方向的格式标记。
-vector<S> readNotes(string_view raw){
+vector<S> readNotes(string_view raw,bool translation=false){
  constexpr auto error=L"更新内容格式无效。";
- check(!raw.empty()&&raw.size()<=512,error);
+ check(!raw.empty()&&raw.size()<=(translation?1536:512),error);
  vector<S> notes;
  for(;;){
   auto end=raw.find('\n');
   auto part=raw.substr(0,end);
   auto line=decode(string(part));
-  check(notes.size()<3&&!line.empty()&&line.size()<=36&&utf8(line)==part&&
+  check(notes.size()<3&&!line.empty()&&line.size()<=(translation?128:36)&&utf8(line)==part&&
         line.front()!=L' '&&line.back()!=L' ',error);
   for(auto c:line)
    check(c>=32&&c!=L'|'&&!(c>=127&&c<=159)&&!(c>=0x200b&&c<=0x200f)&&
@@ -92,36 +93,48 @@ vector<S> readNotes(string_view raw){
   raw.remove_prefix(end+1);
  }
 }
-S bulletList(const vector<S>& notes){
+S bulletList(const vector<S>& notes,bool translated=false){
  S result;
  for(auto& note:notes){
   if(!result.empty())result+=L"\n";
-  result+=S(L"•  ")+tr(note.c_str());
+  result+=S(L"•  ")+(translated?note.c_str():tr(note.c_str()));
  }
  return result;
 }
-struct Release{string tag,sha;unsigned size=0;vector<S> notes;bool gitee=false;};
+struct Release{
+ string tag,sha;unsigned size=0;vector<S> notes;bool gitee=false;
+ // v3 按语言编号依次保存繁中到俄语，弹窗出现时再选择，允许检查期间切换语言。
+ vector<vector<S>> translations;
+};
 // v1 供旧版读取。v2 把更新内容和目标程序放进同一份签名，不能单独替换说明。
-Release verify(string_view text){
- check(text.size()<=manifestLimit,tr(L"更新清单过大。"));
+Release verify(string_view text,bool localized=false){
+ check(text.size()<=(localized?localizedLimit:manifestLimit),tr(L"更新清单过大。"));
  auto next=[&](){
   auto pos=text.find('|');check(pos!=string_view::npos,tr(L"更新清单格式无效。"));
   auto part=text.substr(0,pos);text.remove_prefix(pos+1);return part;
  };
  auto payload=text;
- auto scheme=next();bool hasNotes=scheme=="panZip-Windows-x64-v2";
- check(hasNotes||(scheme=="FengZip-Windows-x64-v1"&&payload.size()<512),tr(L"更新平台不匹配。"));
+ auto scheme=next();bool hasNotes=scheme==(localized?"panZip-Windows-x64-v3":"panZip-Windows-x64-v2");
+ check(hasNotes||(!localized&&scheme=="FengZip-Windows-x64-v1"&&payload.size()<512),tr(L"更新平台不匹配。"));
  string tag(next());parse(tag);
  auto size=number(next());check(size>0&&size<=limit,tr(L"更新文件大小无效。"));
  auto sha=bytes(next(),32);
  auto notes=hasNotes?next():string_view{};
+ array<string_view,9> translations{};
+ static_assert(translations.size()+1==DWORD(i18n::Language::Russian));
+ if(localized)for(auto& lines:translations)lines=next();
  auto sig=bytes(text,64),pub=bytes(updateKey,72);
  auto hash=digest(payload.substr(0,payload.size()-text.size()-1));
  Algorithm alg(BCRYPT_ECDSA_P256_ALGORITHM);BCRYPT_KEY_HANDLE key=nullptr;
  check(BCryptImportKeyPair(alg.h,nullptr,BCRYPT_ECCPUBLIC_BLOB,&key,(PUCHAR)pub.data(),ULONG(pub.size()),0)==0,tr(L"更新公钥无效。"));
  bool ok=BCryptVerifySignature(key,nullptr,(PUCHAR)hash.data(),32,(PUCHAR)sig.data(),64,0)==0;
  BCryptDestroyKey(key);check(ok,tr(L"更新签名验证失败，已保留当前版本。"));
- return {tag,sha,size,hasNotes?readNotes(notes):vector<S>{}};
+ Release result{tag,sha,size,hasNotes?readNotes(notes):vector<S>{}};
+ if(localized)for(auto lines:translations){
+  auto& translated=result.translations.emplace_back(readNotes(lines,true));
+  check(translated.size()==result.notes.size(),tr(L"更新内容格式无效。"));
+ }
+ return result;
 }
 using Http=unique_ptr<void,decltype(&WinHttpCloseHandle)>;
 struct Url{S host,path;};
@@ -149,7 +162,7 @@ inline void transferred(BOOL ok,const wchar_t* step){
 }
 template<class Send> string requestWithRetry(const S& url,stop_token stop,Send send,
                                              size_t expected=0,atomic<unsigned>* received=nullptr,atomic_bool* alternateUsed=nullptr){
- const bool manifest=url==manifestUrl||url==legacyManifestUrl;
+ const bool manifest=url==localizedUrl||url==manifestUrl||url==legacyManifestUrl;
  const bool package=received&&expected&&expected<=limit&&(url.starts_with(releases)||url.starts_with(giteeReleases))&&url.ends_with(L"/panZip.exe");
  for(int attempt=0;;++attempt){
   check(!stop.stop_requested(),tr(L"更新已取消或超时。"));
@@ -205,7 +218,8 @@ string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned
   check(WinHttpSetOption(opened.get(),WINHTTP_OPTION_SECURE_PROTOCOLS,&tls,sizeof(tls)),error);
   session=std::move(opened);
  }
- const bool requestNotes=url==manifestUrl,mirror=giteeUrl(url),releasePage=url==giteeLatest;
+ const bool mirror=giteeUrl(url),releasePage=url==giteeLatest;
+ const bool requestNotes=url==localizedUrl||url==manifestUrl||(mirror&&url.ends_with(L"/panZip.v3.update"));
  auto active=[&]{check(!stop.stop_requested()&&GetTickCount64()-started<120000,tr(L"更新已取消或超时。"));};
  for(int redirect=0;redirect<5;redirect++){
   active();auto u=split(url,mirror);
@@ -267,12 +281,16 @@ struct Package{
  }
 };
 template<class Get> Release latest(Version installed,Get get,string* channel=nullptr){
- // 仅在发布页缺少 v2 附件时兼容旧版清单。验签失败或网络错误不会触发回退。
+ // 仅缺少附件（404）时兼容旧清单。超时、验签失败或内容异常都不能降级。
  Release rel;
  try{
-  rel=verify(get(manifestUrl,manifestLimit));
-  check(!rel.notes.empty(),tr(L"更新清单缺少版本说明。"));
- }catch(const MissingManifest&){rel=verify(get(legacyManifestUrl,512));}
+  rel=verify(get(localizedUrl,localizedLimit),true);
+ }catch(const MissingManifest&){
+  try{
+   rel=verify(get(manifestUrl,manifestLimit));
+   check(!rel.notes.empty(),tr(L"更新清单缺少版本说明。"));
+  }catch(const MissingManifest&){rel=verify(get(legacyManifestUrl,512));}
+ }
  if(channel)*channel=rel.tag;
  return parse(rel.tag)>installed?rel:Release{};
 }
@@ -296,7 +314,10 @@ template<class Get> Release giteeRelease(Get get,stop_token stop={}){
   if(stop.stop_requested())throw;
   name=giteeTag(get(giteeApi,metadataLimit),false);
  }
- auto rel=verify(get(S(giteeReleases)+decode(name)+L"/panZip.v2.update",manifestLimit));
+ auto base=S(giteeReleases)+decode(name);
+ Release rel;
+ try{rel=verify(get(base+L"/panZip.v3.update",localizedLimit),true);}
+ catch(const MissingManifest&){rel=verify(get(base+L"/panZip.v2.update",manifestLimit));}
  check(!rel.notes.empty()&&name=="v"+rel.tag,tr(L"Gitee 更新清单与发行版不一致。"));
  rel.gitee=true;return rel;
 }
@@ -310,6 +331,7 @@ Release chooseSource(const Probe& github,const Probe& gitee){
  if(b.tag.empty())return a;
  if(a.tag!=b.tag)return parse(a.tag)>parse(b.tag)?a:b;
  check(a.sha==b.sha&&a.size==b.size,tr(L"两个下载源的同版文件不一致，已停止更新。"));
+ if(a.translations.empty()!=b.translations.empty())return a.translations.empty()?b:a;
  return a.notes.empty()||gitee.finished<=github.finished?b:a;
 }
 template<class Get> Package fetch(const Release& rel,Get get){
@@ -434,7 +456,9 @@ bool skip(const string& tag){
 }
 S updateDetails(const Release& rel){
  S info=tr(L"当前版本 ")+decode(version)+tr(L"     下载大小 ")+sizeText(rel.size);
- if(!rel.notes.empty())info+=L"\n\n"+bulletList(rel.notes);
+ auto language=DWORD(i18n::current());
+ if(language>=2&&language-2<rel.translations.size())info+=L"\n\n"+bulletList(rel.translations[language-2],true);
+ else if(!rel.notes.empty())info+=L"\n\n"+bulletList(rel.notes);
  return info;
 }
 int askUpdate(HWND window,const Release& rel){

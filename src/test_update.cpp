@@ -24,6 +24,7 @@ void testSourceRace(Version installed,const Release& rel,const string& text,cons
   Checker c;
   c.get=[&](DownloadSession&,S url,size_t,stop_token stop,atomic<unsigned>* bytes)->string{
    check(!bytes,L"no EXE before consent");
+   if(url==localizedUrl||url.ends_with(L"/panZip.v3.update"))throw MissingManifest{};
    if(url==manifestUrl){
     SetEvent(entered);WaitForSingleObject(release,4000);stopped=stop.stop_requested();
     return text;
@@ -88,6 +89,7 @@ void testMirrors(Version installed,const Release& rel,const string& text,const s
  auto page=releasePage(rel.tag);
  auto mirror=[&](const S& url,size_t cap)->string{
   if(url==giteeLatest&&cap==metadataLimit)return page;
+  if(url==path+L"panZip.v3.update"&&cap==localizedLimit)throw MissingManifest{};
   if(url==path+L"panZip.v2.update"&&cap==manifestLimit)return text;
   throw S(L"offline");
  };
@@ -101,6 +103,7 @@ void testMirrors(Version installed,const Release& rel,const string& text,const s
   });
   vector<S> expected{giteeLatest};
   if(unavailable)expected.push_back(giteeApi);
+  expected.push_back(path+L"panZip.v3.update");
   expected.push_back(path+L"panZip.v2.update");
   check(urls==expected&&result.gitee&&result.tag==rel.tag,L"public release before API");
  }
@@ -222,7 +225,7 @@ int wmain(int argc,wchar_t** argv){
    check(!mirrorSession.retried&&fromMirror.data==loadFile(argv[2])&&mirrorBytes==mirror.size,L"live Gitee package");
    cout<<"Gitee signed channel "<<mirror.tag<<" bytes "<<mirrorBytes.load()<<" PASS"<<endl;
    atomic<unsigned> bytesRead=0;
-   auto get=[&](S url,size_t cap){return online.download(url,cap,{},url==manifestUrl||url==legacyManifestUrl?nullptr:&bytesRead);};
+   auto get=[&](S url,size_t cap){return online.download(url,cap,{},url==localizedUrl||url==manifestUrl||url==legacyManifestUrl?nullptr:&bytesRead);};
    auto offer=latest(installed,get);
    check(offer.tag==expected&&!offer.notes.empty()&&offer.notes==verify(loadFile(argv[3])).notes,L"live release notes");
    auto session=online.session.get();
@@ -301,6 +304,33 @@ int wmain(int argc,wchar_t** argv){
   }
   auto legacy=loadFile(argv[1]),text=loadFile(argv[3]),app=loadFile(argv[2]);
   auto plain=verify(legacy),rel=verify(text);
+  auto v3=P(argv[3]);v3.replace_extension();v3.replace_extension("v3.update");
+  if(fs::exists(v3)){
+   auto data=loadFile(v3);
+   auto full=latest(installed,[&](S url,size_t cap){
+    check(url==localizedUrl&&cap==localizedLimit,L"localized route");return data;
+   });
+   auto mirror=giteeRelease([&](S url,size_t cap){
+    if(url==giteeLatest)return releasePage(rel.tag);
+    check(url==S(giteeReleases)+L"v"+decode(rel.tag)+L"/panZip.v3.update"&&cap==localizedLimit,L"mirror v3 route");
+    return data;
+   });
+   check(full.tag==rel.tag&&full.sha==rel.sha&&full.size==rel.size&&full.notes==rel.notes&&
+         full.translations.size()==9&&full.translations==mirror.translations,L"localized metadata");
+   for(DWORD id=1;id<=10;++id){
+    i18n::active=i18n::Language(id);
+    auto& lines=id==1?rel.notes:full.translations[id-2];
+    check(lines.size()==rel.notes.size()&&updateDetails(full).ends_with(bulletList(lines,true)),L"language changed during check");
+   }
+   i18n::active=i18n::Language::Simplified;
+   data[data.rfind('|')-1]^=1;
+   int reads=0;
+   reject([&]{latest(installed,[&](S,size_t){++reads;return data;});});
+   check(reads==1,L"no downgrade after translated notes were changed");
+   cout<<"Both sources, ten signed languages, language switch and tampering PASS"<<endl;
+  }
+  reject([&]{verify(text,true);});
+  reject([]{readNotes(string(129,'a'),true);});
   testMirrors(installed,rel,text,app);
   testSourceRace(installed,rel,text,app);
   check(plain.notes.empty()&&!rel.notes.empty()&&plain.tag==rel.tag&&plain.size==rel.size&&plain.sha==rel.sha,
@@ -321,13 +351,13 @@ int wmain(int argc,wchar_t** argv){
   int attempts=0;
   auto absent=[&](S url,size_t cap){
    ++attempts;
-   if(url==manifestUrl)throw MissingManifest{};
+   if(url==localizedUrl||url==manifestUrl)throw MissingManifest{};
    check(url==legacyManifestUrl&&cap==512,L"missing attachment route");return legacy;
   };
-  check(latest(installed,absent).tag==rel.tag&&attempts==2,L"missing v2 falls back to signed v1");
-  auto corrupt=[&](S url,size_t){++attempts;return url==manifestUrl?changed:legacy;};
+  check(latest(installed,absent).tag==rel.tag&&attempts==3,L"missing v3 and v2 falls back to signed v1");
+  auto corrupt=[&](S url,size_t){++attempts;if(url==localizedUrl)throw MissingManifest{};return url==manifestUrl?changed:legacy;};
   reject([&]{latest(installed,corrupt);});
-  check(attempts==3,L"bad signature must not fall back");
+  check(attempts==5,L"bad signature must not fall back");
   cout<<"Signed change list, malformed notes, compatibility and no downgrade on tampering PASS"<<endl;
   testReplacement(argv[2],rel);
   auto invalid=text;invalid.back()=invalid.back()=='0'?'1':'0';
@@ -335,6 +365,7 @@ int wmain(int argc,wchar_t** argv){
   invalid=text;invalid[invalid.find('|')+1]='9';reject([&]{verify(invalid);});
   int calls=0;
   auto mock=[&](S url,size_t cap){
+   if(url==localizedUrl)throw MissingManifest{};
    ++calls;if(url==manifestUrl){check(cap==manifestLimit,L"manifest limit");return text;}
    check(cap==app.size()&&url==S(releases)+L"v"+decode(rel.tag)+L"/panZip.exe",L"download route");return app;
   };
@@ -344,7 +375,7 @@ int wmain(int argc,wchar_t** argv){
   cout<<"version, settings, HTTPS, signature, hash, truncation and no downgrade PASS"<<endl;
   auto transport=[&](DownloadSession&,S url,size_t cap,stop_token,atomic<unsigned>* received){
    if(giteeUrl(url))throw S(L"mirror offline");
-   check((url==manifestUrl)==(received==nullptr),L"progress applies to EXE only");
+   check((url==manifestUrl||url==localizedUrl)==(received==nullptr),L"progress applies to EXE only");
    auto data=mock(url,cap);if(received)received->store(unsigned(data.size()));return data;
   };
   auto yes=[](HWND,const Release&){return IDYES;};
@@ -371,6 +402,7 @@ int wmain(int argc,wchar_t** argv){
   DownloadSession* opened=nullptr;
   checker.get=[&](DownloadSession& session,S url,size_t cap,stop_token token,atomic<unsigned>* received){
    if(giteeUrl(url))throw S(L"mirror offline");
+   if(url==localizedUrl||url.ends_with(L"/panZip.v3.update"))throw MissingManifest{};
    if(url==manifestUrl){
     check(!session.retried,L"do not carry sessions across checks");
     session.retried=true;opened=&session;

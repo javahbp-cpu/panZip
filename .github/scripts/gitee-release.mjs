@@ -22,30 +22,50 @@ function updateKey() {
   return createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: encode(x), y: encode(y) } });
 }
 
-function verifyUpdates(files, version, key) {
+export function verifyUpdates(files, version, key = updateKey()) {
   const exe = files.get('panZip.exe');
   const expected = [version, String(exe.length), digest(exe).toUpperCase()];
+  let notes;
   for (const [file, platform] of [['panZip.update', 'FengZip-Windows-x64-v1'],
-                                 ['panZip.v2.update', 'panZip-Windows-x64-v2']]) {
+                                 ['panZip.v2.update', 'panZip-Windows-x64-v2'],
+                                 ['panZip.v3.update', 'panZip-Windows-x64-v3']]) {
+    if (file === 'panZip.v3.update' && !files.has(file) && !needsTranslations(version)) break;
     const raw = files.get(file);
+    check(raw && raw.length <= (file === 'panZip.v3.update' ? 16384 : file === 'panZip.v2.update' ? 1024 : 511),
+      '清单缺失或过大 ' + file);
     const split = raw.lastIndexOf(0x7c);
     const payload = raw.subarray(0, split);
     const signature = raw.subarray(split + 1).toString();
     check(split > 0 && /^[0-9a-f]{128}$/i.test(signature) &&
       verify('sha256', payload, { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'hex')),
       '签名无效 ' + file);
-    const fields = payload.toString().split('|');
+    const fields = new TextDecoder('utf-8', { fatal: true }).decode(payload).split('|');
     check(fields.slice(0, 4).join('|') === [platform, ...expected].join('|') &&
-      (file === 'panZip.update' ? fields.length === 4 : fields.length === 5 && fields[4]),
+      fields.length === (file === 'panZip.update' ? 4 : file === 'panZip.v2.update' ? 5 : 14),
       '清单与版本或程序不一致 ' + file);
+    if (fields.length === 4) continue;
+    notes ??= fields[4];
+    check(notes === fields[4], '多语言清单与旧版清单原文不一致');
+    for (const [index, group] of fields.slice(4).entries()) {
+      const lines = group.split('\n');
+      check(lines.length <= 3 && lines.length === notes.split('\n').length &&
+        lines.every(line => line && line.length <= (index ? 128 : 36) && line.trim() === line &&
+          !/[\p{Cc}\u200B-\u200F\u2028-\u202E\u2066-\u2069\uFEFF]/u.test(line)), '更新说明异常 ' + file);
+    }
   }
 }
 
-function releaseFiles(release, version) {
+// 已发布的历史版本仍可只读复核，后续正式版必须带齐三代清单。
+function needsTranslations(version) {
+  return version.localeCompare('3.9.0', 'en', { numeric: true }) > 0;
+}
+
+export function releaseFiles(release, version) {
   const source = release.assets.filter(a => /^7z\d+-src\.tar\.xz$/.test(a.name));
   check(source.length === 1, '需要唯一的 7-Zip 源码包');
   const files = ['panZip-' + version + '-x64-Setup.exe', 'panZip.exe', source[0].name,
                  'panZip.update', 'panZip.v2.update'];
+  if (needsTranslations(version) || release.assets.some(a => a.name === 'panZip.v3.update')) files.push('panZip.v3.update');
   return files.map(name => {
     const matches = release.assets.filter(a => a.name === name);
     const asset = matches[0];
@@ -133,7 +153,7 @@ export async function syncRelease({ tag, verifyOnly = true, token, githubToken,
     files.set(asset.name, data);
   }
   verifyUpdates(files, version, key);
-  console.log(tag + ' GitHub 附件和两份签名清单校验通过');
+  console.log(tag + ' GitHub 附件和签名清单校验通过');
 
   // Git 标签由 Gitee 的单向镜像创建。等待同步，禁止用分支头代替标签。
   async function checkTag() {

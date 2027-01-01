@@ -1,0 +1,75 @@
+name: Windows package managers
+on:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-packages.yml'
+      - '.github/scripts/*.mjs'
+      - 'bucket/panzip.json'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 同步最新正式版（默认只核对）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-packages-${{ github.event_name == 'release' || inputs.publish }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'javahbp-cpu/panZip' &&
+      ((github.event_name != 'release' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'release' && !github.event.release.prerelease &&
+        !github.event.release.draft && startsWith(github.event.release.tag_name, 'v')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - run: node --test .github/scripts/*.test.mjs
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: node .github/scripts/windows-packages.mjs verify
+  scoop:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_RELEASE: ${{ needs.verify.outputs.release }}
+        run: node .github/scripts/windows-packages.mjs scoop ${{ (github.event_name == 'release' || inputs.publish) && '--publish' || '' }}
+  winget:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ (github.event_name == 'release' || inputs.publish) && secrets.WINGET_TOKEN || github.token }}
+          WINGET_AUTH: ${{ secrets.WINGET_TOKEN != '' }}
+          VERIFIED_RELEASE: ${{ needs.verify.outputs.release }}
+        run: node .github/scripts/windows-packages.mjs winget ${{ (github.event_name == 'release' || inputs.publish) && '--publish' || '' }}
