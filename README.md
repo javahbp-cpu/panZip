@@ -14,15 +14,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.9.0"><img src="https://img.shields.io/badge/installer-v3.9.0-blue" alt="Windows 安装版 3.9.0"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.10.0"><img src="https://img.shields.io/badge/installer-v3.10.0-blue" alt="Windows 安装版 3.10.0"></a>
   <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="GitHub 各版本 panZip.exe 下载次数，含自动升级"></a>
   <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.9.0/panZip-3.9.0-x64-Setup.exe"><img src="./assets/buttons/installer.svg" width="224" height="50" alt="下载安装包"></a>&ensp;
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.9.0/panZip.exe"><img src="./assets/buttons/portable.svg" width="224" height="50" alt="下载免安装版"></a><br>
-  Windows x64 · 10 种界面语言 · <a href="https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.9.0">Gitee 国内下载</a> · 更新请点「工具 → 检查更新」
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.10.0/panZip-3.10.0-x64-Setup.exe"><img src="./assets/buttons/installer.svg" width="224" height="50" alt="下载安装包"></a>&ensp;
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.10.0/panZip.exe"><img src="./assets/buttons/portable.svg" width="224" height="50" alt="下载免安装版"></a><br>
+  Windows x64 · 10 种界面语言 · <a href="https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.10.0">Gitee 国内下载</a> · 更新请点「工具 → 检查更新」
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@
 
 <p align="center">
   <a href="#windows-setup"><img src="./assets/toolbar/setup.svg" width="140" height="42" alt="安装与卸载"></a>
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.9.0"><img src="./assets/toolbar/verify.svg" width="140" height="42" alt="文件校验值"></a><br>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.10.0"><img src="./assets/toolbar/verify.svg" width="140" height="42" alt="文件校验值"></a><br>
   <a href="#linux"><img src="./assets/toolbar/linux.svg" width="140" height="42" alt="Linux 下载"></a>
   <a href="#compare"><img src="./assets/toolbar/compare.svg" width="140" height="42" alt="对比压缩包"></a><br>
   <a href="#benchmark"><img src="./assets/toolbar/speed.svg" width="140" height="42" alt="性能实测"></a>
@@ -85,7 +85,7 @@
 
 「解压到」始终解压整个包。要单独提取文件，选中后点右键，选「解压选中项」，也可以直接拖出去。
 
-拖动时按 <kbd>Esc</kbd> 取消。松手后，panZip 会先准备临时副本，这时还能在主窗口点「取消」。拖出大文件时，请给临时副本留够空间。
+把大文件拖到资源管理器文件列表的空白处。鼠标旁出现路径后再松手，panZip 会核对位置，确认后直接在目标盘解压。拖到桌面、文件夹图标或无法确认位置时，Windows 拖放仍需临时副本。按 <kbd>Esc</kbd> 取消。
 
 大包打开时可以先浏览、搜索已经列出的文件。等文件列表读完，结果会自动补齐，这时就能预览和解压。
 
@@ -158,13 +158,24 @@
 回到主窗口按 <kbd>Ctrl</kbd> + <kbd>Z</kbd>，核对包名和位置，再确认撤销。panZip 会永久删除上次解压后没改过的新文件，保留你编辑过的文件和非空目录。
 
 <details>
-<summary>遇到同名文件，怎么保留原件？</summary>
+<summary>解压前能先看看目录吗？遇到同名文件怎么办？</summary>
 
-选「保留两份」，新文件会自动编号。选「替换并备份」，原件会留在同一目录，扩展名为 `.panZip.bak`。撤销时会检查新文件和备份，确认都没改过才还原。
+点「解压到」，勾选「解压前预览目录」。如果本地目标已有同名文件或文件夹，panZip 会先让你选。可以换位置，也可以保留两份。同名文件夹会分开存放。
+
+想先比较两个文件的大小和时间，点「解压后比较」。选「替换并备份」，原件会留在同一目录，扩展名为 `.panZip.bak`。撤销时会检查新文件和备份，确认都没改过才还原。
 
 <p align="center"><img src="./assets/panzip-conflict.png" width="612" alt="比较两份采购清单的大小，可选保留两份、跳过或替换并备份"></p>
 
 只有解压到本地固定磁盘时才能撤销。panZip 只记最近一次，批量任务里每个包算一次。预览、拖出和命令行操作不记入撤销记录。只清除记录会保留备份。[记录存放位置与清理方式](./PRIVACY.md)
+
+</details>
+
+<details>
+<summary>打开压缩包，里面又是一个压缩包，怎么办？</summary>
+
+点「工具 → 更多解压方式 → 逐层解压」。每层只有一个 ZIP、7Z 或 RAR 就继续。碰到说明文档、图片或多个包时，就把这一层的内容一起解出来。原包会保留。一次最多 8 层，累计不超过 32 GiB。
+
+遇到加密包，密码库里有同名记录就会自动填好，点「确定」才会用。比如打开 `照片.zip`，先找 `照片.zip`，再找 `照片`。
 
 </details>
 
@@ -373,8 +384,8 @@ panZip 能解压 RAR，不能创建 RAR。要把文件打包发给别人，按 <
 
 推荐使用 64 位 Windows 10 或 11。两个版本用的是同一份主程序，都不需要管理员权限。
 
-- **[安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.9.0/panZip-3.9.0-x64-Setup.exe)**　双击安装包，装好后从开始菜单打开。默认装在 `%LOCALAPPDATA%\Programs\panZip`。
-- **[免安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.9.0/panZip.exe)**　把 `panZip.exe` 放进常用的文件夹，双击就能用。
+- **[安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.10.0/panZip-3.10.0-x64-Setup.exe)**　双击安装包，装好后从开始菜单打开。默认装在 `%LOCALAPPDATA%\Programs\panZip`。
+- **[免安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.10.0/panZip.exe)**　把 `panZip.exe` 放进常用的文件夹，双击就能用。
 
 两个文件都没有 Windows 发布者签名。首次运行前，可以按下面的步骤核对 SHA-256。
 
@@ -402,10 +413,10 @@ scoop install panzip/panzip
 <details>
 <summary>Windows 提示“未知发布者”，怎么核对文件？</summary>
 
-下载后在文件所在目录打开 PowerShell，运行与下载文件对应的一行命令。在 [Windows 发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v3.9.0) 找到同名文件的 SHA-256 进行核对。结果不一致时请勿运行。
+下载后在文件所在目录打开 PowerShell，运行与下载文件对应的一行命令。在 [Windows 发布页](https://github.com/javahbp-cpu/panZip/releases/tag/v3.10.0) 找到同名文件的 SHA-256 进行核对。结果不一致时请勿运行。
 
 ```powershell
-Get-FileHash ./panZip-3.9.0-x64-Setup.exe -Algorithm SHA256
+Get-FileHash ./panZip-3.10.0-x64-Setup.exe -Algorithm SHA256
 Get-FileHash ./panZip.exe -Algorithm SHA256
 ```
 
@@ -421,7 +432,7 @@ Get-FileHash ./panZip.exe -Algorithm SHA256
 <details>
 <summary>Windows 7 能用吗？</summary>
 
-3.9.0 通过了 Windows 7 SP1 x64 静态导入检查，未做旧系统实机验收。Windows 7 SP1、8 和 8.1 上的解码进程没有沙箱保护，会使用当前账户的权限。请只处理来源可信的压缩包。32 位 Windows 无法运行主程序。
+3.10.0 通过了 Windows 7 SP1 x64 静态导入检查，未做旧系统实机验收。Windows 7 SP1、8 和 8.1 上的解码进程没有沙箱保护，会使用当前账户的权限。请只处理来源可信的压缩包。32 位 Windows 无法运行主程序。
 
 旧系统要自动更新，需要 TLS 1.2 和有效的根证书。
 
@@ -446,11 +457,11 @@ panZip 同时检查 Gitee 和 GitHub。任一站点查到新版并通过验签�
 
 如果提示文件被占用，先关掉正在用它的程序，再点「重试」。如果下载文件夹和开始菜单各有一份 panZip，分别打开看看版本号。双击压缩包时打开了旧版，可以在新版的「工具 → 文件关联」里重新设置。
 
-3.5.5 及更早版本的在线更新仍需连接 GitHub。连不上时，可以先从 [Gitee 下载新版](https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.9.0)。自动更新需要能写入程序目录。panZip 使用当前账户的代理设置，安装前会核对更新清单的签名、版本号、文件大小和 SHA-256。下载中断或校验失败会保留原版。
+3.5.5 及更早版本的在线更新仍需连接 GitHub。连不上时，可以先从 [Gitee 下载新版](https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.10.0)。自动更新需要能写入程序目录。panZip 使用当前账户的代理设置，安装前会核对更新清单的签名、版本号、文件大小和 SHA-256。下载中断或校验失败会保留原版。
 
 **用安装包升级**　关闭所有 panZip 窗口，将安装包安装到原目录，再从开始菜单打开一次 panZip，刷新已启用的右键菜单。若「打开方式」仍指向另一份 panZip，可在「工具 → 文件关联」里切换。
 
-从 3.3.3 起，安装包会在写入前核对安装记录和主程序的版本，阻止降级，允许同版重装。此前发布的安装包没有这项保护。使用免安装版时，请先关闭程序，再用 [3.9.0 免安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.9.0/panZip.exe) 替换原来的 `panZip.exe`。
+从 3.3.3 起，安装包会在写入前核对安装记录和主程序的版本，阻止降级，允许同版重装。此前发布的安装包没有这项保护。使用免安装版时，请先关闭程序，再用 [3.10.0 免安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.10.0/panZip.exe) 替换原来的 `panZip.exe`。
 
 </details>
 
@@ -471,7 +482,7 @@ panZip 同时检查 Gitee 和 GitHub。任一站点查到新版并通过验签�
 - **3.0.1 起**　可以先看更新内容和下载大小，再决定是否下载。
 - **2.4.2 至 3.0.0**　先询问是否下载，旧提示框里没有更新摘要。
 - **1.6.0 至 2.4.1**　开启自动更新后会在后台下载，正常退出时安装。
-- **1.5 及更早版本**　请[下载免安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.9.0/panZip.exe)，关闭旧程序后使用新文件。
+- **1.5 及更早版本**　请[下载免安装版](https://github.com/javahbp-cpu/panZip/releases/download/v3.10.0/panZip.exe)，关闭旧程序后使用新文件。
 
 </details>
 
@@ -536,7 +547,7 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 <details>
 <summary>Windows 解码沙箱</summary>
 
-3.9.0 包含 libdeflate 1.27。仅 Windows 7 SP1、8 和 8.1 使用无沙箱保护的兼容模式。窗口标题会持续标明，首次解码前需要确认，命令行会向标准错误输出警告。
+3.10.0 包含 libdeflate 1.27。仅 Windows 7 SP1、8 和 8.1 使用无沙箱保护的兼容模式。窗口标题会持续标明，首次解码前需要确认，命令行会向标准错误输出警告。
 
 在 Windows 10 和 11 上，解压、测试、续解、ZIP 修复、预览和内容搜索涉及的解码在[低权限 AppContainer（LPAC）](https://learn.microsoft.com/zh-cn/windows/win32/secauthz/implementing-an-appcontainer) 中运行。每个任务使用独立身份，不授予网络、通用注册表读取或文档库权限。主进程在解码前核对令牌并限制进程数和内存。系统不支持隔离或策略阻止创建容器时，任务会停止并显示原因。
 
@@ -658,17 +669,17 @@ python src/test_rar.py
 ./src/test_update.ps1
 ```
 
-脚本核对公钥和程序内置说明，用 ECDSA P-256 和 SHA-256 签署两份清单。两份都包含平台、版本、字节数和程序摘要，`panZip.v2.update` 还包含本版改动。仓库只保存公钥。
+脚本核对公钥和程序内置说明，用 ECDSA P-256 和 SHA-256 签署三份清单。每份都包含平台、版本、字节数和程序摘要。第二版增加中文更新说明，第三版包含十种语言的更新说明。仓库只保存公钥。
 
-使用标签 `v主版本.次版本.补丁号` 发布 `panZip.exe`、`panZip.update` 和 `panZip.v2.update`。为兼容 1.6.0 和 1.7.0，将 `panZip.exe` 和 `panZip.update` 分别复制为 `FengZip.exe` 和 `FengZip.update`，一同上传。
+使用标签 `v主版本.次版本.补丁号` 发布 `panZip.exe`、`panZip.update`、`panZip.v2.update` 和 `panZip.v3.update`。为兼容 1.6.0 和 1.7.0，将 `panZip.exe` 和 `panZip.update` 分别复制为 `FengZip.exe` 和 `FengZip.update`，一同上传。
 
-如需用当前源码复测 3.9.0 签名通道，将该版本的 `panZip.exe`、`panZip.update`、`panZip.v2.update` 放在仓库下的 `channel/` 中。以下命令在临时目录里模拟 3.8.0 升级，不会替换日常使用的程序。
+如需用当前源码复测 3.10.0 签名通道，将该版本的 `panZip.exe`、`panZip.update`、`panZip.v2.update`、`panZip.v3.update` 放在仓库下的 `channel/` 中。以下命令在临时目录里模拟 3.9.0 升级，不会替换日常使用的程序。
 
 ```powershell
-./src/test_update.ps1 -Exe ./channel/panZip.exe -Manifest ./channel/panZip.update -ChannelVersion 3.9.0 -FromVersion 3.8.0 -LiveRace
+./src/test_update.ps1 -Exe ./channel/panZip.exe -Manifest ./channel/panZip.update -ChannelVersion 3.10.0 -FromVersion 3.9.0 -LiveRace
 ```
 
-先把附件传到 GitHub 草稿，再发布正式版。[同步到 Gitee](https://github.com/javahbp-cpu/panZip/actions/workflows/gitee-release.yml) 会等两边的标签指向同一提交，核对签名后同步发行说明、安装包、免安装版、两份清单和 7-Zip 源码。附件回读一致后才转为正式版。Linux 预览包和旧版更新别名保留在 GitHub。
+先把附件传到 GitHub 草稿，再发布正式版。[同步到 Gitee](https://github.com/javahbp-cpu/panZip/actions/workflows/gitee-release.yml) 会等两边的标签指向同一提交，核对签名后同步发行说明、安装包、免安装版、三份清单和 7-Zip 源码。附件回读一致后才转为正式版。Linux 预览包和旧版更新别名保留在 GitHub。
 
 维护者在 GitHub Actions 配置 `GITEE_TOKEN`，使用仅授权目标仓库的 Gitee 令牌，勾选 `projects`。如需复查，在上述工作流点 **Run workflow**，选 `main` 并填入标签。默认只核对，取消勾选可补传最新正式版中断的同步任务。已公开的 Gitee 版本不会被覆盖。
 
