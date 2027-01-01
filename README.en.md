@@ -9,19 +9,19 @@
 
 <p align="center">
   Extract ZIP, RAR and 7Z files, search across archives or compare two versions.<br>
-  Free and open source. Run a single EXE without installation or admin rights.
+  Free and open source. Run a single 3.92 MiB EXE without installation or admin rights.
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.10.0"><img src="https://img.shields.io/badge/installer-v3.10.0-blue" alt="Windows installer 3.10.0"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.11.0"><img src="https://img.shields.io/badge/installer-v3.11.0-blue" alt="Windows installer 3.11.0"></a>
   <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="GitHub downloads of panZip.exe across releases, including updates"></a>
   <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.10.0/panZip-3.10.0-x64-Setup.exe"><img src="./assets/buttons/installer-en.svg" width="224" height="50" alt="Download installer"></a>&ensp;
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.10.0/panZip.exe"><img src="./assets/buttons/portable-en.svg" width="224" height="50" alt="Download portable"></a><br>
-  Windows x64 · 10 languages · <a href="https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.10.0">Gitee mirror</a> · Update via <strong>Tools → Check for updates</strong>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.11.0/panZip-3.11.0-x64-Setup.exe"><img src="./assets/buttons/installer-en.svg" width="224" height="50" alt="Download installer"></a>&ensp;
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.11.0/panZip.exe"><img src="./assets/buttons/portable-en.svg" width="224" height="50" alt="Download portable"></a><br>
+  Windows x64 · 10 languages · <a href="https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.11.0">Gitee mirror</a> · Update via <strong>Tools → Check for updates</strong>
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@
 
 <p align="center">
   <a href="#windows-setup"><img src="./assets/toolbar/setup-en.svg" width="140" height="42" alt="Installation"></a>
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.10.0"><img src="./assets/toolbar/verify-en.svg" width="140" height="42" alt="Checksums"></a><br>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.11.0"><img src="./assets/toolbar/verify-en.svg" width="140" height="42" alt="Checksums"></a><br>
   <a href="#linux"><img src="./assets/toolbar/linux-en.svg" width="140" height="42" alt="Linux builds"></a>
   <a href="#compare"><img src="./assets/toolbar/compare-en.svg" width="140" height="42" alt="Compare"></a><br>
   <a href="#benchmark"><img src="./assets/toolbar/speed-en.svg" width="140" height="42" alt="Benchmarks"></a>
@@ -373,8 +373,8 @@ If the archive opens, press <kbd>F5</kbd> to check its integrity. Try **Tools �
 
 Windows 10 or 11 x64 is recommended. Both editions use the same executable and run without administrator rights.
 
-- **[Installer](https://github.com/javahbp-cpu/panZip/releases/download/v3.10.0/panZip-3.10.0-x64-Setup.exe)** — Run setup and open panZip from Start. The default location is `%LOCALAPPDATA%\Programs\panZip`.
-- **[Portable](https://github.com/javahbp-cpu/panZip/releases/download/v3.10.0/panZip.exe)** — Save `panZip.exe` in a folder you keep and double-click it.
+- **[Installer](https://github.com/javahbp-cpu/panZip/releases/download/v3.11.0/panZip-3.11.0-x64-Setup.exe)** — Run setup and open panZip from Start. The default location is `%LOCALAPPDATA%\Programs\panZip`.
+- **[Portable](https://github.com/javahbp-cpu/panZip/releases/download/v3.11.0/panZip.exe)** — Save `panZip.exe` in a folder you keep and double-click it.
 
 Neither download has an Authenticode signature. Use the steps below to verify your download before you run it.
 
@@ -400,10 +400,10 @@ For the installer, select panZip in Windows **Installed apps**. For the portable
 <details>
 <summary>Why does Windows show an unknown publisher?</summary>
 
-Run the command for your download in PowerShell and compare its SHA-256 with the matching file on the [Windows release page](https://github.com/javahbp-cpu/panZip/releases/tag/v3.10.0). If the values differ, do not run the file.
+Run the command for your download in PowerShell and compare its SHA-256 with the matching file on the [Windows release page](https://github.com/javahbp-cpu/panZip/releases/tag/v3.11.0). If the values differ, do not run the file.
 
 ```powershell
-Get-FileHash ./panZip-3.10.0-x64-Setup.exe -Algorithm SHA256
+Get-FileHash ./panZip-3.11.0-x64-Setup.exe -Algorithm SHA256
 Get-FileHash ./panZip.exe -Algorithm SHA256
 ```
 
@@ -419,7 +419,7 @@ Select **Open settings** on first launch or **Tools → File associations** late
 <details>
 <summary>Which versions of Windows are supported?</summary>
 
-3.10.0 passes static import checks for Windows 7 SP1 x64. It has not been tested on actual legacy systems. Decoders on Windows 7 SP1, 8 and 8.1 run with your user permissions. Only open trusted archives there. Older systems need TLS 1.2 for updates. Creating ISO files requires a system `tar.exe` with ISO 9660 support.
+3.11.0 passes static import checks for Windows 7 SP1 x64. It has not been tested on actual legacy systems. Decoders on Windows 7 SP1, 8 and 8.1 run with your user permissions. Only open trusted archives there. Older systems need TLS 1.2 for updates. Creating ISO files requires a system `tar.exe` with ISO 9660 support.
 
 </details>
 
@@ -440,13 +440,13 @@ Once you confirm, panZip downloads the release attachment directly. If the downl
 
 If Windows says the file is in use, close the program using it and choose **Retry**. If you have copies in Downloads and the Start menu, check each version. If double-clicking an archive opens the older copy, set the default again under **Tools → File associations** in the newer copy.
 
-The updater in 3.5.5 and earlier still needs GitHub. If you cannot connect, [download from Gitee](https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.10.0). Updates require write access to the program folder. panZip uses the current account's proxy settings. It checks the signed manifest, version, size and SHA-256 before installation. An interrupted download or failed verification leaves the original copy in place.
+The updater in 3.5.5 and earlier still needs GitHub. If you cannot connect, [download from Gitee](https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.11.0). Updates require write access to the program folder. panZip uses the current account's proxy settings. It checks the signed manifest, version, size and SHA-256 before installation. An interrupted download or failed verification leaves the original copy in place.
 
 **Upgrading with the installer**
 
 Close all panZip windows, install into the same folder, then launch panZip once from the Start menu to refresh an enabled Explorer menu. If Open With still points to another copy of panZip, use **Tools → File associations** to change it.
 
-Installers from 3.3.3 onward check the registered version and the installed executable before writing files. You can reinstall the same version. Older installers lack downgrade protection. For the portable edition, close panZip and replace the copy of `panZip.exe` you use with [version 3.10.0](https://github.com/javahbp-cpu/panZip/releases/download/v3.10.0/panZip.exe).
+Installers from 3.3.3 onward check the registered version and the installed executable before writing files. You can reinstall the same version. Older installers lack downgrade protection. For the portable edition, close panZip and replace the copy of `panZip.exe` you use with [version 3.11.0](https://github.com/javahbp-cpu/panZip/releases/download/v3.11.0/panZip.exe).
 
 </details>
 
@@ -467,7 +467,7 @@ Yes. Select **Tools → Check for updates**. Once the update is ready, close all
 - **3.0.1 and later** show the changes and download size before you decide.
 - **2.4.2 through 3.0.0** ask before downloading. These versions cannot show release notes in the prompt.
 - **1.6.0 through 2.4.1** download in the background if automatic updates are on and install when you exit.
-- **1.5 and earlier** require a [manual download](https://github.com/javahbp-cpu/panZip/releases/download/v3.10.0/panZip.exe). Close the old app and open the new file.
+- **1.5 and earlier** require a [manual download](https://github.com/javahbp-cpu/panZip/releases/download/v3.11.0/panZip.exe). Close the old app and open the new file.
 
 </details>
 
@@ -526,7 +526,7 @@ This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction 
 <details>
 <summary>Windows decoder sandbox</summary>
 
-3.10.0 includes libdeflate 1.27. Only Windows 7 SP1, 8 and 8.1 use compatibility mode without sandbox protection. The window title shows the warning and the app asks before decoding for the first time in each session. Command-line tasks warn on standard error.
+3.11.0 includes libdeflate 1.27. Only Windows 7 SP1, 8 and 8.1 use compatibility mode without sandbox protection. The window title shows the warning and the app asks before decoding for the first time in each session. Command-line tasks warn on standard error.
 
 On Windows 10 and 11, extraction, testing, resume, ZIP recovery and the decoding stages of previews and content searches run in [less privileged AppContainers (LPAC)](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer). Each task uses a separate identity without network, general registry read or document library capabilities. The parent verifies the token and applies process and memory limits before the decoder starts. If isolation is unavailable, the task stops with an error.
 
