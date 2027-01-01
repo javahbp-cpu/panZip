@@ -22,18 +22,70 @@ map<S,int> iconCache;
 void rebuildFonts(HWND w){
  auto font=[](int n,int weight=400){return CreateFontW(-px(n),0,0,0,weight,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");};
  auto oldBody=body,oldSmall=small,oldBig=big;
- body=font(14);small=font(13);big=font(18,500);
+ body=font(14);small=font(13);big=font(21,600);
  for(auto child=GetWindow(w,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))
   SendMessageW(child,WM_SETFONT,(WPARAM)(GetDlgCtrlID(child)==61?small:body),FALSE);
  for(auto old:{oldBody,oldSmall,oldBig})if(old)DeleteObject(old);
 }
+constexpr int listIconWidth=26,listRowHeight=30;
 void resetIcons(){
  if(!listBox)return;
- auto images=ImageList_Create(px(16),px(24),ILC_COLOR32|ILC_MASK,8,8);
+ auto images=ImageList_Create(px(listIconWidth),px(listRowHeight),ILC_COLOR32|ILC_MASK,8,8);
  if(!images)return;
  iconCache.clear();
  auto old=ListView_SetImageList(listBox,images,LVSIL_SMALL);
  if(old)ImageList_Destroy(old);
+}
+// 同一扩展名只绘制一次。常见文档用不同的轮廓和符号区分，其余仍用系统图标。
+int archiveIcon(HIMAGELIST icons,const S& ext,bool folder){
+ bool table=ext==L".csv"||ext==L".xls"||ext==L".xlsx";
+ bool image=ext==L".png"||ext==L".jpg"||ext==L".jpeg"||ext==L".webp"||ext==L".bmp";
+ bool pdf=ext==L".pdf",doc=ext==L".doc"||ext==L".docx",plain=ext==L".txt"||ext==L".md";
+ SHFILEINFOW fi{};
+ if(!table&&!image&&!pdf&&!doc&&!plain&&
+    !SHGetFileInfoW(folder?L"folder":(L"file"+ext).c_str(),folder?FILE_ATTRIBUTE_DIRECTORY:FILE_ATTRIBUTE_NORMAL,
+                    &fi,sizeof(fi),SHGFI_ICON|SHGFI_SMALLICON|SHGFI_USEFILEATTRIBUTES))return -1;
+ auto screen=GetDC(nullptr),dc=CreateCompatibleDC(screen);
+ auto bitmap=CreateCompatibleBitmap(screen,px(listIconWidth),px(listRowHeight));
+ int index=-1;
+ if(dc&&bitmap){
+  auto old=SelectObject(dc,bitmap);
+  RECT r{0,0,px(listIconWidth),px(listRowHeight)};
+  constexpr auto mask=RGB(255,0,255);
+  FillRect(dc,&r,appearance::brush(dc,mask));
+  if(fi.hIcon)DrawIconEx(dc,px(6),px(7),fi.hIcon,px(16),px(16),0,nullptr,DI_NORMAL);
+  else{
+   auto box=[&](int x,int y,int w,int h,COLORREF color){
+    RECT rect{px(x+6),px(y+7),px(x+w+6),px(y+h+7)};
+    FillRect(dc,&rect,appearance::brush(dc,color));
+   };
+   auto ink=table?RGB(22,134,103):pdf?RGB(206,68,61):image?RGB(85,117,183):doc?RGB(42,112,184):RGB(104,131,151);
+   constexpr auto white=RGB(255,255,255);
+   if(image){
+    box(0,1,16,14,ink);box(1,2,14,11,RGB(215,234,249));box(3,4,3,3,white);
+    for(int x=1;x<15;x++){
+     int height=max(5-abs(x-5),8-abs(x-11));
+     box(x,14-height,1,height,ink);
+    }
+   }else{
+    box(2,0,9,16,ink);box(11,1,1,15,ink);box(12,2,1,14,ink);box(13,3,1,13,ink);
+    box(3,1,7,3,white);box(3,4,10,11,white);
+    if(table){
+     for(int y:{5,9,13})box(4,y,8,1,ink);
+     for(int x:{4,7,11})box(x,5,1,9,ink);
+    }else if(pdf){
+     box(0,6,13,8,ink);box(4,7,2,6,white);box(6,7,3,1,white);box(6,10,3,1,white);box(8,8,1,2,white);
+    }else{
+     box(5,6,6,1,ink);box(5,9,6,1,ink);box(5,12,4,1,ink);
+    }
+   }
+  }
+  SelectObject(dc,old);index=ImageList_AddMasked(icons,bitmap,mask);
+ }
+ if(bitmap)DeleteObject(bitmap);
+ if(dc)DeleteDC(dc);
+ ReleaseDC(nullptr,screen);if(fi.hIcon)DestroyIcon(fi.hIcon);
+ return index;
 }
 HICON logo;
 HICON loadLogo(int size){
@@ -127,34 +179,52 @@ void refresh(bool keepRows=false);
 auto columnLabels(){
  return array<LPCWSTR,6>{tr(L"名称"),tr(L"原始大小"),tr(L"压缩后"),tr(L"修改时间"),tr(L"压缩方式"),tr(L"所在路径")};
 }
+// 系统提示文字在深色编辑框里对比度过低。输入和选区仍交给原生编辑框。
+LRESULT CALLBACK searchHint(HWND w,UINT msg,WPARAM a,LPARAM b,UINT_PTR,DWORD_PTR){
+ auto result=DefSubclassProc(w,msg,a,b);
+ if((msg==WM_PAINT||msg==WM_PRINTCLIENT)&&appearance::dark&&GetFocus()!=w&&!GetWindowTextLengthW(w)){
+  auto dc=msg==WM_PRINTCLIENT?(HDC)a:GetDC(w);
+  if(!dc)return result;
+  int saved=SaveDC(dc);
+  RECT r{};GetClientRect(w,&r);
+  FillRect(dc,&r,appearance::brush(dc,appearance::canvas));
+  SelectObject(dc,body);SetTextColor(dc,appearance::muted);SetBkMode(dc,TRANSPARENT);
+  r.left+=px(7);r.right-=px(3);
+  DrawTextW(dc,tr(L"搜索包内文件  Ctrl+F"),-1,&r,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+  RestoreDC(dc,saved);if(msg!=WM_PRINTCLIENT)ReleaseDC(w,dc);
+ }
+ return result;
+}
 void archiveControls(){
   navigation::create();
   pathBar=child(L"EDIT",L"",ES_AUTOHSCROLL|ES_READONLY,58);
   query=child(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,59);
+  SetWindowSubclass(query,searchHint,1,0);
   for(auto c:{query,pathBar}){
    SendMessageW(c,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(7),px(4)));
    if(appearance::dark)appearance::styleChild(c,0);
   }
-  SendMessageW(query,EM_SETCUEBANNER,TRUE,(LPARAM)tr(L"搜索包内文件  Ctrl+F"));
+  SendMessageW(query,EM_SETCUEBANNER,FALSE,(LPARAM)tr(L"搜索包内文件  Ctrl+F"));
   SendMessageW(pathBar,EM_SETCUEBANNER,TRUE,(LPARAM)tr(L"压缩包路径"));
   listBox=child(WC_LISTVIEWW,L"",LVS_REPORT|LVS_OWNERDATA|LVS_AUTOARRANGE|LVS_SHOWSELALWAYS|WS_TABSTOP,60);
-  appearance::listColors(listBox);ListView_SetExtendedListViewStyle(listBox,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
+  appearance::listColors(listBox,true);ListView_SetExtendedListViewStyle(listBox,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
   int col=0;for(auto name:columnLabels()){
    LVCOLUMNW c={};c.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;c.pszText=(LPWSTR)name;c.cx=px(100);c.fmt=(col==1||col==2)?LVCFMT_RIGHT:col==3?LVCFMT_CENTER:LVCFMT_LEFT;ListView_InsertColumn(listBox,col,&c);col++;
   }
   resetIcons();
 }
+// 首页只保留一组操作。高度紧张时先让出图标的位置，提示仍能换行。
 struct HomeLayout{
- int center,top,columns;
+ int title,top;
  bool icon;
- static int step(){return DWORD(i18n::current())>=DWORD(i18n::Language::English)?202:144;}
- HomeLayout(int width,int height){
-  columns=width<px(step()*4+12)?2:4;
-  int room=height-px(100);
-  icon=room>=px(columns==2?248:206);
-  int h=px((icon?75:0)+80+(columns==2?76:34));
-  center=px(68)+max(0,(room-h)/2)+(icon?px(75):0);
-  top=center+px(!icon&&columns==2?64:76);
+ static int step(){return DWORD(i18n::current())>=DWORD(i18n::Language::English)?212:160;}
+ explicit HomeLayout(int height){
+  int room=height-px(76);
+  icon=room>=px(280);
+  int lead=icon?px(84):0;
+  int gap=clamp(room-px(85),px(72),px(85));
+  title=px(42)+max(0,(room-lead-gap-px(82))/2)+lead;
+  top=title+gap;
  }
 };
 // 翻译后的标题长短差异较大，每次布局只测量一遍可见的按钮。
@@ -187,30 +257,37 @@ SIZE arranged{};
 void layout(){
  RECT rc;GetClientRect(win,&rc);int width=rc.right,height=rc.bottom;
  arranged={width,height};
+ bool empty=!current;
  int x=px(5);
  bool translated=DWORD(i18n::current())>=DWORD(i18n::Language::English);
- auto widths=translated?translatedWidths(width):array<int,CANCELJOB+1>{};
+ auto widths=translated&&!empty?translatedWidths(width):array<int,CANCELJOB+1>{};
  for(auto b:buttons){int id=GetDlgCtrlID(b);int w=translated?widths[id]:toolWidth(width,id);
+  if(empty){
+   if(id!=MORE&&id!=CANCELJOB){ShowWindow(b,SW_HIDE);continue;}
+   w=translated?px(136):px(82);
+   MoveWindow(b,width-w-px(12)-(id==MORE&&busy?w+px(6):0),
+              px(8),w,px(32),TRUE);
+   ShowWindow(b,(id==MORE||busy)?SW_SHOW:SW_HIDE);continue;
+  }
   if(!browseOptions::shown(id)){ShowWindow(b,SW_HIDE);continue;}
   if(id==NEWZIP||id==TEST||id==MORE)x+=px(6);
   MoveWindow(b,id==CANCELJOB?width-w-px(8):x,px(3),w,px(62),TRUE);
   if(id!=CANCELJOB)x+=w;
   ShowWindow(b,id==CANCELJOB?(busy?SW_SHOW:SW_HIDE):SW_SHOW);
  }
- bool empty=!current;
  for(auto c:{query,listBox})if(c)ShowWindow(c,empty?SW_HIDE:SW_SHOW);
  if(pathBar)navigation::arrange(width);
  for(auto c:{welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks}){ShowWindow(c,empty?SW_SHOW:SW_HIDE);EnableWindow(c,!busy);}
- HomeLayout homeLayout(width,height);
- int i=0,cols=homeLayout.columns;
+ HomeLayout homeLayout(height);
+ int i=0,step=px(homeLayout.step());
  for(auto c:{welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks}){
-  MoveWindow(c,width/2-px(cols*homeLayout.step()/2-6)+px(homeLayout.step()*(i%cols)),homeLayout.top+px(42*(i/cols)),px(homeLayout.step()-12),px(34),TRUE);
+  MoveWindow(c,width/2-step+px(6)+step*(i%2),homeLayout.top+(i<2?0:px(49)),step-px(12),px(i<2?39:33),TRUE);
   ++i;
  }
  if(listBox&&!empty){
-  MoveWindow(query,width-px(206),px(80),px(192),px(20),TRUE);
+  MoveWindow(query,width-px(185),px(80),px(171),px(20),TRUE);
   MoveWindow(listBox,0,px(109),width,height-px(141),TRUE);
-  int widths[]={max(px(170),width*32/100),px(107),px(107),px(165),px(97),0};
+  int widths[]={max(px(194),width*33/100),px(103),px(103),px(170),px(94),0};
   widths[5]=max(px(135),width-widths[0]-widths[1]-widths[2]-widths[3]-widths[4]-appearance::scrollWidth(dpi)-px(4));
   for(int i=0;i<6;i++)ListView_SetColumnWidth(listBox,i,widths[i]);
  }
@@ -246,6 +323,16 @@ void listStatus(){
 }
 // 虚拟列表按行号维护选择。排序只改变显示顺序，焦点和 Shift 选择起点也要跟随原条目。
 bool sortingList=false;
+void sortIndicator(){
+ if(!listBox)return;
+ auto header=ListView_GetHeader(listBox);
+ for(int i=0;i<Header_GetItemCount(header);i++){
+  HDITEMW item{};item.mask=HDI_FORMAT;
+  if(!Header_GetItem(header,i,&item))continue;
+  int fmt=(item.fmt&~(HDF_SORTUP|HDF_SORTDOWN))|(i==sortKey?(ascending?HDF_SORTUP:HDF_SORTDOWN):0);
+  if(fmt!=item.fmt){item.fmt=fmt;Header_SetItem(header,i,&item);}
+ }
+}
 void sortColumn(int key){
  if(!current)return;
  auto id=[](int row){return row>=0&&size_t(row)<visible.size()?visible[row]:-1;};
@@ -256,7 +343,7 @@ void sortColumn(int key){
   chosen.resize(current->files.size());
   for(int row=-1;(row=ListView_GetNextItem(listBox,row,LVNI_SELECTED))>=0;)chosen[visible[row]]=true;
  }
- ascending=sortKey!=key||!ascending;sortKey=key;
+ ascending=sortKey!=key||!ascending;sortKey=key;sortIndicator();
  archiveList.update(current,field(query),!folderPrefix.empty(),sortKey,ascending);
  thumbnails::changed();
  sortingList=true;
@@ -319,6 +406,7 @@ void displayArchive(shared_ptr<Archive> a,int order=-1,const S& filter={},bool f
  folderPrefix=folder?filter:S{};
  SetWindowTextW(win,decoderTitle(current?current->file.filename().wstring()+L"  -  panZip":L"panZip").c_str());
  if(query&&field(query)!=filter)SetWindowTextW(query,filter.c_str());else refresh();
+ sortIndicator();
 }
 void showFirstPage(WPARAM id){
  if(!busy||!reading||reading->id!=id||cancelTask||reading->shown)return;
@@ -807,7 +895,7 @@ void changeLanguage(i18n::Language pref){
    LVCOLUMNW c{};c.mask=LVCF_TEXT;c.pszText=(LPWSTR)label;
    ListView_SetColumn(listBox,col++,&c);
   }
-  SendMessageW(query,EM_SETCUEBANNER,TRUE,(LPARAM)tr(L"搜索包内文件  Ctrl+F"));
+  SendMessageW(query,EM_SETCUEBANNER,FALSE,(LPARAM)tr(L"搜索包内文件  Ctrl+F"));
   SendMessageW(pathBar,EM_SETCUEBANNER,TRUE,(LPARAM)tr(L"压缩包路径"));
   SetWindowTextW(navigation::up,tr(L"↑ 上一级"));
   if(thumbnails::button)SetWindowTextW(thumbnails::button,thumbnails::grid?tr(L"列表"):tr(L"缩略图"));
@@ -908,7 +996,7 @@ void command(int id){
  if(id==110)id=OPEN; if(id==111)id=NEWZIP;
  if(id==OPEN){auto v=choose(true,false);if(!v.empty())load(v[0]);return;}
  if(id==NEWZIP||id==MORE||id==ARCHIVE_MENU){
-  RECT rc;GetWindowRect(GetDlgItem(win,id==NEWZIP&&GetFocus()==welcomeNew?111:browseOptions::shown(id)?id:int(MORE)),&rc);POINT pos={rc.left,rc.bottom};
+  RECT rc;GetWindowRect(GetDlgItem(win,id==NEWZIP&&(!current||GetFocus()==welcomeNew)?111:browseOptions::shown(id)?id:int(MORE)),&rc);POINT pos={rc.left,rc.bottom};
   if(id==ARCHIVE_MENU)popup({{ARCHIVE_ADD,tr(L"添加文件…")},{ARCHIVE_RENAME,tr(L"重命名…\tF2")},{ARCHIVE_DELETE,tr(L"从包中删除…\tDel")},{OFFICE_EDIT,tr(L"编辑 Office 文档…")},{ARCHIVE_EDIT,tr(L"编辑 UTF-8 文本…\tCtrl+Enter")},{0,L""},{COMMENT,tr(L"查看注释")}},pos);
   else if(id==NEWZIP)popup({{ADD_DIR,tr(L"压缩文件夹…")},{100,tr(L"压缩文件…\tCtrl+N")},{0,L""},{SECURE_FILES,tr(L"加密压缩文件…")},{SECURE_DIR,tr(L"加密压缩文件夹…")},{0,L""},{ADV_DIR,tr(L"高级压缩文件夹…")},{ADV,tr(L"高级压缩文件…")}},pos);
   else {
@@ -1023,8 +1111,8 @@ void command(int id){
  }
 }
 // 工具栏图标统一线宽。先在小位图上以三倍分辨率作画，再平滑缩小，避免依赖系统图标字体。
-void drawClassicIcon(HDC target,int id,const RECT& area,COLORREF bg){
- int side=px(26),extent=side*3;
+void drawClassicIcon(HDC target,int id,const RECT& area,COLORREF bg,int size=26){
+ int side=px(size),extent=side*3;
  auto dc=CreateCompatibleDC(target);
  if(!dc)return;
  auto bitmap=CreateCompatibleBitmap(target,extent,extent);
@@ -1067,6 +1155,10 @@ void drawClassicIcon(HDC target,int id,const RECT& area,COLORREF bg){
    SelectObject(dc,GetStockObject(DC_BRUSH));SetDCBrushColor(dc,color);
    for(int x:{5,12,19})Ellipse(dc,unit(x-1),unit(11),unit(x+1),unit(13));
    break;
+  case CROSS_SEARCH:
+   Ellipse(dc,unit(3),unit(3),unit(17),unit(17));line({{15,15},{21,21}});break;
+  case TASK_CENTER:
+   for(int y:{5,12,19}){line({{3,y},{5,y}});line({{9,y},{21,y}});}break;
   case CANCELJOB:line({{5,5},{19,19}});line({{5,19},{19,5}});break;
  }
  int oldMode=SetStretchBltMode(target,HALFTONE);
@@ -1076,13 +1168,69 @@ void drawClassicIcon(HDC target,int id,const RECT& area,COLORREF bg){
  SelectObject(dc,oldBrush);SelectObject(dc,oldPen);DeleteObject(pen);
  SelectObject(dc,oldBitmap);DeleteObject(bitmap);DeleteDC(dc);
 }
+// 复用原生按钮的命令、键盘焦点和可访问名称，仅改变绘制。
+void roundedFace(HDC dc,RECT r,COLORREF fill,COLORREF edge,int radius=6){
+ auto pen=SelectObject(dc,GetStockObject(DC_PEN)),brush=SelectObject(dc,GetStockObject(DC_BRUSH));
+ SetDCPenColor(dc,edge);SetDCBrushColor(dc,fill);
+ RoundRect(dc,r.left,r.top,r.right,r.bottom,px(radius*2),px(radius*2));
+ SelectObject(dc,pen);SelectObject(dc,brush);
+}
+void homeAction(DRAWITEMSTRUCT* info,bool disabled,bool hot,bool down){
+ using namespace appearance;
+ auto dc=info->hDC;auto rc=info->rcItem;int id=info->CtlID;
+ bool primary=id==110,secondary=id==111;
+ auto paper=color(RGB(249,251,252),canvas);
+ auto ink=color(RGB(30,48,63),text);
+ auto fill=down?color(RGB(219,231,235),RGB(56,69,78)):hot?color(RGB(230,239,242),surface):paper;
+ auto outline=fill;
+ if(!disabled&&primary){
+  fill=outline=color(down?RGB(0,84,78):hot?RGB(0,102,93):RGB(0,117,105),
+                     down?RGB(88,184,165):hot?RGB(121,225,201):RGB(94,211,186));
+  ink=color(RGB(255,255,255),RGB(13,39,36));
+ }else if(secondary){
+  if(!hot&&!down)fill=color(RGB(255,255,255),surface);
+  outline=color(hot?RGB(145,167,178):RGB(199,210,219),edge);
+ }else if(id==CANCELJOB)ink=color(RGB(173,52,37),RGB(255,144,122));
+ else ink=color(RGB(56,81,99),muted);
+ if(disabled){ink=color(RGB(126,137,147),muted);fill=paper;outline=primary||secondary?color(RGB(210,218,225),edge):paper;}
+ FillRect(dc,&rc,brush(dc,paper));roundedFace(dc,rc,fill,outline);
+ SetBkMode(dc,TRANSPARENT);SetTextColor(dc,ink);
+ auto old=SelectObject(dc,body);auto label=field(info->hwndItem);
+ if(label.ends_with(L"…"))label.pop_back();
+ SIZE sz{};GetTextExtentPoint32W(dc,label.c_str(),int(label.size()),&sz);
+ int pad=px(7),side=px(19);
+ if(id!=MORE&&sz.cx+side+pad+px(12)<=rc.right){
+  int left=(rc.right-sz.cx-side-pad)/2;
+  RECT icon{left,0,left+side,rc.bottom};
+  drawClassicIcon(dc,primary?OPEN:secondary?NEWZIP:id,icon,fill,19);
+  rc.left=icon.right+pad;
+ }else rc.left=max(0L,(rc.right-sz.cx)/2);
+ DrawTextW(dc,label.c_str(),-1,&rc,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+ SelectObject(dc,old);
+}
 void paintButton(DRAWITEMSTRUCT* info){
  int id=info->CtlID;bool disabled=info->itemState&ODS_DISABLED,hot=info->itemState&ODS_HOTLIGHT,down=info->itemState&ODS_SELECTED;
  HDC dc=info->hDC;RECT rc=info->rcItem;
- POINT pt;GetCursorPos(&pt);ScreenToClient(info->hwndItem,&pt);hot=hot||PtInRect(&rc,pt);
+ POINT pt{};if(GetCursorPos(&pt)){ScreenToClient(info->hwndItem,&pt);hot=hot||PtInRect(&rc,pt);}
+ if(disabled)hot=down=false;
+ struct Focus{
+  DRAWITEMSTRUCT* info;
+  ~Focus(){
+   if((info->itemState&ODS_FOCUS)&&!(info->itemState&ODS_NOFOCUSRECT)){
+    auto focus=info->rcItem;InflateRect(&focus,-px(3),-px(3));DrawFocusRect(info->hDC,&focus);
+   }
+  }
+ } focus{info};
+ if(id==110||id==111||id==CROSS_SEARCH||id==TASK_CENTER||(!current&&(id==MORE||id==CANCELJOB))){
+  homeAction(info,disabled,hot,down);return;
+ }
  using namespace appearance;
  auto bg=!disabled&&down?color(RGB(213,231,243),RGB(51,78,100)):!disabled&&hot?color(RGB(235,243,248),surface):color(RGB(255,255,255),canvas);
- FillRect(dc,&rc,brush(dc,bg));SetBkMode(dc,TRANSPARENT);
+ auto paper=color(RGB(255,255,255),canvas);
+ FillRect(dc,&rc,brush(dc,paper));SetBkMode(dc,TRANSPARENT);
+ if(bg!=paper){
+  auto box=rc;InflateRect(&box,-px(1),-px(1));roundedFace(dc,box,bg,bg);
+ }
  auto old=SelectObject(dc,body);
  if(navigation::handles(id)||id==THUMBNAILS){
   SetTextColor(dc,disabled?color(RGB(155,162,169),muted):color(RGB(37,91,139),accent));
@@ -1095,9 +1243,6 @@ void paintButton(DRAWITEMSTRUCT* info){
  SetTextColor(dc,disabled?color(RGB(166,175,184),RGB(113,123,132)):id==EXTRACT?color(RGB(0,128,111),RGB(85,207,182)):id==CANCELJOB?color(RGB(187,61,41),RGB(255,144,122)):color(RGB(48,85,120),accent));
  RECT top=rc;top.top+=px(2);top.bottom=px(37);
  drawClassicIcon(dc,id,top,bg);
- if((info->itemState&ODS_FOCUS)&&!(info->itemState&ODS_NOFOCUSRECT)){
-  auto focus=rc;InflateRect(&focus,-px(2),-px(2));DrawFocusRect(dc,&focus);
- }
  SetTextColor(dc,disabled?color(RGB(150,157,165),RGB(140,149,158)):color(RGB(30,42,54),text));
  rc.top+=px(34);rc.bottom-=px(3);auto name=field(info->hwndItem);DrawTextW(dc,name.c_str(),-1,&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
  SelectObject(dc,old);
@@ -1119,7 +1264,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(appearance::dark)appearance::caption(w);
   for(auto [id,name]:mainLabels()){
    bool tool=id!=110&&id!=111&&id!=TASK_CENTER&&id!=CROSS_SEARCH;
-   HWND c=child(L"BUTTON",name.c_str(),(tool?BS_OWNERDRAW:BS_PUSHBUTTON)|WS_TABSTOP,id);
+   HWND c=child(L"BUTTON",name.c_str(),BS_OWNERDRAW|WS_TABSTOP,id);
    if(tool)buttons.push_back(c);
   }
   welcomeOpen=GetDlgItem(w,110);welcomeNew=GetDlgItem(w,111);
@@ -1147,39 +1292,48 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  case WM_ERASEBKGND:{
   RECT r;GetClientRect(w,&r);auto dc=(HDC)a;
-  FillRect(dc,&r,appearance::brush(dc,appearance::color(RGB(255,255,255),appearance::canvas)));return TRUE;
+  FillRect(dc,&r,appearance::brush(dc,appearance::color(current?RGB(255,255,255):RGB(249,251,252),appearance::canvas)));return TRUE;
  }
  case WM_GETMINMAXINFO:((MINMAXINFO*)b)->ptMinTrackSize={px(520),px(310)};return 0;
  case WM_SIZE:
   if(statusLine&&a!=SIZE_MINIMIZED&&(arranged.cx!=LOWORD(b)||arranged.cy!=HIWORD(b)))layout();
   return 0;
  case WM_CTLCOLOREDIT:case WM_CTLCOLORSTATIC:{
-  auto dc=(HDC)a;auto bg=appearance::color(RGB(255,255,255),appearance::canvas);
+  auto dc=(HDC)a;auto bg=appearance::color(current?RGB(255,255,255):RGB(249,251,252),appearance::canvas);
   SetBkColor(dc,bg);SetTextColor(dc,appearance::color(RGB(54,67,80),appearance::text));return (LRESULT)appearance::brush(dc,bg);
  }
  case WM_PAINT:{
   PAINTSTRUCT ps;auto dc=BeginPaint(w,&ps);RECT rc;GetClientRect(w,&rc);
   HBRUSH brush=CreateSolidBrush(appearance::color(RGB(224,229,233),appearance::edge));
-  for(int y:{px(68),int(rc.bottom)-px(32)}){RECT r{0,y,rc.right,y+1};FillRect(dc,&r,brush);}
-  for(int id:{NEWZIP,TEST,MORE}){
+  auto rule=[&](int y){RECT r{0,y,rc.right,y+1};FillRect(dc,&r,brush);};
+  rule(rc.bottom-px(32));if(current)rule(px(68));
+  if(current)for(int id:{NEWZIP,TEST,MORE}){
    if(!browseOptions::shown(id))continue;
    RECT button{};GetWindowRect(GetDlgItem(w,id),&button);
    POINT pt{button.left,button.top};ScreenToClient(w,&pt);
    int x=pt.x-px(3);RECT r{x,px(14),x+1,px(55)};FillRect(dc,&r,brush);
   }
   if(!current){
-   HomeLayout homeLayout(rc.right,rc.bottom);
-   int cx=rc.right/2,cy=homeLayout.center+px(27);
-   if(homeLayout.icon)DrawIconEx(dc,cx-px(29),cy-px(102),logo,px(58),px(58),0,nullptr,DI_NORMAL);
-   SetBkMode(dc,TRANSPARENT);SetTextColor(dc,appearance::color(RGB(39,54,68),appearance::text));auto old=SelectObject(dc,big);
-   RECT row{0,cy-px(27),rc.right,cy+px(2)};
+   HomeLayout homeLayout(rc.bottom);
+   int cx=rc.right/2,top=homeLayout.title;
+   if(homeLayout.icon)DrawIconEx(dc,cx-px(32),top-px(84),logo,px(64),px(64),0,nullptr,DI_NORMAL);
+   SetBkMode(dc,TRANSPARENT);SetTextColor(dc,appearance::color(RGB(26,44,60),appearance::text));auto old=SelectObject(dc,big);
+   RECT row{px(12),top,rc.right-px(12),top+px(32)};
    DrawTextW(dc,tr(L"将文件拖到这里"),-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
-   SelectObject(dc,body);SetTextColor(dc,appearance::color(RGB(92,104,117),appearance::muted));OffsetRect(&row,0,px(29));
-   DrawTextW(dc,tr(L"拖入压缩包查看内容，拖入文件或文件夹创建压缩包"),-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
+   SelectObject(dc,body);SetTextColor(dc,appearance::color(RGB(81,100,116),appearance::muted));
+   row.top=top+px(33);row.bottom=homeLayout.top-px(2);
+   DrawTextW(dc,tr(L"拖入压缩包查看内容，拖入文件或文件夹创建压缩包"),-1,&row,DT_CENTER|DT_WORDBREAK|DT_NOPREFIX);
    SelectObject(dc,old);
   }else{
-   RECT box{px(navigation::Left),px(75),rc.right-px(217),px(102)};FrameRect(dc,&box,brush);
-   RECT search{rc.right-px(210),px(75),rc.right-px(10),px(102)};FrameRect(dc,&search,brush);
+   auto paper=appearance::color(RGB(255,255,255),appearance::canvas);
+   auto border=appearance::color(RGB(205,216,224),appearance::edge);
+   RECT box{px(navigation::Left),px(74),rc.right-px(217),px(103)};
+   roundedFace(dc,box,paper,border,5);
+   RECT search{rc.right-px(210),px(74),rc.right-px(10),px(103)};
+   roundedFace(dc,search,paper,GetFocus()==query?appearance::color(RGB(0,117,105),appearance::accent):border,5);
+   RECT glyph{search.left+px(6),search.top,search.left+px(25),search.bottom};
+   SetTextColor(dc,appearance::color(RGB(85,107,122),appearance::muted));
+   drawClassicIcon(dc,CROSS_SEARCH,glyph,paper,18);
    RECT line{0,px(108),rc.right,px(108)+1};FillRect(dc,&line,brush);
   }
   DeleteObject(brush);EndPaint(w,&ps);return 0;
@@ -1199,7 +1353,16 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(GET_APPCOMMAND_LPARAM(b)==APPCOMMAND_BROWSER_BACKWARD&&current){command(navigation::Back);return TRUE;}
   break;
  case WM_COMMAND:
-  if(LOWORD(a)==59&&HIWORD(a)==EN_CHANGE){if(!navigation::restoring)navigation::future.clear();if(listBox)refresh();return 0;}
+  if(LOWORD(a)==59&&(HIWORD(a)==EN_SETFOCUS||HIWORD(a)==EN_KILLFOCUS)){
+   if(appearance::dark)InvalidateRect(query,nullptr,TRUE);
+   RECT frame{arranged.cx-px(210),px(74),arranged.cx-px(10),px(103)};
+   InvalidateRect(w,&frame,FALSE);return 0;
+  }
+  if(LOWORD(a)==59&&HIWORD(a)==EN_CHANGE){
+   if(!navigation::restoring)navigation::future.clear();
+   if(appearance::dark)InvalidateRect(query,nullptr,TRUE);
+   if(listBox)refresh();return 0;
+  }
   if(LOWORD(a)==61){if(!lastResult.empty())command(REVEAL);return 0;}
   if(HIWORD(a)==BN_CLICKED)command(LOWORD(a));return 0;
  case WM_NOTIFY:{
@@ -1229,16 +1392,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    else if(item.mask&LVIF_IMAGE){
     auto& cache=iconCache;
     S ext=e.dir?L"#folder":lower(P(e.name).extension().wstring());if(ext.size()>16||cache.size()>200)ext=L"";
-    if(!cache.contains(ext)){
-     SHFILEINFOW fi{};int index=-1;
-     if(SHGetFileInfoW(e.dir?L"folder":(L"file"+ext).c_str(),e.dir?FILE_ATTRIBUTE_DIRECTORY:FILE_ATTRIBUTE_NORMAL,&fi,sizeof(fi),SHGFI_ICON|SHGFI_SMALLICON|SHGFI_USEFILEATTRIBUTES)){
-      auto icons=ListView_GetImageList(listBox,LVSIL_SMALL);
-      HDC screen=GetDC(nullptr);auto mem=CreateCompatibleDC(screen);auto bm=CreateCompatibleBitmap(screen,px(16),px(24));auto old=SelectObject(mem,bm);
-      RECT r{0,0,px(16),px(24)};FillRect(mem,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));DrawIconEx(mem,0,px(4),fi.hIcon,px(16),px(16),0,nullptr,DI_NORMAL);
-      SelectObject(mem,old);index=ImageList_AddMasked(icons,bm,RGB(255,255,255));DeleteObject(bm);DeleteDC(mem);ReleaseDC(nullptr,screen);DestroyIcon(fi.hIcon);
-     }
-     cache[ext]=index;
-    }
+    if(!cache.contains(ext))cache[ext]=archiveIcon(ListView_GetImageList(listBox,LVSIL_SMALL),ext,e.dir);
     item.iImage=cache[ext];
    }
    if((item.mask&LVIF_TEXT)&&item.pszText&&item.cchTextMax>0)lstrcpynW(item.pszText,s.c_str(),item.cchTextMax);return 0;
@@ -1249,7 +1403,13 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   if(h->code==NM_CUSTOMDRAW){
    auto cd=(NMLVCUSTOMDRAW*)b;
-   if(cd->nmcd.dwDrawStage==CDDS_PREPAINT)return CDRF_NOTIFYPOSTPAINT;
+   if(cd->nmcd.dwDrawStage==CDDS_PREPAINT)return CDRF_NOTIFYPOSTPAINT|(thumbnails::grid?0:CDRF_NOTIFYITEMDRAW);
+   if(cd->nmcd.dwDrawStage==CDDS_ITEMPREPAINT)return CDRF_NOTIFYSUBITEMDRAW;
+   if(cd->nmcd.dwDrawStage==(CDDS_ITEMPREPAINT|CDDS_SUBITEM)&&!(cd->nmcd.uItemState&CDIS_SELECTED)){
+    cd->clrText=cd->iSubItem>=3?appearance::color(RGB(78,98,113),appearance::muted):
+                                appearance::color(RGB(29,47,61),appearance::text);
+    return CDRF_DODEFAULT;
+   }
    if(cd->nmcd.dwDrawStage==CDDS_POSTPAINT&&visible.empty()){
     RECT rc;GetClientRect(listBox,&rc);int cx=rc.right/2,cy=(rc.bottom+px(28))/2;auto dc=cd->nmcd.hdc;
     SetBkMode(dc,TRANSPARENT);SetTextColor(dc,appearance::color(RGB(61,76,89),appearance::text));auto old=SelectObject(dc,big);
@@ -1474,6 +1634,19 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
    try{
     if(nav){command(nav);continue;}
     bool ctrl=GetKeyState(VK_CONTROL)<0;
+    if(!ctrl&&msg.wParam==VK_TAB&&(msg.hwnd==win||IsChild(win,msg.hwnd))){
+     bool reverse=GetKeyState(VK_SHIFT)<0;
+     HWND next=!current&&!busy&&!reverse&&msg.hwnd==win?welcomeOpen:
+               GetNextDlgTabItem(win,msg.hwnd==win?nullptr:msg.hwnd,reverse);
+     if(next){
+      SendMessageW(win,WM_CHANGEUISTATE,MAKEWPARAM(UIS_CLEAR,UISF_HIDEFOCUS),0);
+      SetFocus(next);
+     }
+     continue;
+    }
+    if(!ctrl&&msg.wParam==VK_RETURN&&IsChild(win,msg.hwnd)&&appearance::is(msg.hwnd,L"Button")){
+     SendMessageW(msg.hwnd,BM_CLICK,0,0);continue;
+    }
     if(ctrl&&msg.hwnd==listBox){
      if(msg.wParam=='C'){command(GetKeyState(VK_SHIFT)<0?COPYPATHS:COPYFILES);continue;}
      if(msg.wParam=='V'){command(PASTEFILES);continue;}

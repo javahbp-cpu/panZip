@@ -1018,10 +1018,10 @@ void testLazyList(const vector<P>& files){
   LOGFONTW lf{};
   check(GetObjectW(body,sizeof(lf),&lf)&&lf.lfHeight==-MulDiv(14,value,96),L"font scaling");
   RECT first{},last{};GetWindowRect(welcomeOpen,&first);GetWindowRect(welcomeTasks,&last);
-  check(first.right-first.left==px(132)&&first.right<last.left&&last.right<=r.right,L"button scaling");
+  check(first.right-first.left==px(160)-px(12)&&first.right<last.left&&first.bottom<last.top&&last.right<=r.right,L"button scaling");
   if(listBox){
    int x=0,y=0;
-   check(ImageList_GetIconSize(ListView_GetImageList(listBox,LVSIL_SMALL),&x,&y)&&x==px(16)&&y==px(24),L"row scaling");
+   check(ImageList_GetIconSize(ListView_GetImageList(listBox,LVSIL_SMALL),&x,&y)&&x==px(26)&&y==px(30),L"row scaling");
   }
  };
  auto initial=dpi;
@@ -1030,6 +1030,15 @@ void testLazyList(const vector<P>& files){
  for(int level:{96,120,144,192}){
   RECT narrow{0,0,MulDiv(520,level,96),MulDiv(320,level,96)};
   SendMessageW(w,WM_DPICHANGED,MAKELONG(level,level),(LPARAM)&narrow);
+  RECT area{};GetClientRect(w,&area);
+  auto style=[](HWND b){return (GetWindowLongW(b,GWL_STYLE)&WS_VISIBLE)!=0;};
+  check(!style(GetDlgItem(w,OPEN))&&!style(GetDlgItem(w,EXTRACT))&&style(GetDlgItem(w,MORE)),L"home only shows relevant tools");
+  for(auto c:{welcomeOpen,welcomeNew,welcomeSearch,welcomeTasks}){
+   RECT r{};GetWindowRect(c,&r);MapWindowPoints(nullptr,w,(POINT*)&r,2);
+   check(style(c)&&r.left>0&&r.right<area.right&&r.top>px(40)&&r.bottom<=area.bottom-px(32),L"home actions fit above status line");
+  }
+  // 在有归档时测完整工具栏，保持首页不创建列表的原有约束。
+  current=make_shared<Archive>();
   for(bool active:{false,true}){
    busy=active;layout();
    RECT client{};GetClientRect(w,&client);
@@ -1046,7 +1055,7 @@ void testLazyList(const vector<P>& files){
    }
    SelectObject(dc,old);ReleaseDC(w,dc);
   }
-  busy=false;
+  current.reset();busy=false;layout();
  }
  cout<<"Compact toolbar captions and cancel at 100/125/150/200% PASS"<<endl;
  for(int level:{96,120,144,192,initial})scale(level);
@@ -1094,7 +1103,24 @@ void testLazyList(const vector<P>& files){
    check(GetTickCount64()<end,L"archive load timeout");
   }
   check(current&&current->file==file&&!current->files.empty(),L"open selected archive");
-  if(file==files.front())testLanguages(w);
+  if(file==files.front()){
+   testLanguages(w);
+   auto images=ListView_GetImageList(listBox,LVSIL_SMALL);
+   int start=ImageList_GetImageCount(images);
+   for(auto ext:{L".pdf",L".txt",L".csv",L".docx",L".png"}){
+    check(archiveIcon(images,ext,false)==start++,L"document icon index");
+   }
+   resetIcons();
+   auto mark=[](int col){
+    HDITEMW item{};item.mask=HDI_FORMAT;
+    check(Header_GetItem(ListView_GetHeader(listBox),col,&item),L"header sort state");
+    return item.fmt&(HDF_SORTUP|HDF_SORTDOWN);
+   };
+   check(!mark(0),L"unsorted on open");
+   sortColumn(0);check(mark(0)==HDF_SORTUP,L"sort ascending");
+   sortColumn(0);check(mark(0)==HDF_SORTDOWN,L"sort descending");
+   sortColumn(1);check(!mark(0)&&mark(1)==HDF_SORTUP,L"one sort indicator");
+  }
   check(listBox&&ListView_GetItemCount(listBox)==int(current->files.size())&&Header_GetItemCount(ListView_GetHeader(listBox))==6,L"archive list");
   for(bool dark:{true,false}){
    appearance::dark=dark;appearance::apply(w);

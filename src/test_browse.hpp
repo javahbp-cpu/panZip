@@ -12,11 +12,6 @@ inline void testBrowse(HWND w,const P& root){
   check(recent.size()==10&&recent.front().filename()==L"8.zip"&&recent.back().filename()==L"2.zip",L"recent MRU");
   command(Clear);check(read(recordKey)&&recentPaths().empty(),L"clear recent");
   remember(root/L"last.zip");command(Record);check(!read(recordKey)&&!fs::exists(file()),L"disable deletes history");
-  auto saved=hidden;hidden=0;
-  command(HideBase+2);layout();
-  check(!(GetWindowLongW(GetDlgItem(w,VIEW),GWL_STYLE)&WS_VISIBLE)&&read(hiddenKey)==4&&shown(MORE),L"custom toolbar");
-  command(Restore);check(shown(VIEW)&&(GetWindowLongW(GetDlgItem(w,VIEW),GWL_STYLE)&WS_VISIBLE),L"toolbar reset");
-  hidden=saved;layout();
  }
  Stage stage(root);
  auto folder=stage.path/L"docs";fs::create_directories(folder/L"inner");
@@ -26,6 +21,18 @@ inline void testBrowse(HWND w,const P& root){
  ofstream(folder/L"empty");
  for(auto ext:{L".zip",L".7z",L".tar.gz"}){
   auto archive=make_shared<Archive>(inspect(pack({folder},stage.path/(S(L"duplicates")+ext))));
+  if(archive->file.extension()==L".zip"){
+   TestRegistry registry;using namespace browseOptions;
+   displayArchive(archive);controls();
+   auto saved=hidden;hidden=0;
+   command(HideBase+2);layout();
+   check(!(GetWindowLongW(GetDlgItem(w,VIEW),GWL_STYLE)&WS_VISIBLE)&&read(hiddenKey)==4&&shown(MORE),L"custom toolbar");
+   command(Restore);check(shown(VIEW)&&(GetWindowLongW(GetDlgItem(w,VIEW),GWL_STYLE)&WS_VISIBLE),L"toolbar reset");
+   hidden=saved;layout();
+   command(CLEAR);
+   check(!current&&!(GetWindowLongW(GetDlgItem(w,VIEW),GWL_STYLE)&WS_VISIBLE)&&
+         (GetWindowLongW(welcomeOpen,GWL_STYLE)&WS_VISIBLE),L"return to compact home");
+  }
   archiveSpace::Report report(archive);report.analyze({});
   check(report.rows.size()==1&&report.rows[0].bytes==12&&report.rows[0].count==4&&report.files.size()==4,L"directory analysis");
   archiveSpace::Report sub(archive);sub.analyze(L"docs\\");

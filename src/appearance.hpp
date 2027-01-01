@@ -56,27 +56,37 @@ inline void face(HDC dc,RECT r,HWND w,bool hot,bool down,bool focused){
  DrawTextW(dc,label,-1,&r,DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|(box?DT_LEFT:DT_CENTER));
  if(focused){InflateRect(&r,-2,-2);DrawFocusRect(dc,&r);}
 }
-inline LRESULT CALLBACK listProc(HWND w,UINT msg,WPARAM a,LPARAM b,UINT_PTR,DWORD_PTR){
- if(msg==WM_NOTIFY&&dark){
+inline LRESULT CALLBACK listProc(HWND w,UINT msg,WPARAM a,LPARAM b,UINT_PTR,DWORD_PTR archive){
+ if(msg==WM_NOTIFY&&(dark||archive)){
   auto cd=(NMCUSTOMDRAW*)b;
   if(cd->hdr.code==NM_CUSTOMDRAW&&cd->hdr.hwndFrom==ListView_GetHeader(w)){
+   auto bg=color(RGB(242,246,249),surface);
    if(cd->dwDrawStage==CDDS_PREPAINT){
-    FillRect(cd->hdc,&cd->rc,brush(cd->hdc,surface));return CDRF_NOTIFYITEMDRAW|CDRF_NOTIFYPOSTPAINT;
+    FillRect(cd->hdc,&cd->rc,brush(cd->hdc,bg));return CDRF_NOTIFYITEMDRAW|CDRF_NOTIFYPOSTPAINT;
    }
    if(cd->dwDrawStage==CDDS_POSTPAINT){
     auto header=cd->hdr.hwndFrom;RECT right{},item{};
     GetClientRect(header,&right);
     int n=Header_GetItemCount(header);
     if(n>0&&Header_GetItemRect(header,n-1,&item)&&item.right<right.right){
-     right.left=item.right;FillRect(cd->hdc,&right,brush(cd->hdc,surface));
+     right.left=item.right;FillRect(cd->hdc,&right,brush(cd->hdc,bg));
     }
    }
    if(cd->dwDrawStage==CDDS_ITEMPREPAINT){
     wchar_t label[128]{};HDITEMW item{};item.mask=HDI_TEXT|HDI_FORMAT;item.pszText=label;item.cchTextMax=128;
     if(!Header_GetItem(cd->hdr.hwndFrom,int(cd->dwItemSpec),&item))return CDRF_DODEFAULT;
-    RECT r=cd->rc;FillRect(cd->hdc,&r,brush(cd->hdc,cd->uItemState&CDIS_HOT?edge:surface));
+    RECT r=cd->rc;FillRect(cd->hdc,&r,brush(cd->hdc,cd->uItemState&CDIS_HOT?color(RGB(227,236,242),edge):bg));
     InflateRect(&r,-MulDiv(7,dpiFor(w,96),96),0);
-    SetTextColor(cd->hdc,text);SetBkMode(cd->hdc,TRANSPARENT);
+    auto ink=color(RGB(65,86,103),text);
+    SetTextColor(cd->hdc,ink);SetBkMode(cd->hdc,TRANSPARENT);
+    if(archive&&(item.fmt&(HDF_SORTUP|HDF_SORTDOWN))){
+     int delta=MulDiv(4,dpiFor(w,96),96),x=(item.fmt&HDF_RIGHT)?r.left+delta:r.right-delta;
+     int y=(r.top+r.bottom)/2,dir=(item.fmt&HDF_SORTUP)?1:-1;
+     auto pen=SelectObject(cd->hdc,GetStockObject(DC_PEN));SetDCPenColor(cd->hdc,ink);
+     MoveToEx(cd->hdc,x-delta,y+dir*delta/2,nullptr);LineTo(cd->hdc,x,y-dir*delta/2);
+     LineTo(cd->hdc,x+delta,y+dir*delta/2);SelectObject(cd->hdc,pen);
+     if(item.fmt&HDF_RIGHT)r.left+=delta*3;else r.right-=delta*3;
+    }
     DrawTextW(cd->hdc,label,-1,&r,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|((item.fmt&HDF_RIGHT)?DT_RIGHT:DT_LEFT));
     return CDRF_SKIPDEFAULT;
    }
@@ -84,12 +94,15 @@ inline LRESULT CALLBACK listProc(HWND w,UINT msg,WPARAM a,LPARAM b,UINT_PTR,DWOR
  }
  return DefSubclassProc(w,msg,a,b);
 }
-inline void listColors(HWND list){
+inline void listColors(HWND list,bool archive=false){
  SetWindowTheme(list,dark?L"DarkMode_Explorer":L"Explorer",nullptr);
  ListView_SetBkColor(list,dark?canvas:GetSysColor(COLOR_WINDOW));
  ListView_SetTextBkColor(list,dark?canvas:GetSysColor(COLOR_WINDOW));
  ListView_SetTextColor(list,dark?text:GetSysColor(COLOR_WINDOWTEXT));
- SetWindowSubclass(list,listProc,1,0);
+ // 切换主题时保留主列表的表头样式。
+ DWORD_PTR existing=0;
+ if(!GetWindowSubclass(list,listProc,1,&existing)||archive)SetWindowSubclass(list,listProc,1,archive);
+ InvalidateRect(list,nullptr,TRUE);
 }
 inline BOOL CALLBACK styleChild(HWND c,LPARAM){
  if(is(c,WC_LISTVIEWW))listColors(c);
