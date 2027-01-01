@@ -1,3 +1,4 @@
+#include "locale.hpp"
 #include <menu-plugin-iface.h>
 #include <QProcess>
 #include <QFileInfo>
@@ -11,7 +12,7 @@ class panZipMenu final:public QObject,public Peony::MenuPluginInterface {
 public:
     PluginType pluginType() override{return Peony::PluginInterface::MenuPlugin;}
     const QString name() override{return "panZip";}
-    const QString description() override{return "panZip右键菜单";}
+    const QString description() override{return panText::description();}
     const QIcon icon() override{return QIcon::fromTheme("panzip");}
     void setEnable(bool flag) override{enabled=flag;}
     bool isEnable() override{return enabled;}
@@ -39,9 +40,9 @@ public:
             });
             result<<action;
         };
-        if(archives&&paths.size()==1)add("用 panZip 打开",{});
-        if(archives)add("panZip · 智能解压","--here");
-        add("panZip · 添加到压缩包…","--add");
+        if(archives&&paths.size()==1)add(panText::openWith(),{});
+        if(archives)add(panText::here(),"--here");
+        add(panText::addTo(),"--add");
         return result;
     }
 };

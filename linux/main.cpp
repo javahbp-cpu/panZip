@@ -8,7 +8,7 @@ using namespace fz;
 static QString message(){
     try{throw;}catch(const QString &s){return s;}
     catch(const std::exception &e){return QString::fromLocal8Bit(e.what());}
-    catch(...){return "操作失败";}
+    catch(...){return panText::failed();}
 }
 static int cli(QStringList args){
     Task task;bool password=false;
@@ -26,7 +26,7 @@ static int cli(QStringList args){
     if(password){
         std::string s;std::getline(std::cin,s);
         if(!s.empty()&&s.back()=='\r')s.pop_back();
-        require(!s.empty()&&s.find('\0')==std::string::npos,"密码为空或包含非法字符。");
+        require(!s.empty()&&s.find('\0')==std::string::npos,panText::badPassword());
         task.password=QByteArray::fromStdString(s);
     }
     auto op=args.takeFirst(),file=QFileInfo(args.takeFirst()).absoluteFilePath();
@@ -48,7 +48,7 @@ class Window final:public QMainWindow {
     QLineEdit *search=new QLineEdit;
     QComboBox *threads=new QComboBox;
     QProgressBar *progress=new QProgressBar;
-    QLabel *status=new QLabel("拖入压缩包查看内容，拖入文件或文件夹创建压缩包");
+    QLabel *status=new QLabel(panText::drop());
     QAction *cancel=nullptr;
     QList<QAction*> actions;
     QString current,error,result;
@@ -77,7 +77,7 @@ class Window final:public QMainWindow {
         if(!finished){
             U total=task->total.load();
             if(total){progress->setRange(0,1000);progress->setValue(int(1000.0*task->done.load()/total));}
-            if(task->workers)status->setText(QString("处理中   %1 线程    %2").arg(task->workers.load()).arg(QLocale().formattedDataSize(task->done.load())));
+            if(task->workers)status->setText(QString(panText::working()).arg(task->workers.load()).arg(QLocale().formattedDataSize(task->done.load())));
             return;
         }
         timer.stop();worker.join();
@@ -89,10 +89,10 @@ class Window final:public QMainWindow {
         auto callback=std::move(complete);
         if(cancelled||!error.isEmpty())List().swap(contents);
         if(closing){closing=false;close();return;}
-        if(cancelled){status->setText("已取消");return;}
+        if(cancelled){status->setText(panText::canceled());return;}
         if(!error.isEmpty()){
-            status->setText(error=="已取消"?error:"操作未完成");
-            if(error!="已取消")QMessageBox::warning(this,"panZip",error.left(1500));
+            status->setText(error==panText::canceled()?error:panText::incomplete());
+            if(error!=panText::canceled())QMessageBox::warning(this,"panZip",error.left(1500));
         }else{
             status->setText(result);
             if(callback)callback();
@@ -104,7 +104,7 @@ class Window final:public QMainWindow {
         pendingVersion.verify(path);
     }
     void open(QString path){
-        start("正在读取目录",{},[this,path](Task &t){
+        start(panText::reading(),{},[this,path](Task &t){
             readDirectory(path,t);
             contents.erase(std::remove_if(contents.begin(),contents.end(),[](const Member &m){return m.path.isEmpty();}),contents.end());
         },[this,path]{
@@ -114,15 +114,15 @@ class Window final:public QMainWindow {
             for(const auto &m:contents)sum+=m.size;
             model->replace(std::move(contents));
             search->clear();
-            status->setText(QString("%1 项    %2    %3").arg(model->rowCount()).arg(QLocale().formattedDataSize(sum)).arg(path));
+            status->setText(QString(panText::summary()).arg(model->rowCount()).arg(QLocale().formattedDataSize(sum)).arg(path));
         });
     }
     QByteArray ask(bool &ok,bool confirm){
-        auto key=QInputDialog::getText(this,"panZip","压缩包密码",QLineEdit::Password,{},&ok);
+        auto key=QInputDialog::getText(this,"panZip",panText::password(),QLineEdit::Password,{},&ok);
         if(!ok||key.isEmpty()){ok=false;return {};}
         if(confirm){
-            auto again=QInputDialog::getText(this,"加密 ZIP","再次输入密码",QLineEdit::Password,{},&ok);
-            if(ok&&again!=key){ok=false;QMessageBox::warning(this,"panZip","两次输入的密码不一致。");}
+            auto again=QInputDialog::getText(this,panText::encryptedZip(),panText::repeat(),QLineEdit::Password,{},&ok);
+            if(ok&&again!=key){ok=false;QMessageBox::warning(this,"panZip",panText::mismatch());}
         }
         return key.toUtf8();
     }
@@ -130,12 +130,12 @@ class Window final:public QMainWindow {
         if(paths.isEmpty()){choose();return;}
         QString parent;
         if(!testing&&!here){
-            parent=QFileDialog::getExistingDirectory(this,"选择解压位置",QFileInfo(paths.first()).absolutePath());
+            parent=QFileDialog::getExistingDirectory(this,panText::destination(),QFileInfo(paths.first()).absolutePath());
             if(parent.isEmpty())return;
         }
         if(paths.size()==1&&paths.first()!=current&&isZip(paths.first())){
             // 右键直接解压时，先在后台读取目录，只有加密包需要输入密码。
-            start("正在读取目录",{},[this,paths](Task &t){readDirectory(paths.first(),t);},[=]{
+            start(panText::reading(),{},[this,paths](Task &t){readDirectory(paths.first(),t);},[=]{
                 bool secret=needsPassword(contents,selection);
                 List().swap(contents);
                 extractReady(paths,testing,here,selection,parent,secret,&pendingVersion);
@@ -151,39 +151,39 @@ class Window final:public QMainWindow {
         auto version=inspected?*inspected:currentVersion;
         bool ok=true;QByteArray key;
         if(secret||paths.size()>1){
-            if(paths.size()==1||QMessageBox::question(this,"批量解压","这些压缩包需要使用同一个密码吗？",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes)
+            if(paths.size()==1||QMessageBox::question(this,panText::batch(),panText::sharedKey(),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes)
                 key=ask(ok,false);
         }
         if(!ok)return;
-        start(testing?"正在测试":"正在解压",key,[=](Task &t){
+        start(testing?panText::testing():panText::extracting(),key,[=](Task &t){
             QString last;
             for(auto &p:paths){
                 t.check();
                 try{last=unpack(p,here?QFileInfo(p).absolutePath():parent,testing,t,selection,p==listed?&version:nullptr);}
-                catch(const QString &s){if(s=="已取消")throw;throw QString(QFileInfo(p).fileName()+"\n"+s);}
+                catch(const QString &s){if(s==panText::canceled())throw;throw QString(QFileInfo(p).fileName()+"\n"+s);}
             }
-            result=testing?"完整性测试通过":paths.size()==1?"解压完成    "+last:QString("已解压 %1 个压缩包").arg(paths.size());
+            result=testing?panText::passed():paths.size()==1?panText::extracted()+last:QString(panText::batchDone()).arg(paths.size());
         });
     }
     void create(QStringList files,bool secret=false){
         if(files.empty())return;
         auto first=QFileInfo(files.first());
         auto base=files.size()==1?first.fileName():first.dir().dirName();
-        QString filter=secret?"加密 ZIP (*.zip)":"ZIP (*.zip);;7Z (*.7z);;TAR (*.tar);;TAR.GZ (*.tar.gz)";
+        QString filter=secret?panText::zipFilter():"ZIP (*.zip);;7Z (*.7z);;TAR (*.tar);;TAR.GZ (*.tar.gz)";
         QString choice;
-        auto target=QFileDialog::getSaveFileName(this,"新建压缩包（重名保留两份）",first.absolutePath()+"/"+base,filter,&choice,QFileDialog::DontConfirmOverwrite);
+        auto target=QFileDialog::getSaveFileName(this,panText::saveAs(),first.absolutePath()+"/"+base,filter,&choice,QFileDialog::DontConfirmOverwrite);
         if(target.isEmpty())return;
         auto ext=choice.section('*',1).section(')',0,0);
         if(!target.endsWith(ext,Qt::CaseInsensitive))target+=ext;
         bool ok=true;auto key=secret?ask(ok,true):QByteArray();
-        if(ok)start("正在压缩",key,[=](Task &t){result="压缩完成    "+pack(files,target,t);});
+        if(ok)start(panText::packing(),key,[=](Task &t){result=panText::packed()+pack(files,target,t);});
     }
     void choose(){
-        auto paths=QFileDialog::getOpenFileNames(this,"打开压缩包");
+        auto paths=QFileDialog::getOpenFileNames(this,panText::openArchive());
         if(paths.size()==1)open(paths.first());else if(!paths.empty())extract(paths);
     }
     void closeEvent(QCloseEvent *e) override{
-        if(busy){closing=true;task->stop=true;status->setText("正在取消，请稍候…");e->ignore();}
+        if(busy){closing=true;task->stop=true;status->setText(panText::stopping());e->ignore();}
         else e->accept();
     }
     void dragEnterEvent(QDragEnterEvent *e) override{if(!busy&&e->mimeData()->hasUrls())e->acceptProposedAction();}
@@ -195,32 +195,56 @@ class Window final:public QMainWindow {
 public:
     Window(){
         setWindowTitle("panZip");resize(920,560);setMinimumSize(700,380);setAcceptDrops(true);
-        auto bar=addToolBar("常用操作");bar->setMovable(false);bar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        auto languages=menuBar()->addMenu(panText::language());
+        auto group=new QActionGroup(languages);
+        auto saved=panText::preference();
+        auto option=[&](QString code,QString label){
+            auto action=languages->addAction(label);
+            group->addAction(action);
+            action->setCheckable(true);
+            action->setData(code);
+            action->setChecked(saved==code);
+        };
+        option("auto",panText::automaticLanguage());
+        option("zh-CN","简体中文");
+        option("zh-TW","繁體中文");
+        option("en","English");
+        connect(group,&QActionGroup::triggered,this,[this,group](QAction *action){
+            auto code=action->data().toString();
+            auto previous=panText::preference();
+            if(code==previous)return;
+            if(panText::save(code))QMessageBox::information(this,"panZip",panText::restart());
+            else{
+                for(auto item:group->actions())item->setChecked(item->data()==previous);
+                QMessageBox::warning(this,"panZip",panText::settingsError());
+            }
+        });
+        auto bar=addToolBar(panText::toolbar());bar->setMovable(false);bar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         bar->setIconSize(QSize(24,24));
         auto button=[&](QString name,QStyle::StandardPixmap icon,const QKeySequence &key,auto fn){
             auto a=bar->addAction(style()->standardIcon(icon),name);a->setShortcut(key);
             connect(a,&QAction::triggered,this,fn);actions<<a;return a;
         };
-        button("打开",QStyle::SP_DialogOpenButton,QKeySequence::Open,[this]{choose();});
-        button("解压到",QStyle::SP_DialogSaveButton,QKeySequence("Ctrl+E"),[this]{extract(current.isEmpty()?QStringList():QStringList{current});});
-        auto add=button("新建",QStyle::SP_FileDialogNewFolder,QKeySequence::New,[this]{create(QFileDialog::getOpenFileNames(this,"选择文件"));});
+        button(panText::open(),QStyle::SP_DialogOpenButton,QKeySequence::Open,[this]{choose();});
+        button(panText::extract(),QStyle::SP_DialogSaveButton,QKeySequence("Ctrl+E"),[this]{extract(current.isEmpty()?QStringList():QStringList{current});});
+        auto add=button(panText::create(),QStyle::SP_FileDialogNewFolder,QKeySequence::New,[this]{create(QFileDialog::getOpenFileNames(this,panText::files()));});
         auto menu=new QMenu(this);
-        menu->addAction("压缩文件…",this,[this]{create(QFileDialog::getOpenFileNames(this,"选择文件"));});
-        menu->addAction("压缩文件夹…",this,[this]{auto d=QFileDialog::getExistingDirectory(this,"选择文件夹");if(!d.isEmpty())create({d});});
-        menu->addAction("加密 ZIP 文件…",this,[this]{create(QFileDialog::getOpenFileNames(this,"选择文件"),true);});
-        menu->addAction("加密 ZIP 文件夹…",this,[this]{auto d=QFileDialog::getExistingDirectory(this,"选择文件夹");if(!d.isEmpty())create({d},true);});
+        menu->addAction(panText::packFiles(),this,[this]{create(QFileDialog::getOpenFileNames(this,panText::files()));});
+        menu->addAction(panText::packFolder(),this,[this]{auto d=QFileDialog::getExistingDirectory(this,panText::folderPicker());if(!d.isEmpty())create({d});});
+        menu->addAction(panText::encryptFiles(),this,[this]{create(QFileDialog::getOpenFileNames(this,panText::files()),true);});
+        menu->addAction(panText::encryptFolder(),this,[this]{auto d=QFileDialog::getExistingDirectory(this,panText::folderPicker());if(!d.isEmpty())create({d},true);});
         add->setMenu(menu);static_cast<QToolButton*>(bar->widgetForAction(add))->setPopupMode(QToolButton::MenuButtonPopup);
-        button("测试",QStyle::SP_DialogApplyButton,QKeySequence("F5"),[this]{if(!current.isEmpty())extract({current},true);});
-        button("批量解压",QStyle::SP_DirOpenIcon,{},[this]{auto files=QFileDialog::getOpenFileNames(this,"批量解压");if(!files.empty())extract(files);});
-        cancel=bar->addAction(style()->standardIcon(QStyle::SP_DialogCancelButton),"取消");cancel->setEnabled(false);
+        button(panText::test(),QStyle::SP_DialogApplyButton,QKeySequence("F5"),[this]{if(!current.isEmpty())extract({current},true);});
+        button(panText::batch(),QStyle::SP_DirOpenIcon,{},[this]{auto files=QFileDialog::getOpenFileNames(this,panText::batch());if(!files.empty())extract(files);});
+        cancel=bar->addAction(style()->standardIcon(QStyle::SP_DialogCancelButton),panText::cancel());cancel->setEnabled(false);
         connect(cancel,&QAction::triggered,this,[this]{if(task)task->stop=true;});
         auto spacer=new QWidget;spacer->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);bar->addWidget(spacer);
-        threads->addItem("自动线程",0);for(int n:{1,2,4,8,16,24,32,48,64})threads->addItem(QString("%1 线程").arg(n),n);
-        bar->addWidget(threads);search->setPlaceholderText("搜索包内文件");search->setClearButtonEnabled(true);search->setMaximumWidth(220);bar->addWidget(search);
+        threads->addItem(panText::automatic(),0);for(int n:{1,2,4,8,16,24,32,48,64})threads->addItem(QString(panText::threads()).arg(n),n);
+        bar->addWidget(threads);search->setPlaceholderText(panText::search());search->setClearButtonEnabled(true);search->setMaximumWidth(220);bar->addWidget(search);
         tree->setModel(model);tree->setRootIsDecorated(false);tree->setUniformRowHeights(true);
         tree->setSelectionMode(QAbstractItemView::ExtendedSelection);tree->header()->setStretchLastSection(false);
         tree->header()->setSectionResizeMode(0,QHeaderView::Stretch);tree->setColumnWidth(1,140);
-        auto selected=new QAction("解压选中项…",tree);actions<<selected;tree->addAction(selected);tree->setContextMenuPolicy(Qt::ActionsContextMenu);
+        auto selected=new QAction(panText::selected(),tree);actions<<selected;tree->addAction(selected);tree->setContextMenuPolicy(Qt::ActionsContextMenu);
         connect(selected,&QAction::triggered,this,[this]{
             QSet<QString> names;for(const auto &row:tree->selectionModel()->selectedRows())names.insert(row.data().toString());
             if(!names.empty())extract({current},false,false,names);
@@ -251,6 +275,11 @@ int main(int argc,char **argv){
         }
         QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
         QApplication app(argc,argv);app.setApplicationName("panZip");app.setWindowIcon(QIcon::fromTheme("panzip"));
+        QTranslator qt;
+        auto language=panText::current();
+        QString locale=language==panText::Traditional?"zh_TW":language==panText::Simplified?"zh_CN":"en";
+        if(qt.load("qtbase_"+locale,QLibraryInfo::location(QLibraryInfo::TranslationsPath)))
+            app.installTranslator(&qt);
         Window w;w.show();
         auto args=app.arguments().mid(1);
         if(args==QStringList{"--ui-test"}){

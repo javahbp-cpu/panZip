@@ -506,6 +506,8 @@ DEB 和 RPM 带有 DDE 右键配置和 Peony 3 菜单插件，安装通常需要
 
 预览版支持 ZIP、7Z、TAR、TAR.GZ 压缩和解压，也能创建 AES-256 加密 ZIP、搜索文件和批量解压。这个版本还没加入自动更新，7Z 仍使用系统的 libarchive。
 
+从源码构建的 Linux 版支持简体中文、繁體中文和英语。在「语言 / Language」中选择，重启 panZip 后生效。
+
 [查看 Linux 运行库版本和安装说明](./linux/README.md)
 
 ## <img src="./assets/sections/build.svg" width="26" height="26" align="absmiddle" alt=""> 构建与测试

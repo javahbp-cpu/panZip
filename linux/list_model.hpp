@@ -67,7 +67,7 @@ public:
     int columnCount(const QModelIndex &parent={}) const override{return parent.isValid()?0:3;}
     QVariant headerData(int section,Qt::Orientation orientation,int role)const override{
         if(orientation!=Qt::Horizontal||role!=Qt::DisplayRole||section<0||section>=3)return {};
-        static const QString labels[]={"名称","原始大小","类型"};
+        static const QString labels[]={panText::name(),panText::originalSize(),panText::type()};
         return labels[section];
     }
     QVariant data(const QModelIndex &idx,int role)const override{
@@ -77,7 +77,7 @@ public:
         const auto &m=entries[sourceRow(idx.row())];
         if(idx.column()==0)return m.path;
         if(idx.column()==1)return m.directory?QString():QLocale().formattedDataSize(m.size);
-        return m.directory?"文件夹":m.encrypted?"加密文件":"文件";
+        return QString::fromUtf8(m.directory?panText::folder():m.encrypted?panText::encrypted():panText::file());
     }
 };
 } // namespace fz

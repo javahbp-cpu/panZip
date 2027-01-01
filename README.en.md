@@ -487,6 +487,8 @@ Run `uname -m` to find your processor architecture. DEB and RPM packages include
   <a href="https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip-1.5.1-linux-loong64.tar.gz"><img src="./assets/buttons/tar.svg" width="68" height="28" alt="LoongArch64 tar.gz"></a>
 </p>
 
+Linux builds from the current source support English, Simplified Chinese and Traditional Chinese. Choose **Language** and reopen panZip to apply your choice.
+
 This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction and AES-256 ZIP creation. It uses libarchive for 7Z and has no automatic updater. [Library versions and Linux build instructions in Chinese](./linux/README.md)
 
 ## <img src="./assets/sections/build.svg" width="26" height="26" align="absmiddle" alt=""> Build and test

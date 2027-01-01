@@ -6,7 +6,7 @@ using namespace fz;
 static void testRightClick(const QString &zip,const QString &dest,const QString &mixed){
     Window window;
     QAction *cancel=nullptr;
-    for(auto *action:window.findChildren<QAction*>())if(action->text()=="取消")cancel=action;
+    for(auto *action:window.findChildren<QAction*>())if(action->text()==panText::cancel())cancel=action;
     require(cancel,"cancel action");
     int prompts=0;
     bool replace=false,swapped=false;
@@ -49,7 +49,7 @@ static void testRightClick(const QString &zip,const QString &dest,const QString 
     auto output=QFileInfo(mixed).dir().filePath(stem(mixed));
     replace=true;
     window.dispatch({"--here",mixed});wait();
-    require(prompts==1&&swapped&&warning.contains("压缩包已变化")&&!QFile::exists(output),
+    require(prompts==1&&swapped&&warning.contains(panText::changed())&&!QFile::exists(output),
             "reject replacement during password dialog");
     replace=false;warning.clear();
     window.dispatch({"--here",mixed});wait();
@@ -61,6 +61,14 @@ int main(int argc,char **argv){
     try{
         QTemporaryDir root;
         require(root.isValid(),"temporary directory");
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,root.path());
+        auto code=argc==2?QString(argv[1]):QString("zh-CN");
+        require(panText::save(code)&&panText::preference()==code,"language preference");
+        QString expected=code=="en"?"Open":code=="zh-TW"?"開啟":"打开";
+        require(expected==panText::open(),"translated action");
+        require(panText::resolve("auto",QLocale("zh_HK"))==panText::Traditional&&
+                panText::resolve("auto",QLocale("zh_CN"))==panText::Simplified&&
+                panText::resolve("auto",QLocale("fr_FR"))==panText::English,"system language");
         QStringList paths;
         for(QString name:{"a.txt","B.TXT","中文[1].txt","data.bin"}){
             QFile file(root.filePath(name));
@@ -73,7 +81,7 @@ int main(int argc,char **argv){
         auto cancelled=root.filePath("cancelled.zip");
         bool aborted=false;
         try{publish(zip,cancelled,stopped);}
-        catch(const QString &e){aborted=e=="已取消";}
+        catch(const QString &e){aborted=e==panText::canceled();}
         require(aborted&&QFile::exists(zip)&&!QFile::exists(cancelled),"cancel before publishing a result");
         ArchiveModel model;
         QTreeView tree;
@@ -99,7 +107,7 @@ int main(int argc,char **argv){
         require(!selection.hasSelection(),"no stale selection");
         model.replace({{"folder",0,true,false},{"new",3,false,true}});
         require(model.rowCount()==2&&model.index(0,1).data().toString().isEmpty()&&
-                model.index(1,2).data().toString()=="加密文件","reset and display roles");
+                model.index(1,2).data().toString()==panText::encrypted(),"reset and display roles");
         QString prefix(300,'x');
         model.replace({{prefix+"甲.txt",4,false,false},{prefix+"乙.txt",5,false,false}});
         search(prefix,2);search(prefix+"乙.TXT",1);select(0);
@@ -133,6 +141,23 @@ int main(int argc,char **argv){
         auto single=pack({paths.front()},root.filePath("right-click.zip"),task);
         require(QFile::remove(paths.front()),"remove source file");
         testRightClick(single,paths.front(),zip);
+        Window window;
+        auto menu=window.menuBar()->actions().first()->menu();
+        require(menu&&menu->actions().size()==4,"language menu");
+        auto next=code=="en"?"zh-TW":"en";
+        bool switched=false;
+        for(auto action:menu->actions()){
+            require(action->isChecked()==(action->data()==code),"saved language selection");
+            if(action->data()==next){
+                QTimer::singleShot(0,[]{
+                    if(auto box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))box->accept();
+                });
+                action->trigger();
+                switched=action->isChecked();
+                break;
+            }
+        }
+        require(switched&&panText::preference()==next&&expected==panText::open(),"switch on restart");
         std::cout<<"List filtering, selection, cancellation, mixed ZIP and replacement PASS\n";
     }catch(const QString &s){std::cerr<<s.toStdString()<<'\n';return 1;}
 }

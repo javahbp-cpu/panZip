@@ -11,7 +11,7 @@ LIBS = $(shell pkg-config --cflags --libs libarchive libzip)
 .PHONY: all check check-menu install clean
 all: panzip
 
-HEADERS = archive.hpp pack.hpp list_model.hpp ../src/parallel.hpp ../src/archive_limits.hpp
+HEADERS = locale.hpp archive.hpp pack.hpp list_model.hpp ../src/parallel.hpp ../src/archive_limits.hpp
 
 panzip: main.cpp $(HEADERS)
 	$(CXX) $(FLAGS) $< $(QT) $(LIBS) -o $@
@@ -19,21 +19,26 @@ panzip: main.cpp $(HEADERS)
 peony.moc: peony.cpp
 	$(MOC) -I$(PEONY_INCLUDE) $(shell pkg-config --cflags Qt5Widgets) $< -o $@
 
-libpanzip-menu.so: peony.cpp peony.moc
+libpanzip-menu.so: peony.cpp peony.moc locale.hpp
 	$(CXX) $(FLAGS) -shared -I$(PEONY_INCLUDE) $< $(QT) -o $@
 
-test-peony: test_peony.cpp
+test-peony: test_peony.cpp locale.hpp
 	$(CXX) $(FLAGS) -I$(PEONY_INCLUDE) $< $(QT) -o $@
 
 test-list: test_list.cpp main.cpp $(HEADERS)
 	$(CXX) $(FLAGS) $< $(QT) $(LIBS) -o $@
 
 check: panzip test-list
-	QT_QPA_PLATFORM=offscreen ./test-list
+	python3 test_locale.py ./panzip
+	QT_QPA_PLATFORM=offscreen ./test-list zh-CN
+	QT_QPA_PLATFORM=offscreen ./test-list zh-TW
+	QT_QPA_PLATFORM=offscreen ./test-list en
 	python3 test.py ./panzip
 
 check-menu: libpanzip-menu.so test-peony
-	QT_QPA_PLATFORM=offscreen ./test-peony "$(CURDIR)/libpanzip-menu.so"
+	QT_QPA_PLATFORM=offscreen ./test-peony "$(CURDIR)/libpanzip-menu.so" zh-CN
+	QT_QPA_PLATFORM=offscreen ./test-peony "$(CURDIR)/libpanzip-menu.so" zh-TW
+	QT_QPA_PLATFORM=offscreen ./test-peony "$(CURDIR)/libpanzip-menu.so" en
 
 BIN ?= panzip
 MENU ?= libpanzip-menu.so
