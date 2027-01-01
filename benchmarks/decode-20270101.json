@@ -1,0 +1,403 @@
+{
+  "date": "2027-01-01",
+  "cpu": "Intel Core Ultra 7 270K Plus",
+  "logical_cpus": 24,
+  "ram_gib": 32,
+  "storage": "2 x Samsung MZALQ512HALU-000L2 NVMe",
+  "windows": "10.0.26300",
+  "python": "3.13.15",
+  "exe_sha256": {
+    "base": "67770d5082a6827f49ca19073f684b4b38f6b4630d3977d4184ad74a49017773",
+    "first": "6817157fe293ea3654b1a66266caf8855d76ec83ca3530f8535ea50b51520747",
+    "final": "401a1859660c35b9f79d81c9b82e82c700cc444215cc1a73933e02b3295ae04a"
+  },
+  "exe_bytes": {
+    "base": 4423168,
+    "first": 3929088,
+    "final": 3929600
+  },
+  "nsis_3_13_setup_bytes": {
+    "base": 3087149,
+    "first": 2654064,
+    "final": 2654147
+  },
+  "profile": {
+    "warmup_per_build": 1,
+    "round_order": [
+      "base, candidate",
+      "candidate, base",
+      "base, candidate"
+    ],
+    "working_set": "main plus isolated decoder sampled together, shared pages can be counted twice"
+  },
+  "samples": {
+    "tiny.zip": {
+      "sha256": "adc944e3d56d194c131e3ecada6fa15907698e359b1c21544230c871d1c8c855",
+      "manifest_sha256": "6850862ef673a36603791edea5e934869c19d098112ee303846cad3a1a99153b",
+      "file_count": 12000,
+      "bytes": 12288000,
+      "extract": {
+        "base": {
+          "seconds": [
+            2.982944,
+            3.083467,
+            2.988356
+          ],
+          "median_s": 2.988356,
+          "sampled_peak_ws_mib": [
+            30.48,
+            30.62,
+            30.49
+          ],
+          "median_peak_ws_mib": 30.49
+        },
+        "candidate": {
+          "seconds": [
+            2.778716,
+            2.767546,
+            2.761751
+          ],
+          "median_s": 2.767546,
+          "sampled_peak_ws_mib": [
+            30.86,
+            30.65,
+            30.89
+          ],
+          "median_peak_ws_mib": 30.86
+        }
+      },
+      "candidate_build": "first"
+    },
+    "solid.rar": {
+      "sha256": "6b8d8e840b1acea704285ece760910dd0ea92b9e745f82cc4859b56a72ca6563",
+      "manifest_sha256": "dd0c59ba283461e4d0d6ae249bcfe1e0de40943fb046b704164e372a533a11b8",
+      "file_count": 144,
+      "bytes": 2415919104,
+      "extract": {
+        "base": {
+          "seconds": [
+            4.395994,
+            4.476238,
+            4.283026
+          ],
+          "median_s": 4.395994,
+          "sampled_peak_ws_mib": [
+            30.57,
+            30.6,
+            30.59
+          ],
+          "median_peak_ws_mib": 30.59
+        },
+        "candidate": {
+          "seconds": [
+            2.301148,
+            2.30947,
+            2.114205
+          ],
+          "median_s": 2.301148,
+          "sampled_peak_ws_mib": [
+            32.61,
+            32.58,
+            32.59
+          ],
+          "median_peak_ws_mib": 32.59
+        }
+      },
+      "test": {
+        "base": {
+          "seconds": [
+            2.705685,
+            2.868021,
+            2.791274
+          ],
+          "median_s": 2.791274,
+          "sampled_peak_ws_mib": [
+            30.44,
+            30.45,
+            30.46
+          ],
+          "median_peak_ws_mib": 30.45
+        },
+        "candidate": {
+          "seconds": [
+            1.523152,
+            1.545291,
+            1.658774
+          ],
+          "median_s": 1.545291,
+          "sampled_peak_ws_mib": [
+            30.45,
+            30.45,
+            30.46
+          ],
+          "median_peak_ws_mib": 30.45
+        }
+      },
+      "candidate_build": "first"
+    },
+    "groups.7z": {
+      "sha256": "b9d35d7e26fc3caf95a1ced45906a1cb4952065dba5fb6c7951a674cb801afec",
+      "manifest_sha256": "dd0c59ba283461e4d0d6ae249bcfe1e0de40943fb046b704164e372a533a11b8",
+      "file_count": 144,
+      "bytes": 2415919104,
+      "extract": {
+        "base": {
+          "seconds": [
+            2.486053,
+            2.787757,
+            2.378823
+          ],
+          "median_s": 2.486053,
+          "sampled_peak_ws_mib": [
+            55.68,
+            55.65,
+            55.68
+          ],
+          "median_peak_ws_mib": 55.68
+        },
+        "candidate": {
+          "seconds": [
+            2.097147,
+            2.356968,
+            1.920437
+          ],
+          "median_s": 2.097147,
+          "sampled_peak_ws_mib": [
+            47.36,
+            47.33,
+            47.35
+          ],
+          "median_peak_ws_mib": 47.35
+        }
+      },
+      "test": {
+        "base": {
+          "seconds": [
+            0.680237,
+            0.650132,
+            0.671185
+          ],
+          "median_s": 0.671185,
+          "sampled_peak_ws_mib": [
+            55.67,
+            55.51,
+            55.55
+          ],
+          "median_peak_ws_mib": 55.55
+        },
+        "candidate": {
+          "seconds": [
+            0.4795,
+            0.469522,
+            0.518007
+          ],
+          "median_s": 0.4795,
+          "sampled_peak_ws_mib": [
+            63.89,
+            63.86,
+            63.86
+          ],
+          "median_peak_ws_mib": 63.86
+        }
+      },
+      "candidate_build": "first"
+    },
+    "solid.7z": {
+      "sha256": "4a7a41b9f911abca1455bab4ceae43eabbe37dad68421ea75a6d892a484a28de",
+      "manifest_sha256": "dd0c59ba283461e4d0d6ae249bcfe1e0de40943fb046b704164e372a533a11b8",
+      "file_count": 144,
+      "bytes": 2415919104,
+      "extract": {
+        "base": {
+          "seconds": [
+            2.318121,
+            3.195906,
+            3.040552
+          ],
+          "median_s": 3.040552,
+          "sampled_peak_ws_mib": [
+            40.78,
+            40.77,
+            40.8
+          ],
+          "median_peak_ws_mib": 40.78
+        },
+        "candidate": {
+          "seconds": [
+            2.727312,
+            3.085041,
+            2.809317
+          ],
+          "median_s": 2.809317,
+          "sampled_peak_ws_mib": [
+            40.77,
+            40.77,
+            40.76
+          ],
+          "median_peak_ws_mib": 40.77
+        }
+      },
+      "test": {
+        "base": {
+          "seconds": [
+            2.085449,
+            2.089043,
+            2.086074
+          ],
+          "median_s": 2.086074,
+          "sampled_peak_ws_mib": [
+            40.66,
+            40.67,
+            40.66
+          ],
+          "median_peak_ws_mib": 40.66
+        },
+        "candidate": {
+          "seconds": [
+            0.652416,
+            0.651298,
+            0.653651
+          ],
+          "median_s": 0.652416,
+          "sampled_peak_ws_mib": [
+            87.56,
+            87.6,
+            87.57
+          ],
+          "median_peak_ws_mib": 87.57
+        }
+      },
+      "candidate_build": "final",
+      "earlier_extract": {
+        "candidate_build": "first",
+        "base": {
+          "seconds": [
+            2.765335,
+            2.74148,
+            2.569557
+          ],
+          "median_s": 2.74148,
+          "sampled_peak_ws_mib": [
+            40.77,
+            40.77,
+            40.79
+          ],
+          "median_peak_ws_mib": 40.77
+        },
+        "candidate": {
+          "seconds": [
+            3.349408,
+            2.844899,
+            3.354707
+          ],
+          "median_s": 3.349408,
+          "sampled_peak_ws_mib": [
+            40.75,
+            40.76,
+            40.78
+          ],
+          "median_peak_ws_mib": 40.76
+        }
+      }
+    }
+  },
+  "large_zip64": {
+    "runs": {
+      "base": {
+        "exe_sha256": "67770d5082a6827f49ca19073f684b4b38f6b4630d3977d4184ad74a49017773",
+        "idle_percent_before": 97.6,
+        "seconds": 226.704021,
+        "read4k": {
+          "n": 2096,
+          "median_ms": 28.559,
+          "p95_ms": 105.522,
+          "p99_ms": 186.442,
+          "max_ms": 307.733,
+          "over100ms": 113,
+          "over100ms_per_minute": 29.91,
+          "excess_over100ms_ms": 5344.554
+        },
+        "volume_written_mib": 21864.2,
+        "after_exit_20s": {
+          "volume_written_mib": 36.01,
+          "read4k_count": 189,
+          "max_ms": 7.111
+        }
+      },
+      "before_extended_path_fix": {
+        "exe_sha256": "36c8e444875d84fc0c88662285ca87ebc86e058a43c1eaa057bfa3920e04df41",
+        "idle_percent_before": 98.17,
+        "seconds": 152.478728,
+        "read4k": {
+          "n": 1326,
+          "median_ms": 21.88,
+          "p95_ms": 175.094,
+          "p99_ms": 266.188,
+          "max_ms": 439.308,
+          "over100ms": 208,
+          "over100ms_per_minute": 81.85,
+          "excess_over100ms_ms": 13375.443
+        },
+        "volume_written_mib": 21548.65,
+        "after_exit_20s": {
+          "volume_written_mib": 44.5,
+          "read4k_count": 189,
+          "max_ms": 4.778
+        }
+      },
+      "after_extended_path_fix": {
+        "exe_sha256": "29813994ca826dbc08b6a2f370a4f90070c34da8aff72fdedc865028362cdc8f",
+        "idle_percent_before": 96.17,
+        "seconds": 154.412368,
+        "read4k": {
+          "n": 1406,
+          "median_ms": 2.615,
+          "p95_ms": 98.985,
+          "p99_ms": 214.445,
+          "max_ms": 533.485,
+          "over100ms": 69,
+          "over100ms_per_minute": 26.81,
+          "excess_over100ms_ms": 5700.265
+        },
+        "volume_written_mib": 21844.71,
+        "after_exit_20s": {
+          "volume_written_mib": 23.5,
+          "read4k_count": 190,
+          "max_ms": 1.279
+        }
+      },
+      "final": {
+        "exe_sha256": "401a1859660c35b9f79d81c9b82e82c700cc444215cc1a73933e02b3295ae04a",
+        "idle_percent_before": 91.69,
+        "seconds": 143.005754,
+        "read4k": {
+          "n": 1314,
+          "median_ms": 2.253,
+          "p95_ms": 89.655,
+          "p99_ms": 201.782,
+          "max_ms": 302.609,
+          "over100ms": 61,
+          "over100ms_per_minute": 25.59,
+          "excess_over100ms_ms": 3635.54
+        },
+        "volume_written_mib": 22165.18,
+        "after_exit_20s": {
+          "volume_written_mib": 24.94,
+          "read4k_count": 190,
+          "max_ms": 0.796
+        }
+      }
+    },
+    "archive_bytes": 21636713568,
+    "archive_sha256": "c704ad1be43d9589f71cba5afc97439a6b0d67c0e07735916a7ec2963c1b2dbf",
+    "file_count": 10695,
+    "directories": 387,
+    "bytes": 22339870777,
+    "manifest_sha256": "10e90aee9c750ba188346bc3b7e3b9d8ddf9e33141806f58d6fe2e0b11dacce1"
+  },
+  "commits": {
+    "base": "99e4af67d1116791a757b96a5b95a0cd91d44902",
+    "first": "d09d469638b6732dd72463136cb82fbf3f0c2ed6",
+    "final": "a54bb7410ec0fb4d81f103b7963f1955ccc4a985"
+  }
+}

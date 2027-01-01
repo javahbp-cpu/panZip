@@ -1,5 +1,77 @@
 # panZip 压缩与解压实测
 
+## Windows 开发版解压实测 · 2027 年 1 月 1 日
+
+下表四组测试在同一台电脑上完成。每组用同一份压缩包，两版各预热一次，交替跑三轮，取中位数。耗时包括写出文件，解压后的逐文件核对另计。
+
+| 解压内容 | 改动前 | 开发版 | 解压时的内存峰值 |
+| --- | ---: | ---: | ---: |
+| 固实 RAR5 · 2.25 GiB | 4.40 s | 2.30 s | 30.59 → 32.59 MiB |
+| 九组 7Z · 2.25 GiB | 2.49 s | 2.10 s | 55.68 → 47.35 MiB |
+| 单组 7Z · 2.25 GiB | 3.04 s | 2.81 s | 40.78 → 40.77 MiB |
+| 小文件 ZIP · 12,000 个文件 | 2.99 s | 2.77 s | 30.49 → 30.86 MiB |
+
+这份单组 7Z 解压时只保留一份字典，边解码边写盘。只做完整性校验时，部分文件边界恰好重置了 LZMA2 字典，各段也能独立校验，可以并行处理。校验时间从 2.09 秒降到 0.65 秒，峰值内存从 40.66 MiB 增到 87.57 MiB。
+
+**20.15 GiB ZIP64**　同一份包各测一次，解压用时从 226.70 秒缩短到 143.01 秒。其间，从目标盘读 4 KiB 的等待中位数从 28.56 毫秒降到 2.25 毫秒。仍有短时卡顿，最长一次等了 303 毫秒。
+
+<details>
+<summary>测试环境、各轮数据和复测命令</summary>
+
+基准版为 [99e4af6](https://github.com/javahbp-cpu/panZip/commit/99e4af67d1116791a757b96a5b95a0cd91d44902)。固实 RAR5、九组 7Z 和小文件 ZIP 测的是 [d09d469](https://github.com/javahbp-cpu/panZip/commit/d09d469638b6732dd72463136cb82fbf3f0c2ed6)。这版的单组 7Z 解压从 2.74 秒增加到 3.35 秒。调整单组 7Z 的写入方式后，用 [a54bb74](https://github.com/javahbp-cpu/panZip/commit/a54bb7410ec0fb4d81f103b7963f1955ccc4a985) 和基准版重新测了单组 7Z 和大 ZIP。单组 7Z 的三轮解压里有两轮更快，一轮更慢。三个构建的版本号均为 3.5.7，具体文件以 SHA-256 区分。
+
+从基准版到最终构建，单文件程序从 4,423,168 字节减到 3,929,600 字节，缩小 11.2%。用 NSIS 3.13 打包的安装程序从 3,087,149 字节减到 2,654,147 字节，缩小 14.0%。
+
+| 只校验，不写出文件 | 改动前 | 开发版 | 校验时的内存峰值 |
+| --- | ---: | ---: | ---: |
+| 固实 RAR5 | 2.79 s | 1.55 s | 30.45 → 30.45 MiB |
+| 九组 7Z | 0.67 s | 0.48 s | 55.55 → 63.86 MiB |
+| 单组 7Z | 2.09 s | 0.65 s | 40.66 → 87.57 MiB |
+
+Windows 11 x64，Core Ultra 7 270K Plus，32 GiB 内存，Python 3.13.15。压缩包放在系统盘，解压到另一块三星 NVMe。解压时间从进程启动算到退出，随后核对路径、大小和 SHA-256。每隔约 10 毫秒采一次主进程和解码进程的工作集，取同一时刻的总和。共享页可能重复计入。
+
+用 WinRAR 7.30 和 7-Zip 26.06 生成压缩包。按仓库说明准备好构建环境，在三个提交上分别运行 `./src/build.ps1 -OutputName 文件名`，将基准、首版、修订版存为 `base.exe`、`checked.exe`、`solidfix.exe`。回到修订版，在仓库根目录运行下列 PowerShell 命令。`E:/` 换成有足够空间的测试盘，`tiny` 和 `streams` 目录需由脚本新建。
+
+```powershell
+python -B benchmarks/small_files.py tiny
+python -B benchmarks/stream_sample.py streams
+Push-Location streams
+Rar.exe a -cfg- -ma5 -idq -md8m -mt4 -m2 -s -r solid.rar sample
+7z.exe a -t7z -mx=3 -m0=LZMA2:d=8m -mmt=4 -ms=16f -mf=off -bsp0 groups.7z sample
+7z.exe a -t7z -mx=3 -m0=LZMA2:d=16m -mmt=4 -ms=on -mf=off -bsp0 solid.7z sample
+Pop-Location
+
+$opts = @('--work','E:/','--tool','base=base.exe','--rounds','3','--warm')
+python -B benchmarks/decoder_profile.py tiny/tiny.zip tiny/tiny.json @opts --tool checked=checked.exe --output tiny.json
+foreach ($archive in 'solid.rar','groups.7z','solid.7z') {
+    $candidate = if ($archive -eq 'solid.7z') { 'solidfix=solidfix.exe' } else { 'checked=checked.exe' }
+    python -B benchmarks/decoder_profile.py "streams/$archive" streams/manifest.json @opts --tool $candidate --output "$archive.json"
+    python -B benchmarks/decoder_profile.py "streams/$archive" streams/manifest.json @opts --tool $candidate --test --output "$archive.test.json"
+}
+```
+
+大 ZIP 单独测，每个构建跑一次，压缩包放在第二块 NVMe，解压到系统盘。用 [large.py](./large.py) 的 `--panzip-only --responsiveness` 模式，目标卷在开跑前 10 秒的平均空闲率至少为 75%。解压时约每 100 毫秒从同卷的另一个文件无缓存读取 4 KiB，退出后再测 20 秒。卷写入量包含其他进程。其中“修复长路径前”和“修复长路径后”是两次开发中间构建。每次都核对 10,695 个文件和 387 个目录的路径，逐文件检查长度和 CRC32，再比对 SHA-256 清单。原包不随仓库分发。
+
+| 20.15 GiB ZIP64 | 耗时 | 读盘中位数 | P95 | 最长一次 | 超过 100 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 改动前 | 226.70 s | 28.56 ms | 105.5 ms | 307.7 ms | 113 / 2096 |
+| 修复长路径前 | 152.48 s | 21.88 ms | 175.1 ms | 439.3 ms | 208 / 1326 |
+| 修复长路径后 | 154.41 s | 2.62 ms | 99.0 ms | 533.5 ms | 69 / 1406 |
+| 最终构建 | 143.01 s | 2.25 ms | 89.7 ms | 302.6 ms | 61 / 1314 |
+
+P95 表示 95% 的读取在这个时间内完成。改动前和最终构建每分钟分别有 29.9 次和 25.6 次读取超过 100 毫秒。最慢的 1% 仍有波动，P99 从 186.4 毫秒升到 201.8 毫秒。退出后的 20 秒里，目标卷分别写入了 36.01 MiB 和 24.94 MiB，最长读盘等待分别为 7.11 毫秒和 0.80 毫秒。SSD 回收、缓存和后台任务都会影响单轮结果。
+
+换用自己的大包复测时，将 `E:/sample.zip` 改为实际文件路径。每次使用新的报告文件名，等目标盘恢复空闲后再跑下一轮。
+
+```powershell
+python -B benchmarks/large.py E:/sample.zip --panzip-only --panzip base.exe --work "$env:TEMP" --output build/base-large.json --responsiveness build/base-latency.json
+python -B benchmarks/large.py E:/sample.zip --panzip-only --panzip solidfix.exe --work "$env:TEMP" --output build/solidfix-large.json --responsiveness build/solidfix-latency.json
+```
+
+[各轮计时、工作集采样峰值和 SHA-256](./decode-20270101.json) · [计时脚本](./decoder_profile.py)
+
+</details>
+
 <a id="scheduling"></a>
 
 ## 3.3.0 打开大目录和同时解压
