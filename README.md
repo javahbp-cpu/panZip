@@ -9,7 +9,7 @@
 
 <p align="center">
   右键批量解压 ZIP、RAR 和 7Z，每个包放进单独的文件夹。<br>
-  跨压缩包搜索文件，选中后单独提取。大 ZIP 解压中断后，可以接着解。<br>
+  忘了文件在哪个压缩包里？搜文件名就能找到，不用逐个解压。<br>
   免费开源。免安装版只有 3.92 MiB，双击就能用，无需管理员权限。<br>
   Free, open-source file archiver for Windows · <a href="./README.en.md"><strong>English guide &amp; downloads →</strong></a>
 </p>
@@ -204,9 +204,9 @@ panZip 会跳过检查通过的完整文件。遇到只解了一半的大文件�
 
 <a id="search"></a>
 
-## <img src="./assets/sections/search.svg" width="26" height="26" align="absmiddle" alt=""> 跨压缩包搜索
+## <img src="./assets/sections/search.svg" width="26" height="26" align="absmiddle" alt=""> 怎么在多个压缩包里找文件？
 
-忘了清单在哪个包里？按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd>，选存放压缩包的文件夹，搜「清单」。双击图片或文本可以预览，选中结果点「提取到」就能单独取出来。
+比如要找一份清单，按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd>，选存放压缩包的文件夹，搜「清单」。双击图片或文本可以预览，选中结果点「提取到」就能单独取出来。
 
 <p align="center"><img src="./assets/panzip-search.png" width="720" alt="在 ZIP、7Z 和 TAR.GZ 里找到五份清单"></p>
 
