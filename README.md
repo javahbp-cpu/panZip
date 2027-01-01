@@ -8,8 +8,9 @@
 </h1>
 
 <p align="center">
-  右键批量解压 ZIP、RAR 和 7Z，对比两个包的变化，跨压缩包找文件。<br>
-  开源，安装版和免安装版都无需管理员权限。
+  右键批量解压 ZIP、RAR 和 7Z。在多个压缩包里找文件，或对比两个版本的变化。<br>
+  免费开源，免安装版只有一个 EXE，无需管理员权限。<br>
+  Free, open-source file archiver for Windows · <a href="./README.en.md"><strong>English guide &amp; downloads →</strong></a>
 </p>
 
 <p align="center">
@@ -45,7 +46,7 @@
 
 <a id="quick-start"></a>
 
-## <img src="./assets/sections/start.svg" width="26" height="26" align="absmiddle" alt=""> 快速上手
+## <img src="./assets/sections/start.svg" width="26" height="26" align="absmiddle" alt=""> 快速上手 · 打开 ZIP、RAR 和 7Z 文件
 
 把 ZIP、RAR 或 7Z 拖进 panZip。选中文件按 <kbd>Ctrl</kbd> + <kbd>C</kbd>，到目标文件夹按 <kbd>Ctrl</kbd> + <kbd>V</kbd>。粘贴时才开始解压，等复制完成再关闭 panZip。
 
@@ -103,7 +104,7 @@
 
 <a id="batch"></a>
 
-## <img src="./assets/sections/menu.svg" width="26" height="26" align="absmiddle" alt=""> 右键解压
+## <img src="./assets/sections/menu.svg" width="26" height="26" align="absmiddle" alt=""> 右键批量解压到同名文件夹
 
 先打开一次 panZip。选中几个压缩包，按 <kbd>Shift</kbd> + <kbd>F10</kbd>，选 **「panZip → 解压到同名文件夹」**。每个包会解压到单独的文件夹，解压完进度窗口会自动关闭。
 
@@ -169,7 +170,7 @@
 
 <a id="resume"></a>
 
-## <img src="./assets/sections/resume.svg" width="26" height="26" align="absmiddle" alt=""> ZIP 断点续解
+## <img src="./assets/sections/resume.svg" width="26" height="26" align="absmiddle" alt=""> ZIP 断点续解 · 解压中断后怎么继续？
 
 上次选了 `D:\照片`，这次还选 `D:\照片`。原来的 ZIP 要留在原处，文件名也别改。
 
@@ -234,7 +235,7 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 
 <a id="pack"></a>
 
-## <img src="./assets/sections/pack.svg" width="26" height="26" align="absmiddle" alt=""> 创建压缩包
+## <img src="./assets/sections/pack.svg" width="26" height="26" align="absmiddle" alt=""> 创建 ZIP、7Z 和 TAR.GZ 压缩包
 
 按 <kbd>Ctrl</kbd> + <kbd>N</kbd> 选文件，或把文件夹拖进窗口。选好格式和保存位置，点「开始压缩」。
 
@@ -315,6 +316,15 @@ panZip 按包内路径、文件大小和 CRC 对比，忽略时间、注释和�
 </details>
 
 ## <img src="./assets/sections/feedback.svg" width="26" height="26" align="absmiddle" alt=""> 解压常见问题
+
+<details>
+<summary>没装 WinRAR 或 7-Zip，怎么打开 RAR 文件？</summary>
+
+下载上面的免安装版，双击 `panZip.exe`，把 RAR 文件拖进窗口。点「解压到」可以解压整个包，只需要几个文件就选中后拖到目标文件夹。
+
+panZip 能解压 RAR，不能创建 RAR。要把文件打包发给别人，按 <kbd>Ctrl</kbd> + <kbd>N</kbd>，选 ZIP 或 7Z。
+
+</details>
 
 <details>
 <summary>能先查毒再解压吗？</summary>

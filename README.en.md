@@ -8,8 +8,8 @@
 </h1>
 
 <p align="center">
-  Extract ZIP, RAR and 7Z files, compare two archives or find a file across many of them.<br>
-  Free and open source. Portable EXE and per-user installer available.
+  Extract ZIP, RAR and 7Z files, search across archives or compare two versions.<br>
+  Free and open source. Run a single EXE without installation or admin rights.
 </p>
 
 <p align="center">
@@ -45,7 +45,7 @@
 
 <a id="quick-start"></a>
 
-## <img src="./assets/sections/start.svg" width="26" height="26" align="absmiddle" alt=""> Quick start
+## <img src="./assets/sections/start.svg" width="26" height="26" align="absmiddle" alt=""> How to open ZIP, RAR and 7Z files on Windows
 
 Drop a ZIP, RAR or 7Z into panZip. Select the files you need, press <kbd>Ctrl</kbd> + <kbd>C</kbd>, then paste them into a folder in Explorer. Extraction starts on paste. Keep panZip open until the copy finishes.
 
@@ -64,7 +64,7 @@ Drop a ZIP, RAR or 7Z into panZip. Select the files you need, press <kbd>Ctrl</k
 
 Open **Tools → Disk usage** for a breakdown by folder. Choose **All files** to sort individual files by size. Double-click a row to locate it.
 
-<p align="center"><img src="./assets/panzip-space.png" width="690" alt="The Hangzhou folder accounts for 52.2% of the travel archive"></p>
+<p align="center"><img src="./assets/panzip-space-en.png" width="690" alt="Disk usage by folder in Travel.zip. Europe accounts for 46.8% of the archive."></p>
 
 **Tools → Find duplicate files** groups nonempty files by their SHA-256 digest, even if the names differ. Choose **Extract one per group** to extract the first copy in each group and the remaining unique files. The archive stays intact.
 
@@ -75,7 +75,7 @@ Open **Tools → Disk usage** for a breakdown by folder. Choose **All files** to
 
 Click a folder name in the path to jump to it. Click **…** to see hidden folders. To return to your search results, click **←**, press <kbd>Backspace</kbd> in the file list or use your mouse’s back button.
 
-<p align="center"><img src="./assets/panzip-navigation.png" width="820" alt="The path bar lets you jump from 杭州 to 旅行资料 or the archive root"></p>
+<p align="center"><img src="./assets/panzip-navigation-en.png" width="820" alt="The path bar in Travel.zip shows the route from the archive root to Europe and Lisbon."></p>
 
 </details>
 
@@ -97,13 +97,13 @@ Open **Tools → Help** to search the built-in guide. You can also read the [Eng
 
 panZip uses your Windows display language by default. Choose **Tools → Language** to switch between English, Simplified Chinese, Traditional Chinese, Japanese, Korean, German, French, Spanish, Brazilian Portuguese and Russian. Your archive stays open and file names keep their original encoding.
 
-<p align="center"><img src="./assets/panzip-help.png" width="680" alt="The help window with its searchable list of topics"></p>
+<p align="center"><img src="./assets/panzip-help-en.png" width="680" alt="English help with instructions for opening archives, navigating folders and previewing files"></p>
 
 </details>
 
 <a id="batch"></a>
 
-## <img src="./assets/sections/menu.svg" width="26" height="26" align="absmiddle" alt=""> Extract from File Explorer
+## <img src="./assets/sections/menu.svg" width="26" height="26" align="absmiddle" alt=""> Extract multiple archives at once in File Explorer
 
 Open panZip once. Select multiple archives in Explorer, press <kbd>Shift</kbd> + <kbd>F10</kbd> and choose **panZip → Extract to named folder**. Each archive gets its own folder. The progress window closes when extraction finishes.
 
@@ -129,7 +129,7 @@ To save a preset, choose **Tools → Customize context menu → Add**. To drop f
 
 Open **Tools → Customize context menu**, uncheck commands you rarely use and move the others up or down. Click **Save**.
 
-<p align="center"><img src="./assets/panzip-menu.png" width="510" alt="Reordering and hiding commands in the Explorer menu"></p>
+<p align="center"><img src="./assets/panzip-menu-en.png" width="510" alt="Choose which panZip commands appear in the File Explorer context menu"></p>
 
 </details>
 
@@ -157,7 +157,7 @@ Press <kbd>Ctrl</kbd> + <kbd>Z</kbd> in the main window and check the archive an
 
 Choose **Keep both** to keep both copies. **Replace + backup** saves the original alongside the new file with a `.panZip.bak` suffix. Undo checks that both copies are unchanged before restoring the original.
 
-<p align="center"><img src="./assets/panzip-conflict.png" width="612" alt="Comparing two copies of a spreadsheet before extraction"></p>
+<p align="center"><img src="./assets/panzip-conflict-en.png" width="612" alt="Compare file sizes before keeping both copies of Sales.csv or replacing the original with a backup"></p>
 
 Only the most recent eligible extraction on a local fixed drive is recorded. A batch counts each archive separately. Previews, drag-out operations and command-line jobs are excluded. Clearing the record leaves backups intact. [Privacy and cleanup](./PRIVACY.md)
 
@@ -181,24 +181,24 @@ The `.panZip-*.partial` folder holds your progress. Keep it until extraction fin
 
 Selected files, scan-before-extract and compatibility mode do not save progress. You can pause a native 7Z job, but it starts over after you exit. A failed archive won't stop a batch. Choose **Retry failed** to retry only the failed jobs.
 
-<p align="center"><img src="./assets/panzip-tasks.png" width="720" alt="Monitoring a batch in the task window"></p>
+<p align="center"><img src="./assets/panzip-tasks-en.png" width="720" alt="Five archives queued for extraction with Resume ZIP enabled"></p>
 
 </details>
 
 <a id="search"></a>
 
-## <img src="./assets/sections/search.svg" width="26" height="26" align="absmiddle" alt=""> Search across archives
+## <img src="./assets/sections/search.svg" width="26" height="26" align="absmiddle" alt=""> Search inside multiple archives without extracting them first
 
 Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd>, choose a folder and type part of a filename. Double-click an image or text file to preview it. Select **Extract to** to extract just that file.
 
-<p align="center"><img src="./assets/panzip-search.png" width="720" alt="Five matches across ZIP, 7Z and TAR.GZ archives"></p>
+<p align="center"><img src="./assets/panzip-search-en.png" width="720" alt="Five invoice files found across a ZIP, a 7Z and a TAR.GZ archive"></p>
 
 <details>
 <summary>Search for a phrase inside a file</summary>
 
 Switch **File name** to **Contents** and enter a phrase. Text search covers TXT, logs, CSV and common source files up to 2 MiB each.
 
-<p align="center"><img src="./assets/panzip-text-search.png" width="720" alt="Searching CSV files for a delivery date"></p>
+<p align="center"><img src="./assets/panzip-text-search-en.png" width="720" alt="Five CSV files containing the phrase “delivery date”"></p>
 
 Search skips encrypted content, Word documents, PDFs, images and archives inside another archive.
 
@@ -215,11 +215,11 @@ Enable **Index file names** to reread only changed or unindexed archives next ti
 
 ## <img src="./assets/sections/compare.svg" width="26" height="26" align="absmiddle" alt=""> Compare two archives
 
-Last week's report was a ZIP and this week's is a 7Z. Open **Tools → Compare archives**, drag the archives into **Old** and **New**, then click **Compare**.
+Last week’s reports came in a ZIP and this week’s in a 7Z. Open **Tools → Compare archives**, drag the archives into **Old** and **New**, then click **Compare**.
 
-<p align="center"><img src="./assets/panzip-compare.png" width="720" alt="One file added, three modified and one removed"></p>
+<p align="center"><img src="./assets/panzip-compare-en.png" width="720" alt="Compare weekly ZIP and 7Z reports. One file was added, three changed and one was removed."></p>
 
-Choose **Extract changes** to extract the four new or updated spreadsheets into a separate folder. The originals stay in place.
+Choose **Extract changes** to extract the four new or updated CSV files into a separate folder. The originals stay in place.
 
 <details>
 <summary>How does panZip compare files?</summary>
@@ -230,7 +230,7 @@ It compares paths, file sizes and CRCs. It ignores timestamps, comments and empt
 
 <a id="pack"></a>
 
-## <img src="./assets/sections/pack.svg" width="26" height="26" align="absmiddle" alt=""> Create an archive
+## <img src="./assets/sections/pack.svg" width="26" height="26" align="absmiddle" alt=""> Create ZIP, 7Z and TAR.GZ archives
 
 Press <kbd>Ctrl</kbd> + <kbd>N</kbd> to select files or drag a folder into the window. Pick a format and destination, then click **Create**.
 
@@ -244,7 +244,7 @@ Press <kbd>Ctrl</kbd> + <kbd>N</kbd> to select files or drag a folder into the w
 <details>
 <summary>Compression levels, encryption and split archives</summary>
 
-<p align="center"><img src="./assets/panzip-pack.png" width="650" alt="Choosing the format and compression level for three spreadsheets"></p>
+<p align="center"><img src="./assets/panzip-pack-en.png" width="650" alt="Create Reports.zip from three CSV files and choose a compression level"></p>
 
 - Select **Test after compression** to verify the archive after creation.
 - Choose **Use preset** to try suggested settings. You can save your preferred format and compression level.
@@ -311,6 +311,15 @@ Encryption, split archives, some codecs and editing operations use bundled compa
 </details>
 
 ## <img src="./assets/sections/feedback.svg" width="26" height="26" align="absmiddle" alt=""> Extraction questions
+
+<details>
+<summary>Can I use panZip as a free alternative to 7-Zip or WinRAR?</summary>
+
+Yes. To open a RAR file, download the portable edition, run `panZip.exe` and drop the file into the window. Click **Extract** for the whole archive or drag selected files to a folder.
+
+You can extract RAR files, including password-protected and split archives. To create a new archive, choose ZIP or 7Z. panZip cannot create RAR files.
+
+</details>
 
 <details>
 <summary>Can I scan files before extracting them?</summary>
