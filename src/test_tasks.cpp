@@ -7,7 +7,56 @@
 #include "test_space.hpp"
 #include "test_sandbox.hpp"
 #include <lz4.h>
+void testSevenResets(){
+ namespace sz=fengzip::seven;
+ // 使用原样块，精确安排每个重置控制字的位置，覆盖同一固实组的独立片段。
+ sz::Folder f;f.codec={sz::Lzma2,{0}};
+ string packed;
+ for(size_t i=0;i<4;++i){
+  string data(3,char('a'+i));sz::Crc sum;
+  sum.add(reinterpret_cast<const unsigned char*>(data.data()),data.size());
+  f.parts.push_back({3,sum.get(),i});f.raw+=3;
+  packed.append("\1\0\2",3);packed+=data;
+ }
+ packed+='\0';f.packed=packed.size();
+ auto split=[&](const sz::Folder& group,unsigned lanes){
+  istringstream in(packed,ios::binary);return sz::splitResets(in,group,lanes,{});
+ };
+ auto parts=split(f,2);
+ check(parts.size()==2&&parts[0].beforeReset&&!parts[1].beforeReset&&
+       parts[0].packed==parts[1].offset+1,L"7Z reset boundary");
+ auto decode=[&](const sz::Folder& group){
+  istringstream in(packed,ios::binary);string result;
+  sz::extractFolder(in,{},group,vector<bool>(4,true),[&](size_t,const unsigned char* p,size_t n){
+   result.append(reinterpret_cast<const char*>(p),n);
+  },{});
+  return result;
+ };
+ check(decode(parts[1])=="cccddd"&&decode(parts[0])=="aaabbb",L"independent LZMA2 fragments");
+ auto invalid=[&](const sz::Folder& group){
+  try{decode(group);}catch(const sz::Invalid&){return;}
+  throw S(L"accepted a malformed LZMA2 fragment");
+ };
+ auto bad=f;bad.packed--;invalid(bad);
+ packed[12]=2;invalid(parts[0]);check(split(f,2).empty(),L"7Z continuation is not a reset");
+ packed[12]=1;packed[15]^=1;invalid(parts[1]);packed[15]^=1;
+ check(split(f,1).empty(),L"single worker avoids prescan");
+ check(split(f,4).size()==4,L"four independent parts");
+ bad=f;bad.parts[1].crc.reset();check(split(bad,2).empty(),L"missing per-file CRC");
+ bad=f;bad.crc=0;check(split(bad,2).empty(),L"preserve folder CRC");
+ bad=f;bad.packedCrc=0;check(split(bad,2).empty(),L"preserve input CRC");
+ bad=f;bad.filter.id=sz::X86;check(split(bad,2).empty(),L"preserve filter state");
+ bad=f;bad.parts[1].size++;bad.parts[2].size--;
+ check(split(bad,2).empty(),L"do not split inside a file");
+ // 唯一的边界在一半略偏前，紧接最后一块，不能因为没有正中切点而错过。
+ packed=string("\1\0\4aaaaa\1\0\6bbbbbbb\0",19);
+ bad=f;bad.parts.resize(2);bad.parts[0].size=5;bad.parts[1].size=7;bad.packed=packed.size();
+ auto uneven=split(bad,2);
+ check(uneven.size()==2&&uneven[0].raw==5&&uneven[1].raw==7,L"uneven LZMA2 split");
+ cout<<"LZMA2 dictionary reset, boundaries, filter, CRC and truncation PASS"<<endl;
+}
 void testArchiveLimits(const P& seven){
+ testSevenResets();
  fengzip::DirectoryBudget budget{2,4};
  check(!budget.take(UINT64_MAX)&&budget.take(4)&&!budget.take(1)&&budget.take(0)&&!budget.take(0),L"directory quota");
  constexpr U mib=1ull<<20;

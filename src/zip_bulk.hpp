@@ -22,7 +22,9 @@ struct ZipDiskModel {
   else readHold=max(0.,readHold-elapsed);
  }
  bool protectReads()const{return fast&&readHold>0&&(pressure>0||stalls>0.5);}
- double readBudget()const{return baseline()*(fast?6.:3.)+(fast?0.008:0.025);}
+ bool paceBursts()const{return fast&&stalls>0.5;}
+ static constexpr double ssdMargin=0.008;
+ double readBudget()const{return fast?baseline()*6+ssdMargin:baseline()*3+0.025;}
  // 采样发生在同步写之间。只有卷上仍有请求且反复发生慢读，才切到后台。
  bool deferWrites()const{return fast&&last.QueueDepth&&busy&&pressure>0&&stalls>0.5;}
  void feedback(double elapsed,bool saturated,bool slow){
@@ -76,14 +78,16 @@ struct ZipDiskModel {
   }
   observeRead(elapsed,read);
   bool slow=read>readBudget();
-  if(read>0&&!slow)current.record(read,reads);
+  auto idle=min(info.IdleTime.QuadPart-last.IdleTime.QuadPart,dt)/ticks;
+  // 写满时的排队时间不代表设备的正常读延迟，不能在旧基线过期后不断抬高判定门槛。
+  if(read>0&&!slow&&(!fast||idle>=elapsed*0.25||read*6<=ssdMargin))current.record(read,reads);
   auto depth=depthLimit();
   bool queued=info.QueueDepth>=depth;
   busy=slow||queued;
   if(slow)slowSeconds+=elapsed;
   if(queued&&last.QueueDepth>=depth)queuedSeconds+=elapsed;
   observed+=written;seconds+=elapsed;
-  idleSeconds+=min(info.IdleTime.QuadPart-last.IdleTime.QuadPart,dt)/ticks;
+  idleSeconds+=idle;
   // 吞吐只在供给充分时下调，避免把缓存延后写回误判成磁盘持续降速。
   if(seconds>=period){
    bool saturated=idleSeconds<=seconds*0.25||queuedSeconds>=seconds*0.5;
@@ -165,7 +169,7 @@ struct ZipWritePacer:ZipDiskModel {
    sampled=memSample=stamp=Clock::now();return;
   }
   wchar_t path[MAX_PATH]{};
-  if(GetVolumePathNameW(root.c_str(),path,MAX_PATH)&&wcslen(path)==3&&path[1]==L':'){
+  if(volumeRoot(root,path)&&wcslen(path)==3&&path[1]==L':'){
    wchar_t device[]=LR"(\\.\C:)";device[4]=path[0];
    DWORD sectors,free,total;
    wchar_t type[32]{};
@@ -213,7 +217,8 @@ struct ZipWritePacer:ZipDiskModel {
   serviceBytes+=bytes;serviceSeconds+=spent;
   if(serviceSeconds>=period){
    double speed=serviceBytes/serviceSeconds;
-   serviceRate=serviceRate?serviceRate+(speed-serviceRate)*0.25:speed;
+   // 长写占用的时间更长。按实际采样时长加权，避免随后几次缓存命中高估服务能力。
+   serviceRate=serviceRate?serviceRate+(speed-serviceRate)*serviceSeconds/(3*period+serviceSeconds):speed;
    serviceSeconds=0;serviceBytes=0;
   }
   if(!fast||!sector||spent<=0)return;
@@ -241,6 +246,8 @@ struct ZipWritePacer:ZipDiskModel {
   // 长写已经耗尽本块的时间，不再追加等待。短写只按实际耗时退让。
   double cost=serviceRate?bytes/serviceRate:min(spent,readBudget());
   double extra=min(cost,spent)*load/3-max(0.,spent-cost);
+  // 连续慢读后即使一次写入很快返回，也按实测服务时间给读取留空档。恢复时逐步缩短。
+  if(paceBursts()&&serviceRate)extra=min(readBudget(),cost)*(protectReads()?1./3:stalls/6)-max(0.,spent-cost);
   // 旧系统的定时器可能多睡一个时钟周期。只抵扣真实空档，不让一次慢写积累突发额度。
   debt=clamp(debt-gap,-0.015,0.015);
   debt=min(0.015,max(min(debt,0.),debt+extra));
@@ -409,7 +416,7 @@ inline void writeZipBlock(ZipWriteQueue& queue,ZipWritePacer& pacer,HANDLE dest,
     pacer.service(count,elapsed);
     if(elapsed>pacer.readBudget())pacer.refresh();
     // 系统已接管让行时，不叠加定时等待。队列刚清空但仍有连续慢读时保留短暂退让。
-    if(priority.active||(pacer.fast&&!pacer.last.QueueDepth&&!pacer.protectReads())){pacer.served={};pacer.debt=0;}
+    if(priority.active||(pacer.fast&&!pacer.last.QueueDepth&&!pacer.protectReads()&&!pacer.paceBursts())){pacer.served={};pacer.debt=0;}
     else pacer.yieldDisk(count,elapsed,wait);
    }else{
     pacer.admit(n,wait);

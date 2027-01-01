@@ -16,10 +16,11 @@ constexpr wchar_t settings[]=L"Software\\FengZip";
 constexpr wchar_t releases[]=L"https://github.com/javahbp-cpu/panZip/releases/download/";
 constexpr wchar_t manifestUrl[]=L"https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.v2.update";
 constexpr wchar_t legacyManifestUrl[]=L"https://github.com/javahbp-cpu/panZip/releases/latest/download/panZip.update";
-constexpr wchar_t giteeLatest[]=L"https://gitee.com/api/v5/repos/hu_bao_pan/panZip/releases/latest";
+constexpr wchar_t giteeLatest[]=L"https://gitee.com/hu_bao_pan/panZip/releases/latest";
+constexpr wchar_t giteeApi[]=L"https://gitee.com/api/v5/repos/hu_bao_pan/panZip/releases/latest";
 constexpr wchar_t giteeReleases[]=L"https://gitee.com/hu_bao_pan/panZip/releases/download/";
 constexpr size_t metadataLimit=64u<<10;
-bool giteeUrl(const S& url){return url==giteeLatest||url.starts_with(giteeReleases);}
+bool giteeUrl(const S& url){return url==giteeLatest||url==giteeApi||url.starts_with(giteeReleases);}
 constexpr size_t manifestLimit=1024;
 struct MissingManifest{};
 using Version=array<unsigned,3>;
@@ -204,14 +205,15 @@ string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned
   check(WinHttpSetOption(opened.get(),WINHTTP_OPTION_SECURE_PROTOCOLS,&tls,sizeof(tls)),error);
   session=std::move(opened);
  }
- const bool requestNotes=url==manifestUrl,mirror=giteeUrl(url);
+ const bool requestNotes=url==manifestUrl,mirror=giteeUrl(url),releasePage=url==giteeLatest;
  auto active=[&]{check(!stop.stop_requested()&&GetTickCount64()-started<120000,L"更新已取消或超时。");};
  for(int redirect=0;redirect<5;redirect++){
   active();auto u=split(url,mirror);
   auto& server=servers.try_emplace(u.host,nullptr,WinHttpCloseHandle).first->second;
   if(!server)server.reset(WinHttpConnect(session.get(),u.host.c_str(),443,0));
   transferred(bool(server),L"连接服务器");
-  Http req(WinHttpOpenRequest(server.get(),L"GET",u.path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE|WINHTTP_FLAG_REFRESH),WinHttpCloseHandle);
+  const wchar_t* json[]={L"application/json",nullptr};
+  Http req(WinHttpOpenRequest(server.get(),L"GET",u.path.c_str(),nullptr,nullptr,releasePage?json:nullptr,WINHTTP_FLAG_SECURE|WINHTTP_FLAG_REFRESH),WinHttpCloseHandle);
   DWORD disable=WINHTTP_DISABLE_REDIRECTS|WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;
   check(req&&WinHttpSetOption(req.get(),WINHTTP_OPTION_DISABLE_FEATURE,&disable,sizeof(disable)),error);
   transferred(WinHttpSendRequest(req.get(),nullptr,0,nullptr,0,0,0),L"发送请求");active();
@@ -274,14 +276,26 @@ template<class Get> Release latest(Version installed,Get get,string* channel=nul
  if(channel)*channel=rel.tag;
  return parse(rel.tag)>installed?rel:Release{};
 }
-// Gitee 不提供 latest/download。只读 API 的版本号，不使用响应中提供的任意下载链接。
-template<class Get> Release giteeRelease(Get get){
- auto json=get(giteeLatest,metadataLimit);
+// 公开发行页与 API 的 JSON 层次不同。只取正式版标签，绝不采用响应里的附件链接。
+inline string giteeTag(string json,bool page){
  unique_ptr<yyjson_doc,decltype(&yyjson_doc_free)> doc(yyjson_read(json.data(),json.size(),0),yyjson_doc_free);
- auto root=yyjson_doc_get_root(doc.get()),tag=yyjson_obj_get(root,"tag_name");
- check(yyjson_is_str(tag)&&yyjson_get_len(tag)<=18&&yyjson_is_false(yyjson_obj_get(root,"prerelease")),L"Gitee 发行版信息无效。");
+ auto root=yyjson_doc_get_root(doc.get());
+ auto release=yyjson_obj_get(root,"release");
+ auto tag=page?yyjson_obj_get(yyjson_obj_get(release,"tag"),"name"):yyjson_obj_get(root,"tag_name");
+ auto preview=page?yyjson_obj_get(yyjson_obj_get(release,"release"),"is_prerelease"):yyjson_obj_get(root,"prerelease");
+ check(yyjson_is_str(tag)&&yyjson_get_len(tag)<=18&&yyjson_is_false(preview),L"Gitee 发行版信息无效。");
  string name(yyjson_get_str(tag),yyjson_get_len(tag));
  check(name.starts_with('v'),L"Gitee 版本号无效。");parse(string_view(name).substr(1));
+ return name;
+}
+template<class Get> Release giteeRelease(Get get,stop_token stop={}){
+ string name;
+ // 只有公开页不可用时才占用匿名 API 配额。清单下载、验签失败不换路径重试。
+ try{name=giteeTag(get(giteeLatest,metadataLimit),true);}
+ catch(const S&){
+  if(stop.stop_requested())throw;
+  name=giteeTag(get(giteeApi,metadataLimit),false);
+ }
  auto rel=verify(get(S(giteeReleases)+decode(name)+L"/panZip.v2.update",manifestLimit));
  check(!rel.notes.empty()&&name=="v"+rel.tag,L"Gitee 更新清单与发行版不一致。");
  rel.gitee=true;return rel;
@@ -576,7 +590,7 @@ struct SourceRequests{
     auto getFile=[&](S url,size_t cap){
      return read(*lane.session,std::move(url),cap,stop,offer.tag.empty()?nullptr:&lane.bytes);
     };
-    if(offer.tag.empty())result.release=index?giteeRelease(getFile):latest(Version{},getFile);
+    if(offer.tag.empty())result.release=index?giteeRelease(getFile,stop):latest(Version{},getFile);
     else{
      lane.session->alternateUsed=&round->alternateUsed;
      lane.data=fetch(offer,getFile).data;

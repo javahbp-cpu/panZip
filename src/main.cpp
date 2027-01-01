@@ -12,8 +12,25 @@ string_view rawResource(int id){
  return {(const char*)data,SizeofResource(nullptr,res)};
 }
 string decodeResource(int id){
- auto raw=rawResource(id);
+ auto raw=rawResource(id==203?201:id);
  constexpr auto bad=L"内置组件校验失败，请重新下载 panZip。";
+ if(id>=201&&id<=204){
+  // 只解到内存，输出名由 EngineFiles 固定。解码器校验头、文件长度和 CRC。
+  namespace sz=fengzip::seven;
+  istringstream in(string(raw),ios::binary);
+  auto a=sz::inspect(in,{4u<<20,64u<<10,2});
+  bool pair=id==201||id==203;
+  check(a.files.size()==(pair?2u:1u)&&a.total<=(4u<<20),bad);
+  if(pair)check(a.files[0].name==u"7z.exe"&&a.files[1].name==u"7zG.exe",bad);
+  auto index=id==203?1u:0u;
+  const auto& entry=a.files[index];
+  check(!entry.directory&&entry.crc&&entry.size,bad);
+  vector<bool> selected(a.files.size());selected[index]=true;
+  string data;data.reserve(size_t(entry.size));
+  sz::extract(in,a,selected,[&](size_t,const unsigned char* p,size_t n){data.append(reinterpret_cast<const char*>(p),n);});
+  check(data.size()==entry.size,bad);
+  return data;
+ }
  check(raw.size()>8,bad);
  auto p=reinterpret_cast<const unsigned char*>(raw.data());
  auto size=zipDirectory::dword(p);

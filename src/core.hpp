@@ -450,11 +450,18 @@ inline U availablePhysicalMemory(){
 #include "zip_directory.hpp"
 namespace decodeJob {void scan(Archive& a);}
 #include "native_read.hpp"
+// 字典合计不超过可用内存的 1/16，沙箱里还要给目录、输出和过滤器留出一半的作业预算。
+inline unsigned decoderCount(size_t groups,U largest,U available,unsigned maximum){
+ if(groups<2||!largest)return 1;
+ auto budget=available/16;
+ if(decodeJob::worker)budget=min(budget,decodeJob::taskLimit()/2);
+ auto count=min(maximum,fengzip::workerCount(groups,largest));
+ return unsigned(clamp<U>(budget/largest,1,count));
+}
 // 独立 RAR 文件和 7Z 压缩组共用内存预算，串行解码保留给单组和明显不均衡的任务。
-inline unsigned streamWorkers(size_t groups,U total,U longest,U largest,U available){
+inline unsigned streamWorkers(size_t groups,U total,U longest,U largest,U available,unsigned maximum=4){
  if(groups<2||!largest||total<(4u<<20)||longest>total||total-longest<longest/8)return 1;
- auto count=min(4u,fengzip::workerCount(groups,largest));
- return unsigned(clamp<U>(available/16/largest,1,count));
+ return decoderCount(groups,largest,available,maximum);
 }
 #include "rar_win.hpp"
 #include "stream_pipeline.hpp"
@@ -516,15 +523,23 @@ Archive inspect(P file,int cp=0,Key key={},BrowsePage* page=nullptr){
 }
 // 普通文件先校验再写入。只在大包的本地固定磁盘上使用文件映射。
 extern "C" int panZipCopyView(void* view,const void* data,DWORD size);
+// 长文件名会让暂存目录使用扩展路径。只还原盘符根目录，UNC、卷 GUID 和目录挂载点保持原样。
+inline bool volumeRoot(const P& path,wchar_t (&root)[MAX_PATH]){
+ if(!GetVolumePathNameW(path.c_str(),root,MAX_PATH))return false;
+ wstring_view name(root);
+ if(name.size()==7&&name.starts_with(LR"(\\?\)")&&name[5]==L':'&&name[6]==L'\\')
+  copy_n(root+4,4,root);
+ return true;
+}
 bool localZipOutput(const P& root){
  if(decodeIO::channel)return decodeIO::ask(decodeIO::Op::LocalOutput).fast;
  wchar_t volume[MAX_PATH]{};
- return GetVolumePathNameW(root.c_str(),volume,MAX_PATH)&&GetDriveTypeW(volume)==DRIVE_FIXED;
+ return volumeRoot(root,volume)&&GetDriveTypeW(volume)==DRIVE_FIXED;
 }
 bool zipFastSeek(const P& source){
  if(decodeIO::channel)return decodeIO::ask(decodeIO::Op::SourceSeek).fast;
  wchar_t volume[MAX_PATH]{};
- if(!GetVolumePathNameW(source.c_str(),volume,MAX_PATH)||wcslen(volume)!=3||
+ if(!volumeRoot(source,volume)||wcslen(volume)!=3||
     volume[1]!=L':'||GetDriveTypeW(volume)!=DRIVE_FIXED)return false;
  wchar_t device[]=LR"(\\.\C:)";device[4]=volume[0];
  Handle disk(CreateFileW(device,0,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr));
@@ -744,13 +759,17 @@ void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,con
  // 仅整包小文件按偏移成组领取，避免跨过未选条目或流式条目预读。
  const bool batch=todo.size()>=256&&entries.size()==a.files.size()&&max(maxIn,maxOut)<=(64u<<10)
                   &&!forceBulk&&max(a.diskSize,a.bytes)<bulkZipBytes;
+ // 平均至少能合并八个文件才走批量通道，避免为每个较大的条目再复制一份数据。
+ const bool sendFiles=batch&&decodeIO::smallFiles&&decodeIO::channel&&outputBytes<=todo.size()*(sizeof(decodeIO::Call::rows)/8);
+ if(sendFiles)count=min(count,4u);
  // 让各线程尽量分开建文件，减少同时修改同一目录的争用。
- const size_t step=batch?min<size_t>(128,todo.size()/max(1u,count)):1;
+ const size_t step=batch?min<size_t>(decodeIO::batchFiles,todo.size()/max(1u,count)):1;
  workers=count;
  auto work=[&]{
   try{
    ZipReader reader(a.file);
    size_t index=0,end=0,loaded=0;
+   decodeIO::SmallBatch files;
    while(!failed){
     checkpoint();
     if(index==end){
@@ -767,6 +786,12 @@ void bufferedZipExtract(const Archive& a,const vector<const Entry*>& entries,con
     auto data=mapped?nullptr:reader.read(e);
     if(!testing){
      if(space)space->admit(e.size);
+     if(sendFiles){
+      files.add(decodeIO::indexOf(&e),data,size_t(e.size));
+      if(index==end)files.flush();
+      doneBytes+=e.size;
+      continue;
+     }
      P path=paths.path(e);
      // 大文件只顺序写入一次，提示系统及时回收已写回的缓存页。
      DWORD attrs=e.size>=(1u<<20)?FILE_FLAG_SEQUENTIAL_SCAN:FILE_ATTRIBUTE_NORMAL;

@@ -56,7 +56,7 @@ inline P alternateDisk(const P& file,U total){
  auto system=diskNumber(windows[0]);
  if(system==MAXDWORD)return {};
  wchar_t sourceRoot[MAX_PATH]{};
- auto source=GetVolumePathNameW(file.c_str(),sourceRoot,MAX_PATH)&&wcslen(sourceRoot)==3
+ auto source=volumeRoot(file,sourceRoot)&&wcslen(sourceRoot)==3
              ?diskNumber(sourceRoot[0]):MAXDWORD;
  static auto list=reinterpret_cast<decltype(&GetLogicalDrives)>(
   GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GetLogicalDrives"));

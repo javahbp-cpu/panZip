@@ -206,3 +206,20 @@ with TemporaryDirectory(dir=base/'build', prefix='zip-stream-') as tmp:
         run('--extract', bad, root/label, ok=False)
         assert not list((root/label).glob('*'))
     print('small ZIP batches, local ZIP64, empty files and invalid headers or payloads PASS')
+    # 显式目录打断连续编号。同名项由父进程编号，跨批次重复使用通道和写入缓冲。
+    many = root/'many.zip'
+    expected = {}
+    with zipfile.ZipFile(many, 'w') as z:
+        for i in range(650):
+            if i % 50 == 0:
+                z.writestr(f'资料/{i//50}/', b'')
+            name = f'资料/{i//50}/文件{i}.txt'
+            expected[name] = rng.randbytes(i % 11 * 471)
+            z.writestr(name, expected[name], zipfile.ZIP_DEFLATED if i % 2 else zipfile.ZIP_STORED)
+        z.writestr('资料/同名.TXT', b'first')
+        z.writestr('资料/同名.txt', b'last')
+    expected.update({'资料/同名.TXT': b'first', '资料/同名 (2).txt': b'last'})
+    run('--extract', many, target)
+    actual = {p.relative_to(target).as_posix(): p.read_bytes() for p in (target/'资料').rglob('*') if p.is_file()}
+    assert actual == expected
+    print('Batched ZIP output across directories, repeated slots and case collisions PASS')

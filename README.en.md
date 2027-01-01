@@ -276,7 +276,7 @@ For output of 2 GiB or more, panZip can suggest another physical drive with enou
 - **ZIP and ZIP64** can extract independent entries in parallel with up to 64 decoding threads. A single large entry streams in blocks. The writer uses ZIP64 when the entry count, sizes or offsets exceed classic ZIP limits.
 - **Large ZIPs** use up to four decoders and one writer in automatic mode once the archive or its contents reach 2 GiB. Write speed adjusts to available memory and drive activity.
 - **RAR5** can extract up to four independently compressed files at once from an unencrypted, single-volume archive. Solid archives decode in order.
-- **7Z** has a native reader and writer for ordinary archives. panZip can extract up to four independent LZMA or LZMA2 groups at once. Files in the same solid group still decode in order.
+- **7Z** has a native reader and writer for ordinary archives. panZip can extract up to four independent LZMA or LZMA2 groups at once. Files that depend on earlier data in a solid group decode in sequence.
 - **Parallel RAR5 and 7Z extraction** starts at 4 MiB of uncompressed data. For output of 2 GiB or more, parallel decoding requires fast random access on both drives. The thread count also depends on file or group sizes and available memory.
 - **TAR and GZIP** stream directly. TAR.GZ, TAR.XZ and TAR.BZ2 operations avoid a full temporary TAR file.
 

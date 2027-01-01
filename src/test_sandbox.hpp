@@ -154,6 +154,33 @@ inline void handles(const Archive& archive,const P& root){
  check(WriteFile(out,head,2,&n,nullptr)&&n==2,L"broker selected output");
  out.close();denied(Op::Output,0,GENERIC_WRITE);
  check(!fs::exists(root/archive.files[1].name),L"broker unselected output");
+ {
+  auto dir=root/L"batch";fs::create_directory(dir);
+  Broker writer(archive,dir,list,false,nullptr,Mode::Extract);
+  Call call;
+  string content=archive.files[0].name==L"readme.txt"?"Short text":"Other";
+  auto size=DWORD(content.size());
+  auto reject=[&](DWORD first,DWORD count,DWORD bytes){
+   try{writer.writeSmall(call,first,count,bytes);}catch(const S&){return;}
+   throw S(L"unexpected batch grant");
+  };
+  reject(0,1,size); // CRC 与父进程目录不一致。
+  memcpy(call.rows,content.data(),size);
+  reject(0,0,0);reject(1,1,size);reject(0,2,size);reject(MAXDWORD,1,size);
+  reject(0,1,size-1);reject(0,1,size+1);reject(0,1,MAXDWORD);reject(0,MAXDWORD,size);
+  check(fs::is_empty(dir),L"invalid batch created files");
+  writer.writeSmall(call,0,1,size);
+  memset(call.rows,0,size);
+  writer.verify(list,nullptr);
+  ifstream input(dir/archive.files[0].name,ios::binary);
+  check(string(istreambuf_iterator<char>(input),{})==content,L"batch snapshot");
+  memcpy(call.rows,content.data(),size);
+  reject(0,1,size);
+  Broker other(archive,dir,list,false,nullptr,Mode::Extract);
+  other.writeSmall(call,0,1,size);
+  bool failed=false;try{other.verify(list,nullptr);}catch(const S&){failed=true;}
+  check(failed,L"batch write error not propagated");
+ }
  cout<<"Read-only archive and broker rejection of invalid flags, indices and duplicate writes PASS"<<endl;
 }
 inline void cleanup(const P& archive){

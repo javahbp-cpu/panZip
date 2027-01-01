@@ -10,7 +10,7 @@ inline DWORD nameCheck(const Entry& entry){
 // TAR 的目录本身就需要一次完整解码。传递已审核的目录，避免子进程多解一次整包。
 struct TarEntry{U size;DWORD crc;unsigned length;};
 struct Request{
- static constexpr DWORD version=0x35002;
+ static constexpr DWORD version=0x36001;
  DWORD magic=version;
  unsigned threads=0,volumes=1;
  decodeIO::Call io;
@@ -153,6 +153,7 @@ inline void execute(Request& r){
   recover(a,list,root,r.buffer());return;
  }
  check(r.mode==Mode::Extract,invalid);
+ decodeIO::smallFiles=a.fast&&!r.test&&!r.resume&&!requestedThreads;
  outputFiles::SpaceGuard disk;
  if(!r.test)disk.start(root);
  decode(a,list,root,r.test,r.resume?&partial:nullptr,r.test?nullptr:&disk);

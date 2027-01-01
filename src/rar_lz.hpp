@@ -113,6 +113,16 @@ struct Tree{
 };
 struct Tables{
  Tree main,distance,low,repeat;
+ std::array<std::uint16_t,256> bytes{};
+ bool byteCodes=false;
+ void prepareBytes(){
+  byteCodes=main.count[8]>=128;
+  if(!byteCodes)return;
+  for(unsigned i=0;i<bytes.size();++i){
+   auto packed=main.prefix[i<<(Tree::width-8)];
+   bytes[i]=(packed&15)==8?packed>>4:256;
+  }
+ }
  // 新版 RAR5 可以使用 80 个距离符号，旧版为 64 个。
  std::array<Byte,306+80+16+44> lengths{};
  bool valid=false;
@@ -146,6 +156,7 @@ struct Tables{
    }
   }
   auto p=lengths.data();main.build(p,nc);distance.build(p+nc,dc);
+  if(five)prepareBytes();
   low.build(p+nc+dc,lc);repeat.build(p+nc+dc+lc,rc);valid=true;
  }
 };
@@ -500,6 +511,16 @@ class Decoder{
    if(flags&128)h.code.read(b,true,wide);
    require(h.code.valid);
    while(b.left){
+    // 八位字面量可以并行查表。遇到匹配、其他码长或块尾，原位交回逐符号解码。
+    if(h.code.byteCodes&&b.left>=32&&capacity-used>=4&&rawLimit-produced>=4&&h.head<=UINT64_MAX-4){
+     auto v=b.peek(32);const auto& table=h.code.bytes;
+     auto s0=table[v>>24],s1=table[(v>>16)&255],s2=table[(v>>8)&255],s3=table[v&255];
+     if((s0|s1|s2|s3)<256){
+      auto out=raw+used;
+      out[0]=Byte(s0);out[1]=Byte(s1);out[2]=Byte(s2);out[3]=Byte(s3);
+      b.drop(32);advance(4);continue;
+     }
+    }
     auto s=h.code.main.read(b);
     if(s<256)emit(Byte(s));else symbol(b,s,true);
    }

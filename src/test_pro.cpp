@@ -73,9 +73,10 @@ void testStreamDisk(const P& dir){
  for(auto n:{0u,17u,4095u,4096u,unsigned(chunk-1),unsigned(chunk),unsigned(chunk+1),unsigned(2*chunk-1),unsigned(2*chunk),unsigned(2*chunk+1),unsigned(bytes.size())}){
   Entry e;e.size=n;e.name=to_wstring(n);a.files.push_back(e);rar->files.emplace_back();
  }
- for(int mode:{0,1,2}){
+ // 模式 3 覆盖固态盘上的单组 7Z 和固实 RAR，按文件切块后由同一线程顺序写入。
+ for(int mode:{0,1,2,3}){
   StreamDisk disk(path);
-  disk.pacer.fast=mode==1;
+  disk.pacer.fast=mode==1||mode==3;
   disk.pacer.serviceRate=200*disk.pacer.MiB;
   if(!mode&&disk.pacer.volume.h){
    disk.pacer.last.QueueDepth=0;
@@ -99,7 +100,7 @@ void testStreamDisk(const P& dir){
     }
    }
   };
-  if(disk.pacer.fast)sendFiles(ref(sink));
+  if(mode==1)sendFiles(ref(sink));
   else streamFilePipeline<ZipWritePacer::streamBlock>(sendFiles,ref(sink),true,[&]{disk.queue.checkRun();},
                                   [&](exception_ptr e){disk.queue.fail(e);});
   sink.close();check(doneBytes==total,L"stream progress counted once");
@@ -324,6 +325,13 @@ void testSevenGroups(const P& dir){
  check(sevenWin::groupWorkers(large,selected,groups,16ull<<30)==min(3u,max(1u,thread::hardware_concurrency())),
        L"large 7Z keeps independent groups");
  check(plan(16u<<20)==1&&groups.size()==3,L"limited memory, no duplicate groups");
+ auto nine=large;
+ for(int i=0;i<2;++i)nine.folders.insert(nine.folders.end(),large.folders.begin(),large.folders.end());
+ nine.total=9ull<<30;
+ for(auto& f:nine.folders)f.codec={sz::Lzma2,{22}};
+ check(sevenWin::groupWorkers(nine,selected,groups,16ull<<30)==min(3u,max(1u,thread::hardware_concurrency())),
+       L"nine equal groups use at most three dictionaries per round");
+ check(sevenWin::groupWorkers(nine,selected,groups,128u<<20,true)==1,L"integrity checks also honor memory budget");
  bool rejected=false;
  selected.pop_back();
  try{plan(1);}catch(const sz::Invalid&){rejected=true;}
@@ -592,6 +600,10 @@ int wmain(int argc,wchar_t** argv){
    check(pacer.limit==350*MiB&&!pacer.busy,L"window follows bandwidth");
    for(int i=0;i<20;++i)step(40,90,0,4800);
    check(!pacer.busy&&pacer.bandwidth==140*MiB&&pacer.baseline()>0.0004,L"idle and expiring read floor");
+   for(int i=0;i<12;++i)step(140,0,0,71000);
+   step(140,0,0,200000);
+   check(pacer.busy&&pacer.readBudget()<0.020,L"queued SSD reads cannot become the idle baseline");
+   step(140,90,0,4800);
    pacer.pending=300*MiB;pacer.memory(512*MiB);
    check(pacer.limit==32*MiB&&!pacer.fits(1),L"live memory contracts window without forgiving debt");
    step(40,0,8,300000);
@@ -642,6 +654,8 @@ int wmain(int argc,wchar_t** argv){
     observe(1100000);observe(0);
     check(disk.protectReads()&&!disk.busy&&disk.rate==48*MiB,L"yield after repeated delays even at zero queue depth");
     check(disk.spacing(disk.chunk,0.003,0)>0,L"reserve time between short writes");
+    disk.serviceRate=125*MiB;disk.recovery=disk.period;disk.debt=0;
+    check(disk.spacing(disk.chunk,0.0001,0)>0.001,L"short cached writes respect sustained read pressure");
     check(disk.spacing(disk.chunk,0.1,0)<=0,L"no extra wait after long write");
     observe(0,100);
     check(!disk.protectReads()&&disk.rate>disk.bandwidth,L"recover after two quiet periods");

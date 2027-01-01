@@ -117,6 +117,27 @@ with tempfile.TemporaryDirectory(dir=base/'build') as work:
         check(['--extract', arc, root/'groups-bad'], ok=False)
         assert not tree(root/'groups-bad')
     print('Independent LZMA/LZMA2 groups, empty items, Unicode, corruption and cleanup PASS')
+    # 一个固实组内每 4 MiB 重置一次字典。让文件边界恰好重合，并检查最后一段的错误。
+    aligned = root/'aligned'
+    aligned.mkdir()
+    for i in range(16):
+        (aligned/f'{i:02}.bin').write_bytes(bytes([i]) * (4 << 20))
+    arc = root/'resets.7z'
+    subprocess.run([encoder, 'a', '-bso0', '-mhc=off', '-mf=off', '-ms=on', '-mmt=4',
+                    '-m0=LZMA2:d=1m:c=4m', arc, aligned.name], cwd=root, check=True, timeout=90)
+    check(['--test', arc])
+    check(['--extract', arc, root/'reset-out'])
+    for p in aligned.iterdir():
+        assert (root/'reset-out'/aligned.name/p.name).read_bytes() == p.read_bytes()
+    data = bytearray(arc.read_bytes())
+    end = 32 + struct.unpack_from('<Q', data, 12)[0]
+    assert data[end-1] == 0
+    data[end-1] = 1
+    arc.write_bytes(data)
+    check(['--test', arc], ok=False)
+    check(['--extract', arc, root/'reset-bad'], ok=False)
+    assert not tree(root/'reset-bad')
+    print('LZMA2 solid archive with aligned dictionary resets and invalid final control byte PASS')
     # 没有可用的释放目录，普通 ZIP 仍能列目录、提取并校验。
     simple = root/'simple.zip'
     with zipfile.ZipFile(simple, 'w') as f:

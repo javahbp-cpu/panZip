@@ -2,7 +2,9 @@
 struct Entry;
 namespace decodeIO {
 // IPC 只传卷号、条目序号和有限的打开选项。父进程不从共享内存读取路径来打开文件。
-enum class Op:DWORD { Input,Info,Output,Space,List,Tar,Member,Exit,Catalog,SourceSeek,LocalOutput,Disk,Sample };
+enum class Op:DWORD { Input,Info,Output,Space,List,Tar,Member,Exit,Catalog,SourceSeek,LocalOutput,Disk,Sample,SmallFiles };
+inline bool smallFiles=false;
+constexpr DWORD batchFiles=128;
 struct Call {
  HANDLE request=nullptr,reply=nullptr;
  BYTE rows[64u<<10]{};
@@ -22,10 +24,14 @@ inline Call* channel=nullptr;
 inline const Entry* entries=nullptr;
 inline vector<P> inputs;
 constexpr auto badRequest=L"无法访问当前解码任务的文件。";
-inline Call::Result ask(Op op,DWORD index=0,DWORD access=0,DWORD flags=0){
+inline Call::Result ask(Op op,DWORD index=0,DWORD access=0,DWORD flags=0,const vector<BYTE>* data=nullptr){
  static mutex pending;
  lock_guard lock(pending);
  auto& c=*channel;
+ if(data){
+  check(op==Op::SmallFiles&&data->size()==flags&&flags<=sizeof(c.rows),badRequest);
+  if(flags)memcpy(c.rows,data->data(),flags);
+ }
  c.index=index;c.access=access;c.flags=flags;c.op=op;
  check(SetEvent(c.request)&&WaitForSingleObject(c.reply,INFINITE)==WAIT_OBJECT_0,badRequest);
  auto result=c.result;
@@ -49,6 +55,23 @@ inline HANDLE input(const P& path,DWORD flags=FILE_ATTRIBUTE_NORMAL){
 inline U available(const P& dir){return channel?ask(Op::Space).size:fs::space(dir).available;}
 inline void directories(const P& dir){if(!channel)fs::create_directories(dir);}
 inline DWORD indexOf(const Entry* entry);
+// 小文件与目录扫描分属不同任务。复用 64 KiB 通道，只传连续条目的内容，路径由父进程计算。
+struct SmallBatch{
+ vector<BYTE> data;
+ DWORD first=0,count=0;
+ void flush(){
+  if(!count)return;
+  ask(Op::SmallFiles,first,count,DWORD(data.size()),&data);
+  data.clear();count=0;
+ }
+ void add(DWORD index,const BYTE* bytes,size_t n){
+  check(n<=sizeof(Call::rows),badRequest);
+  if(count&&(index!=first+count||count==batchFiles||n>sizeof(Call::rows)-data.size()))flush();
+  if(!count)first=index;
+  if(n)data.insert(data.end(),bytes,bytes+n);
+  ++count;
+ }
+};
 inline HANDLE output(const Entry* entry,const P& path,DWORD access,DWORD flags,bool resume=false){
  if(!channel)return CreateFileW(path.c_str(),access,0,nullptr,resume?OPEN_EXISTING:CREATE_NEW,flags,nullptr);
  auto result=ask(Op::Output,entry?indexOf(entry):0,access,flags);

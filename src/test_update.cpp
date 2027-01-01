@@ -12,8 +12,11 @@ template<class F>void reject(F fn){
  try{fn();}catch(const S&){return;}
  throw S(L"unexpected acceptance");
 }
+string releasePage(const string& tag){
+ return R"({"release":{"release":{"is_prerelease":false,"path":"https://example.invalid/"},"tag":{"name":"v)"+tag+R"("}}})";
+}
 void testSourceRace(Version installed,const Release& rel,const string& text,const string& app){
- const string json=string(R"({"prerelease":false,"tag_name":"v)")+rel.tag+R"("})";
+ const auto json=releasePage(rel.tag);
  // 模拟同步 WinHTTP 调用仍堵在网络里。先放行 Gitee，直到拿到结果才让 GitHub 返回。
  for(bool current:{false,true}){
   Handle entered(CreateEventW(nullptr,TRUE,FALSE,nullptr)),release(CreateEventW(nullptr,TRUE,FALSE,nullptr));
@@ -82,11 +85,42 @@ void testSourceRace(Version installed,const Release& rel,const string& text,cons
 void testMirrors(Version installed,const Release& rel,const string& text,const string& app){
  S path=S(giteeReleases)+L"v"+decode(rel.tag)+L"/";
  auto json=string(R"({"prerelease":false,"tag_name":"v)")+rel.tag+R"(","url":"https://example.invalid/"})";
+ auto page=releasePage(rel.tag);
  auto mirror=[&](const S& url,size_t cap)->string{
-  if(url==giteeLatest&&cap==metadataLimit)return json;
+  if(url==giteeLatest&&cap==metadataLimit)return page;
   if(url==path+L"panZip.v2.update"&&cap==manifestLimit)return text;
   throw S(L"offline");
  };
+ for(bool unavailable:{false,true}){
+  vector<S> urls;
+  auto result=giteeRelease([&](S url,size_t cap)->string{
+   urls.push_back(url);
+   if(url==giteeLatest&&unavailable)throw S(L"page offline");
+   if(url==giteeApi&&cap==metadataLimit)return json;
+   return mirror(url,cap);
+  });
+  vector<S> expected{giteeLatest};
+  if(unavailable)expected.push_back(giteeApi);
+  expected.push_back(path+L"panZip.v2.update");
+  check(urls==expected&&result.gitee&&result.tag==rel.tag,L"public release before API");
+ }
+ for(string invalid:{"<html>", "{}", R"({"release":{"release":{"is_prerelease":true},"tag":{"name":"v1.2.3"}}})",
+                     R"({"release":{"tag":{"name":"v1.2.3"}}})",R"({"release":{"release":{"is_prerelease":false},"tag":{"name":"v1.2.3/url"}}})"})
+  reject([&]{giteeTag(invalid,true);});
+ stop_source cancelled;
+ int calls=0;
+ reject([&]{giteeRelease([&](S,size_t)->string{++calls;cancelled.request_stop();throw S(L"cancelled");},cancelled.get_token());});
+ check(calls==1,L"cancelled page does not start an API request");
+ for(bool corrupt:{false,true}){
+  calls=0;
+  reject([&]{giteeRelease([&](S url,size_t){
+   ++calls;
+   if(url==giteeLatest)return corrupt?page:releasePage("0.0.1");
+   return corrupt?text+"x":text;
+  });});
+  check(calls==2,L"no metadata fallback after bad signature or mismatched version");
+ }
+ cout<<"Gitee public release, fallback, cancellation and signed manifest binding PASS"<<endl;
  string channel;
  Checker mirrors;
  mirrors.get=[&](DownloadSession&,S url,size_t cap,stop_token,atomic<unsigned>*){return mirror(url,cap);};
@@ -108,8 +142,8 @@ void testMirrors(Version installed,const Release& rel,const string& text,const s
  check(split(L"https://foruda.gitee.com/x",true).path==L"/x",L"Gitee delivery host");
  for(string bad:{"{}", "null","<html>",R"({"prerelease":false,"tag_name":"v1.2.3/other"})",
                  R"({"prerelease":true,"tag_name":"v1.2.3"})",R"({"prerelease":false,"tag_name":"v0.0.1"})"})
-  reject([&]{giteeRelease([&](S url,size_t){return url==giteeLatest?bad:text;});});
- reject([&]{giteeRelease([&](S url,size_t){return url==giteeLatest?json:text+"x";});});
+  reject([&]{giteeRelease([&](S url,size_t){return url==giteeApi?bad:text;});});
+ reject([&]{giteeRelease([&](S url,size_t){return url==giteeApi?json:text+"x";});});
  Probe a{rel,{},12},b{offer,{},8};
  check(chooseSource(a,b).gitee,L"faster Gitee");
  a.finished=5;check(!chooseSource(a,b).gitee,L"faster GitHub");
@@ -177,7 +211,11 @@ int wmain(int argc,wchar_t** argv){
   }
   if(S(argv[1]).find(L"live.update")!=S::npos){
    DownloadSession online,mirrorSession;
-   auto mirror=giteeRelease([&](S url,size_t cap){return mirrorSession.download(url,cap,{},nullptr);});
+   auto mirror=giteeRelease([&](S url,size_t cap){
+    check(url!=giteeApi,L"live public Gitee page unavailable");
+    return mirrorSession.download(url,cap,{},nullptr);
+   });
+   cout<<"Live Gitee public release without API "<<mirror.tag<<" PASS"<<endl;
    check(mirror.tag==expected&&mirror.notes==verify(loadFile(argv[3])).notes,L"live Gitee notes");
    atomic<unsigned> mirrorBytes=0;
    auto fromMirror=fetch(mirror,[&](S url,size_t cap){return mirrorSession.download(url,cap,{},&mirrorBytes);});

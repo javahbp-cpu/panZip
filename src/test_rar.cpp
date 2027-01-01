@@ -49,6 +49,35 @@ void testCodes(){
  require(tree.read(boundary)==0&&boundary.left==10);
  require(tree.read(boundary)==1&&!boundary.left&&src.left()==4&&src.next()==0xa5);
 }
+void testByteCodes(){
+ // 0..252 为 8 位字面量，接着是 8 位匹配符号和三个 9 位字面量。
+ Byte codes[306]{};std::fill_n(codes,253,8);codes[257]=8;codes[253]=codes[254]=codes[255]=9;
+ Buffer expected;
+ std::string bits;
+ for(unsigned i=0;i<65549;++i){
+  unsigned x=i%101?i%253:253+i%3;
+  expected.push_back(Byte(x));
+  auto code=x<253?x:508+x-253;
+  for(int j=x<253?7:8;j>=0;--j)bits+=char('0'+((code>>j)&1));
+ }
+ auto body=packBits(bits);
+ Byte flags=Byte(0x50|((bits.size()-1)%8)),a=Byte(body.size()),b=Byte(body.size()>>8),c=Byte(body.size()>>16);
+ Buffer packed{flags,Byte(0x5a^flags^a^b^c),a,b,c};packed.insert(packed.end(),body.begin(),body.end());
+ fengzip::seven::Crc crc;crc.add(expected.data(),expected.size());
+ for(bool fast:{false,true}){
+  History h;h.reset(8191);h.code.main.build(codes,306);h.code.valid=true;
+  if(fast){
+   h.code.prepareBytes();
+   require(h.code.byteCodes&&h.code.bytes[252]==252&&h.code.bytes[253]>=256&&h.code.bytes[254]>=256);
+  }
+  Poll poll;Buffer result;auto input=source(packed,poll);
+  Decoder d(h,expected.size(),[&](const Byte* p,size_t n){result.insert(result.end(),p,p+n);},poll);
+  d.run(input,false,true,false,50,crc.get(),{},true,{});
+  require(result==expected);
+  Byte shortCodes[]={1,1};
+  h.code.main.build(shortCodes,2);h.code.prepareBytes();require(!h.code.byteCodes);
+ }
+}
 void testMatches(){
  // 连续的 RAR5 块共用码表。首块 9 位输出 ABC，末块按距离 3 复制，再切换到距离 1。
  Buffer packed;
@@ -112,7 +141,7 @@ int main(int argc,char** argv){
  if(argc!=2)return 1;
  try{
   if(std::string_view(argv[1])=="--self-test"){
-   testCodes();testMatches();testSolid();
+   testCodes();testByteCodes();testMatches();testSolid();
    std::cout<<"RAR Huffman, block boundaries, history wrap and cancellation PASS\n";
    return 0;
   }

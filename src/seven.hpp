@@ -80,7 +80,7 @@ struct Stream{
  Size offset=0,packed=0,raw=0;
  Checksum packedCrc;
  size_t index=4;
- bool assigned=false;
+ bool assigned=false,beforeReset=false;
 };
 struct Folder:Stream{
  Codec filter;
@@ -216,7 +216,7 @@ inline void decodeStream(std::istream& file,const Stream& f,const Limits& limits
  else{
   Size capacity=std::min(f.raw,dictionarySize(f.codec));
   checkDictionary(capacity,limits.dictionary);
-  Lz(input,f.raw,sink).run(f.codec.id==Lzma2,f.codec.props,capacity);
+  Lz(input,f.raw,sink).run(f.codec.id==Lzma2,f.codec.props,capacity,f.beforeReset);
  }
  verify(f.packedCrc,input.crc);
 }
@@ -552,6 +552,59 @@ using Producer=std::function<void(const Sink&)>;
 using Pipeline=std::function<void(const Producer&,const Sink&)>;
 inline bool wanted(const Folder& f,const std::vector<bool>& selected){
  return std::any_of(f.parts.begin(),f.parts.end(),[&](const Part& p){return selected[p.file];});
+}
+// 只在文件边界恰好重置字典时切开。跨段的过滤器或整组校验仍交给原来的串行路径。
+inline std::vector<Folder> splitResets(std::istream& file,const Folder& f,unsigned workers,const std::function<void()>& poll){
+ if(workers<2||f.codec.id!=Lzma2||f.filter.id||f.crc||f.packedCrc||f.parts.size()<2||
+    !std::all_of(f.parts.begin(),f.parts.end(),[](const Part& p){return p.crc.has_value();}))return {};
+ Input in(file,f.offset,f.packed);
+ std::vector<Folder> result;
+ struct Cut{Size raw=0,packed=0;size_t part=0;};
+ Cut start,candidate;
+ auto emit=[&](Cut end,bool more){
+  Folder segment;segment.codec=f.codec;segment.raw=end.raw-start.raw;
+  segment.offset=f.offset+start.packed;segment.packed=end.packed-start.packed+more;segment.beforeReset=more;
+  segment.parts.assign(f.parts.begin()+start.part,f.parts.begin()+end.part);
+  result.push_back(std::move(segment));
+  start=end;candidate={};
+ };
+ // 没有独立片段的固实包尽早回到顺序解码，避免为找切点再读半个大包。
+ const auto probe=std::clamp<Size>(4*dictionarySize(f.codec),32u<<20,256u<<20);
+ bool found=false;
+ Size raw=0,boundary=0;
+ size_t part=0;
+ for(;;){
+  if(poll)poll();
+  Size at=f.packed-in.remaining();
+  unsigned control=in.take();
+  if(!control)break;
+  while(part<f.parts.size()&&boundary<raw)boundary+=f.parts[part++].size;
+  // 文件大小通常不相等，取目标前后最近的可用重置点。剩余部分过于悬殊时不再分割。
+  Size share=(f.raw-start.raw)/(workers-result.size());
+  Size target=start.raw+share;
+  auto distance=[&](Size n){return std::max(n,target)-std::min(n,target);};
+  if(raw>target+share/4&&!candidate.raw)break;
+  if(raw>start.raw&&raw==boundary&&raw<f.raw&&(control==1||control>=224)){
+   found=true;
+   if(distance(raw)<=share/4&&(!candidate.raw||distance(raw)<distance(candidate.raw)))
+    candidate={raw,at,part};
+  }
+  if(!found&&raw>=probe)return {};
+  if(candidate.raw&&raw>=target){
+   emit(candidate,true);
+   if(result.size()+1==workers)break;
+  }
+  unsigned n=in.big16()+1,packed=n;
+  if(control>=128){
+   n+=(control&31u)<<16;
+   packed=in.big16()+1+(control>=192);
+  }else require(control==1||control==2);
+  require(n<=f.raw-raw);raw+=n;in.skip(packed);
+ }
+ if(candidate.raw)emit(candidate,true);
+ if(result.empty())return {};
+ emit({f.raw,f.packed,f.parts.size()},false);
+ return result;
 }
 inline void extractFolder(std::istream& source,const Archive& archive,const Folder& f,
                           const std::vector<bool>& selected,const Writer& write,

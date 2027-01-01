@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from tempfile import TemporaryDirectory
 import urllib.request
 
 base = Path(__file__).resolve().parents[1]
@@ -86,11 +87,18 @@ try:
     assert data.endswith(b'\n') and b'\r' not in data and 1 <= len(changes) <= 3
     assert all(s.strip() == s and 0 < len(s.encode('utf-16le')) <= 72 and '|' not in s for s in changes)
     print('Embedded release notes and version PASS')
-    for ident, file in zip([210, 201, 203, 202, 204, 212], [*payloads, None]):
+    for ident, file in zip([210, 201, 201, 202, 204, 208, 212], [*payloads, build/'help.txt', None]):
         resource = ptr(k.FindResourceW(module, ptr(ident), ptr(10)))
         assert resource.value, (file, c.get_last_error())
         length = k.SizeofResource(module, resource)
         raw = c.string_at(k.LockResource(ptr(k.LoadResource(module, resource))), length)
+        if 201 <= ident <= 204:
+            with TemporaryDirectory(dir=build) as tmp:
+                packed = Path(tmp) / (file.name + '.7z')
+                packed.write_bytes(raw)
+                data = subprocess.check_output([build/'7zip-26.06-norar/7z.exe', 'x', '-so', packed, file.name], timeout=30)
+            assert data == file.read_bytes(), file
+            continue
         size, crc = struct.unpack_from('<II', raw)
         if ident == 212:
             assert size == 40 + 256 * (1024 + 32)

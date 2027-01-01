@@ -87,6 +87,14 @@ public:
   --left;return buf[pos++];
  }
  unsigned big16(){unsigned hi=take();return hi*256+take();}
+ void skip(size_t n){
+  require(n<=left);
+  while(n){
+   if(pos==end)fill();
+   auto step=std::min(end-pos,n);
+   pos+=step;left-=step;n-=step;
+  }
+ }
  void read(Byte* out,size_t n){
   require(n<=left);
   while(n){
@@ -262,7 +270,7 @@ class Lz {
  }
  PANZIP_INLINE void advance(size_t n){
   cursor+=n;used+=n;position+=n;
-  if(used>=65536||cursor==capacity)flush();
+  if(used>=(256u<<10)||cursor==capacity)flush();
   if(cursor==capacity)cursor=0;
  }
  PANZIP_INLINE void emit(Byte b){dict[cursor]=b;advance(1);}
@@ -352,11 +360,13 @@ class Lz {
   }
   require(r.finished());
  }
- void chunks(){
+ void chunks(bool beforeReset){
   bool needDict=true,needProps=true;
   for(;;){
    Byte control=in.take();
-   if(control==0)break;
+   // 分段时相邻段共享下一个重置控制字。只有真实的重置才可代替中间段的结束符。
+   if(beforeReset&&!in.remaining()){require(control==1||control>=224);break;}
+   if(control==0){require(!beforeReset);break;}
    if(control==1||control>=224){resetDict();needDict=false;needProps=true;}
    require(!needDict);
    if(control<128){
@@ -380,11 +390,11 @@ class Lz {
  }
 public:
  Lz(Input& source,Size output,const Sink& write):in(source),sink(write),left(output){}
- void run(bool lzma2,const Buffer& props,Size capacity){
+ void run(bool lzma2,const Buffer& props,Size capacity,bool beforeReset=false){
   if(!lzma2)properties(props.at(0),false);
   this->capacity=size_t(capacity);
   dict.reset(new Byte[this->capacity]);
-  if(lzma2)chunks();else{resetState();compressed(left,in.remaining(),true);}
+  if(lzma2)chunks(beforeReset);else{resetState();compressed(left,in.remaining(),true);}
   require(!left&&!in.remaining());
   flush();
  }

@@ -157,7 +157,75 @@ struct Broker {
   if(op==Op::Output)allowed[index]=false;
   return result;
  }
- void verify(const vector<const Entry*>& list,const vector<BYTE>* results)const{
+ struct SmallWrite{
+  vector<BYTE> data;
+  DWORD first=0,count=0;
+  mutex guard;condition_variable changed;
+  bool stop=false;
+  exception_ptr error;
+  jthread thread;
+  ~SmallWrite(){
+   if(thread.joinable()){
+    {lock_guard lock(guard);stop=true;}
+    changed.notify_one();
+   }
+  }
+  void finish(){
+   unique_lock lock(guard);
+   changed.wait(lock,[&]{return !count;});
+   if(error)rethrow_exception(error);
+  }
+ };
+ array<SmallWrite,4> writes;
+ size_t nextWrite=0;
+ // 每个槽只创建一个写线程。槽空闲时数据归主线程，写入期间不复用快照。
+ void writeLoop(SmallWrite& slot){
+  unique_lock lock(slot.guard);
+  for(;;){
+   slot.changed.wait(lock,[&]{return slot.stop||slot.count;});
+   if(slot.stop)return;
+   lock.unlock();
+   try{
+    size_t offset=0;
+    for(DWORD i=slot.first;i<slot.first+slot.count;++i){
+     checkpoint();
+     auto& e=archive.files[i];
+     Handle file(CreateFileW(paths.path(e).c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
+     if(file.h==INVALID_HANDLE_VALUE)throw S(L"无法新建文件，可能有重名或权限限制。\n")+e.name;
+     DWORD written=0;
+     if(e.size)check(WriteFile(file,slot.data.data()+offset,DWORD(e.size),&written,nullptr)&&written==e.size,
+                     L"文件写入失败，请检查磁盘空间。");
+     offset+=size_t(e.size);
+     setZipStamp(file,e);
+    }
+   }catch(...){slot.error=current_exception();}
+   lock.lock();slot.count=0;slot.changed.notify_one();
+   if(slot.error)return;
+  }
+ }
+ void writeSmall(const Call& call,DWORD first,DWORD count,DWORD bytes){
+  check(!test&&!cache&&!repair&&!partial&&archive.fast&&count&&count<=batchFiles&&
+        bytes<=sizeof(call.rows)&&first<allowed.size()&&count<=allowed.size()-first,badRequest);
+  auto& slot=writes[nextWrite++%min<size_t>(writes.size(),max(1u,thread::hardware_concurrency()))];
+  slot.finish();
+  slot.data.resize(bytes);
+  if(bytes)memcpy(slot.data.data(),call.rows,bytes);
+  // 每条只能写一次。用父进程保存的大小和 CRC 校验快照，不采用子进程提供的路径或偏移。
+  size_t pos=0;
+  for(DWORD i=first;i<first+count;++i){
+   auto& e=archive.files[i];
+   check(allowed[i]&&!e.dir&&e.hasCrc&&e.size<=bytes-pos,badRequest);
+   check((e.size?libdeflate_crc32(0,slot.data.data()+pos,size_t(e.size)):0)==e.crc,badRequest);
+   pos+=size_t(e.size);
+  }
+  check(pos==bytes,badRequest);
+  fill_n(allowed.begin()+first,count,false);
+  if(!slot.thread.joinable())slot.thread=jthread([this,&slot]{writeLoop(slot);});
+  {lock_guard lock(slot.guard);slot.first=first;slot.count=count;}
+  slot.changed.notify_one();
+ }
+ void verify(const vector<const Entry*>& list,const vector<BYTE>* results){
+  for(auto& write:writes)write.finish();
   if(test)return;
   if(!repair)check(find(allowed.begin(),allowed.end(),true)==allowed.end(),badRequest);
   auto verifyFile=[](const P& path,U size){
@@ -178,6 +246,7 @@ struct Broker {
   // 不信任子进程可改写的映射。只用本次快照做范围检查，事件句柄始终来自父进程。
   auto op=call.op.load();
   if(op==Op::Catalog){catalog.accept(call,call.index.load());call.result={};}
+  else if(op==Op::SmallFiles){writeSmall(call,call.index.load(),call.access.load(),call.flags.load());call.result={};}
   else call.result=serve(op,call.index.load(),call.access.load(),call.flags.load(),process);
   check(SetEvent(reply),badRequest);
  }

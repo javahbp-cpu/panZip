@@ -1,6 +1,17 @@
 #pragma once
 // 用可重复的可用空间序列模拟其他程序抢占磁盘，不在真盘制造空间不足。
 inline void testSpaceGuard(){
+ // 压缩包里一个长文件名就会让整棵暂存树切换到扩展路径，不能因此失去卷监测。
+ auto here=fs::current_path(),extended=ioPath(here,MAX_PATH);
+ wchar_t ordinary[MAX_PATH]{},prefixed[MAX_PATH]{};
+ check(volumeRoot(here,ordinary)&&volumeRoot(extended,prefixed),L"query ZIP output volume");
+ if(wcslen(ordinary)==3){
+  check(!wcscmp(ordinary,prefixed)&&diskTasks::target(here)==diskTasks::target(extended),L"extended volume identity");
+  ZipWritePacer normal,longPath;
+  normal.start(here);longPath.start(extended);
+  check(normal.monitored()==longPath.monitored()&&normal.fast==longPath.fast&&normal.sector==longPath.sector&&
+        bool(normal.page)==bool(longPath.page),L"extended paths keep device type, alignment and monitoring");
+ }
  constexpr U mib=1ull<<20;
  fengzip::SpaceBudget budget;
  U available=100*mib;

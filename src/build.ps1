@@ -65,11 +65,25 @@ $dib=[byte[]]::new(40+256*256*4+256*32)
 [Buffer]::BlockCopy([int[]]@(40,256,512,0x00200001),0,$dib,0,16)
 [Buffer]::BlockCopy($raw,54,$dib,40,256*256*4)
 [IO.File]::WriteAllBytes((Join-Path $PWD.Path 'startup.dib'),$dib)
-foreach($file in '7z.exe','7z.dll','7zG.exe','7z.sfx','panZipShell.dll','startup.dib'){
- $source=if($file -in 'panZipShell.dll','startup.dib'){$file}else{"7zip-26.06-norar/$file"}
- & ./resource-pack.exe $source "$file.deflate"
+foreach($file in 'panZipShell.dll','startup.dib','help.txt'){
+ & ./resource-pack.exe $file "$file.deflate"
  if($LASTEXITCODE){throw "Cannot compress component $file"}
 }
+# 兼容引擎的两个前端共用一份字典。普通启动和右键菜单不需要加载它们。
+$encoder='7zip-26.06-norar/7z.exe'
+if((Get-FileHash -LiteralPath $encoder).Hash -ne 'DC0493429FE28136FCB177A0E77C9875CBB3B0BFF5F2F8EEBA4DF302E98CEF76'){
+ throw 'Unexpected 7z.exe. Rebuild the RAR-free engine with src/prepare.ps1.'
+}
+Push-Location (Split-Path $encoder)
+try {
+ foreach($file in '7z-tools','7z.dll','7z.sfx'){
+  $parts=@(if($file -eq '7z-tools'){'7z.exe','7zG.exe'}else{$file})
+  $packed="../$file.7z"
+  if(Test-Path -LiteralPath $packed){Remove-Item -LiteralPath $packed}
+  & ./7z.exe a -t7z -mx=9 -m0=BCJ -m1=LZMA2:d=4m -ms=on -mmt=1 -mtc=off -mtm=off -mta=off -mhc=off -bso0 -bsp0 $packed @parts
+  if($LASTEXITCODE){throw "Cannot pack component $file"}
+ }
+} finally {Pop-Location}
 if(Test-Path '../src/app.rc'){
  & "$bin/windres.exe" -c 65001 -I ../src ../src/app.rc -O coff -o app.res
  if($LASTEXITCODE){throw "resource build failed"}

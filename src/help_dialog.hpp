@@ -32,7 +32,7 @@ inline vector<Page> read(S source){
  return pages;
 }
 struct Dialog{
- vector<Page> pages=read(decode(string(resource(208))));
+ vector<Page> pages=read(decode(decodeResource(208)));
  HWND window=nullptr,search=nullptr,list=nullptr,article=nullptr;
  HFONT font=nullptr;
  HMODULE rich=nullptr;

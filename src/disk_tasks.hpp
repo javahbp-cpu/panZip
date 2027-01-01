@@ -22,7 +22,7 @@ inline DWORD diskNumber(const wchar_t* root){
 }
 inline DWORD target(const P& path){
  wchar_t root[MAX_PATH]{};
- if(!GetVolumePathNameW(path.c_str(),root,MAX_PATH))return MAXDWORD;
+ if(!volumeRoot(path,root))return MAXDWORD;
  UINT type=GetDriveTypeW(root);
  return type==DRIVE_FIXED||type==DRIVE_REMOVABLE?diskNumber(root):MAXDWORD;
 }

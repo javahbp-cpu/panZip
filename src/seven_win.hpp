@@ -155,9 +155,9 @@ struct StreamOutput {
 };
 
 namespace sevenWin {
-// 同一固实组内有字典依赖，只在独立的 LZMA/LZMA2 组之间并行。大包避免并发写盘。
+// 组间没有字典依赖。单个固实组由 splitResets 另行确认是否有独立片段。
 unsigned groupWorkers(const sz::Archive& archive,const vector<bool>& selected,
-                      vector<const sz::Folder*>& groups,U available){
+                      vector<const sz::Folder*>& groups,U available,bool testing=false){
  sz::require(selected.size()==archive.files.size());
  groups.clear();
  U largest=0,total=0,longest=0;
@@ -173,7 +173,13 @@ unsigned groupWorkers(const sz::Archive& archive,const vector<bool>& selected,
   largest=max(largest,bytes);
  }
  // 只有一个大组、其余很小时，保留原先的解码和写盘流水线。
- return streamWorkers(groups.size(),total,longest,largest,available);
+ auto count=streamWorkers(groups.size(),total,longest,largest,available,testing?8:4);
+ // 等大小的组按轮数收紧并发。比如九组用三路和四路都要三轮，少开一路可省一份字典。
+ if(count>1&&longest==total/groups.size()){
+  auto rounds=(groups.size()+count-1)/count;
+  count=unsigned((groups.size()+rounds-1)/rounds);
+ }
+ return count;
 }
 template<class Extract>
 void parallelStreams(const Archive& a,const archiveNames::Destinations& paths,bool testing,size_t tasks,unsigned count,istream& first,StreamDisk* disk,outputFiles::SpaceGuard* space,Extract extract){
@@ -240,7 +246,11 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
  StreamOutput out{a,paths,testing,preview,disk.get(),space};
  workers=1;
  if(!testing)for(auto e:entries)if(!e->dir&&!e->size){checkpoint();out.open(size_t(e-a.files.data()));out.close();}
- if(disk&&!disk->pacer.fast){
+ // 固实 RAR 共享同一本字典。解压单组 7Z 大包时也只保留一份字典，写入上一块时继续解码下一块。
+ bool serialRar=disk&&a.rar&&requestedThreads!=1&&
+  (entries.size()==1||any_of(a.rar->files.begin(),a.rar->files.end(),[](const auto& f){return f.solid;}));
+ bool singleGroup=a.seven&&a.seven->folders.size()==1;
+ if(disk&&(!disk->pacer.fast||serialRar||singleGroup)){
   // 同一时间只推进一个解码流。按文件切分后，由单个后台线程按顺序写盘。
   // 暂停期间任一端失败，都要唤醒另一端再等待线程退出。
   auto poll=[&]{disk->queue.checkRun();};
@@ -262,13 +272,27 @@ void streamExtract(const Archive& a,const vector<const Entry*>& entries,const P&
   rarWin::extract(in,a,selected,ref(out));
  }else{
   vector<const sevenWin::sz::Folder*> groups;
-  unsigned count=!parallel||a.seven->folders.size()<2?1:sevenWin::groupWorkers(*a.seven,selected,groups,availablePhysicalMemory());
+  vector<sevenWin::sz::Folder> segments;
+  auto available=availablePhysicalMemory();
+  unsigned count=parallel?sevenWin::groupWorkers(*a.seven,selected,groups,available,testing):1;
+  if(parallel&&singleGroup&&a.seven->folders.front().codec.id==sevenWin::sz::Lzma2&&
+     entries.size()==a.files.size()&&bytes>=(64u<<20)&&
+     (bulk||zipFastSeek(a.file))){
+   auto& f=a.seven->folders.front();
+   U memory=min(f.raw,sevenWin::sz::dictionarySize(f.codec))+(2u<<20);
+   auto lanes=decoderCount(f.parts.size(),memory,available,testing?4:2);
+   segments=sevenWin::sz::splitResets(in,f,lanes,checkpoint);
+   if(segments.size()>1){
+    for(auto& segment:segments)groups.push_back(&segment);
+    count=unsigned(segments.size());
+   }
+  }
   if(count>1){
    workers=count;
    return sevenWin::parallelGroups(a,paths,testing,selected,groups,count,in,disk.get(),space);
   }
   sevenWin::sz::Pipeline pipeline;
-  if(!preview)pipeline=[&](const auto& produce,const auto& consume){
+  if(!preview&&!testing)pipeline=[&](const auto& produce,const auto& consume){
    streamPipeline<256u<<10>(produce,consume,bool(disk));
   };
   fengzip::seven::extract(in,*a.seven,selected,ref(out),checkpoint,pipeline);
