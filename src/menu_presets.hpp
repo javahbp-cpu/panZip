@@ -5,7 +5,12 @@ inline constexpr wchar_t presetKey[]=L"ExplorerPresets1",presetPrefix[]=L"/prese
 inline constexpr BYTE limit=8;
 inline constexpr const wchar_t* suffixes[]={L".zip",L".7z",L".tar.gz",L".tar.xz",L".tar.bz2"};
 inline constexpr Action operations[]={Pack,Separate,Smart,Folder,Here};
-inline constexpr WORD encodings[]={0,936,65001,932};
+inline constexpr WORD encodings[]={0,936,65001,932,54936};
+// 保持 ExplorerPresets1 的二进制布局和旧 MiB 值，用高位区分十进制 MB。
+inline constexpr DWORD decimalMB=0x80000000;
+inline constexpr bool validVolume(DWORD value){
+ return (value&~decimalMB)<=999999&&value!=decimalMB;
+}
 enum Location:BYTE {Beside,Desktop,Chosen};
 struct Preset{
  wchar_t title[25]{},folder[520]{};
@@ -22,7 +27,7 @@ struct Preset{
    !format&&level==3&&!volume&&!date&&!verify;
   return (action==Pack||action==Separate)&&!cp&&format<std::size(suffixes)&&
    (level==0||level==1||level==3||level==5||level==7||level==9)&&
-   (split()||(!volume&&level))&&volume<=999999&&date<=1&&verify<=1;
+   (split()||(!volume&&level))&&validVolume(volume)&&date<=1&&verify<=1;
  }
 };
 inline std::wstring argument(const GUID& revision,BYTE index){

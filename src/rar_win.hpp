@@ -23,8 +23,9 @@ inline Archive inspect(const P& path,int cp,Key key,unsigned parts,BrowsePage* p
   if(f.unicode.empty()){
    // RAR5 和带 Unicode 标记的旧包固定按 Unicode 读取。
    UINT encoding=f.legacyEncoding?(cp?UINT(cp):936u):CP_UTF8;
-   fengzip::rar::support(MultiByteToWideChar(encoding,MB_ERR_INVALID_CHARS,f.name.data(),int(f.name.size()),nullptr,0)>0);
-   e.name=decode(f.name,encoding);
+   if(f.legacyEncoding&&!cp&&zipDirectory::fourByteName(f.name))encoding=54936;
+   e.name=zipDirectory::strictName(f.name,encoding);
+   fengzip::rar::support(!e.name.empty());
   }else e.name.assign(f.unicode.begin(),f.unicode.end());
   replace(e.name.begin(),e.name.end(),L'/',L'\\');
   check(safePath(e.name),L"RAR 内含不安全的路径。");

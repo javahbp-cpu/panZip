@@ -95,6 +95,11 @@ void testThumbnails(HWND w,const P& parent){
   check(t::cache.empty()&&visible.size()==1,L"ignore stale thumbnail");
   SetWindowTextW(query,L".BMP");
   ListView_SetItemState(listBox,0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+  auto original=t::side;
+  t::zoom(-60);check(t::side==original,L"half wheel");
+  t::zoom(-60);check(t::side<original&&selection()==vector<int>{id},L"smaller thumbnails");
+  t::zoom(240);check(t::side>=original,L"larger thumbnails");
+  t::zoom(0);check(t::side==original,L"reset thumbnails");
   int initial=dpi;
   for(int value:{192,initial}){
    RECT r{0,0,MulDiv(900,value,96),MulDiv(600,value,96)};

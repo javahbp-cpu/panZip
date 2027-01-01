@@ -9,7 +9,7 @@ inline S decodeText(const string& data){
 }
 
 namespace decodeJob {
-enum class Mode:DWORD { Extract,Cache,Preview,Search,Repair,Catalog,Thumbnails };
+enum class Mode:DWORD { Extract,Cache,Preview,Search,Repair,Catalog,Thumbnails,Hashes };
 enum Outcome:BYTE { Skipped,Miss,Hit };
 struct Transfer{
  Mode mode=Mode::Extract;
@@ -19,6 +19,7 @@ struct Transfer{
  Archive* catalog=nullptr;
  vector<BYTE>* pictures=nullptr;
  stop_token stop;
+ vector<BYTE>* hashes=nullptr;
 };
 constexpr DWORD maxTransfer=32u<<20;
 inline void previewBytes(const Archive& a,const Entry& e,string& data){

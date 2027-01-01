@@ -5,6 +5,7 @@
 #include "test_registry.hpp"
 #include "test_names.hpp"
 #include "test_space.hpp"
+#include "test_network.hpp"
 #include "test_sandbox.hpp"
 #include <lz4.h>
 void testSevenResets(){
@@ -161,7 +162,7 @@ void testUpdateDownload(){
 }
 void testEvidence(){
  using namespace menuCheck::evidence;
- Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.7.0"));
+ Targets target(P(L"C:\\Users\\sample_name\\panZip\\Shell\\3.8.0"));
  U time=parseLocal(L"2026-12-25 20:11:30");
  Window period{time-10,time+10};
  check(time>1000&&!parseLocal(L"2026-02-30 20:11:30"),L"invalid local date");
@@ -564,6 +565,25 @@ void testDragOut(HWND w,const P& root){
   check(!task.joinable()&&dragOut::state==dragOut::State::Idle,L"drag cleanup to idle");
  };
  FORMATETC format{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};
+ {
+  auto clip=new clipFiles::Clipboard(current,{0},{0});
+  STGMEDIUM medium{};
+  auto preferred=format;preferred.cfFormat=clipFiles::effect();
+  check(clip->QueryGetData(&format)==S_OK&&clip->GetData(&preferred,&medium)==S_OK&&!clip->cache&&!busy,L"copy does not decompress");
+  ReleaseStgMedium(&medium);
+  for(int pass=0;pass<2;++pass){
+   check(clip->GetData(&format,&medium)==S_OK,L"deferred clipboard extraction");
+   auto files=dropIn::paths((HDROP)medium.hGlobal);ReleaseStgMedium(&medium);
+   check(files.size()==1&&fs::exists(files[0])&&(!pass||files[0]==copy),L"repeated paste");
+   copy=files[0];waitFinish();
+  }
+  clip->Release();check(!fs::exists(copy),L"clipboard stage cleanup");
+  clip=new clipFiles::Clipboard(current,{0},{0});
+  pausedTask=true;PostMessageW(w,WM_COMMAND,CANCELJOB,0);
+  auto rc=clip->GetData(&format,&medium);pausedTask=false;
+  check(rc==E_ABORT&&!medium.hGlobal&&!clip->cache,L"cancel paste without publishing");
+  waitFinish();clip->Release();
+ }
  // 通过真实 Shell 文件夹的 IDropTarget 验证松手交付，不移动系统鼠标。
  auto dest=root/L"drag target";fs::create_directory(dest);
  auto dropMode=GetWindowLongW(w,GWL_EXSTYLE)&WS_EX_ACCEPTFILES;
@@ -626,6 +646,11 @@ void testDragOut(HWND w,const P& root){
  check(string(istreambuf_iterator<char>(output),{})=="test",L"Shell target file");
  // 已列出文件后源包被截断，拒绝返回临时路径，保留解压错误。
  ofstream(zip,ios::binary|ios::trunc)<<"bad";
+ cout<<"Delayed copy, repeated paste and paste cancellation PASS"<<endl;
+ auto stale=new clipFiles::Clipboard(current,{0},{0});STGMEDIUM staleData{};
+ check(stale->GetData(&format,&staleData)==E_ABORT&&!staleData.hGlobal&&!stale->cache,L"changed source refuses paste");
+ stale->Release();cancelTask=true;waitFinish();
+ cout<<"Changed input refused before handing off clipboard paths PASS"<<endl;
  dragOut::Transfer broken;
  Result result;S reason;
  jthread worker([&]{try{broken.run(*current,{0},{0},result);}catch(...){reason=failure();}});
@@ -714,7 +739,7 @@ void testArchiveList(){
   view.update(a,text,folder,column,asc);
   check(view.rows==expected,L"list mismatch: "+text);
  };
- expect(L"",{0,4,2,3,5,1});
+ expect(L"",{4,2,3,5,1,0});
  check(!view.tried,L"opening should not build a search cache");
  expect(L".t",{2,3,5,1});
  expect(L".TxT",{2,3,5,1});
@@ -861,7 +886,7 @@ void testFolderView(HWND w){
   RECT narrow{0,0,MulDiv(520,level,96),MulDiv(320,level,96)};
   SendMessageW(w,WM_DPICHANGED,MAKELONG(level,level),(LPARAM)&narrow);
   RECT prev{},next{};
-  for(auto id:{int(navigation::Back),int(navigation::Up),int(navigation::First),navigation::First+1,navigation::First+2,59}){
+  for(auto id:{int(navigation::Back),int(navigation::Forward),int(navigation::Up),int(navigation::First),navigation::First+1,navigation::First+2,59}){
    auto button=GetDlgItem(w,id);
    check((GetWindowLongW(button,GWL_STYLE)&WS_VISIBLE)&&GetWindowRect(button,&next)&&next.right>next.left&&
          next.left>=prev.right,L"compact navigation bounds");
@@ -876,6 +901,11 @@ void testFolderView(HWND w){
  SendMessageW(navigation::up,BM_CLICK,0,0);
  check(folderPrefix==deep&&selection()==vector<int>{7},L"implicit parent and child selection");
  command(navigation::Back);check(folderPrefix==deep+L"甲\\",L"back after up");
+ command(navigation::shortcut({listBox,WM_SYSKEYDOWN,VK_RIGHT,1L<<29}));
+ check(folderPrefix==deep&&selection()==vector<int>{7},L"forward restores parent");
+ command(navigation::Back);command(navigation::shortcut({listBox,WM_XBUTTONUP,MAKEWPARAM(0,XBUTTON2)}));
+ check(folderPrefix==deep,L"mouse forward");
+ command(navigation::Back);SetWindowTextW(query,L"new");check(navigation::future.empty(),L"new search clears forward");
  add(L"same.txt");add(L"same.txt");
  sample->files[10].nameClash=sample->files[11].nameClash=true;
  displayArchive(sample);SetWindowTextW(query,L"same.txt");selectRow(1);sortByName();
@@ -970,6 +1000,7 @@ void testHelpBook(){
  cout<<"Help topics, search, license, narrow reflow and both themes PASS"<<endl;
 }
 #include "test_thumbnails.hpp"
+#include "test_browse.hpp"
 #include "test_workflow.hpp"
 void testLazyList(const vector<P>& files){
  testHelpBook();
@@ -1076,6 +1107,7 @@ void testLazyList(const vector<P>& files){
  testThumbnails(w,files.front().parent_path());
  testFolderView(w);
  testListActions(w,files.front().parent_path());
+ testBrowse(w,files.front().parent_path());
  testDragOut(w,files.front().parent_path());
  testFirstPage(w,files);
  cout<<"DPI 100/125/150/200, dark/light, hidden home, ZIP/7Z/RAR lazy file list, filter, close and reopen PASS"<<endl;
@@ -1157,6 +1189,7 @@ void testExplorerJobs(const P& root){
  cout<<"Explorer quick pack, extract, cancel and automatic exit PASS"<<endl;
 }
 #include "test_pack_options.hpp"
+#include "test_encoding_preview.hpp"
 #include "test_presets.hpp"
 void testPacking(const P& root){
  namespace p=packing;
@@ -1227,7 +1260,7 @@ void testPacking(const P& root){
  current=make_shared<Archive>();current->cp=65001;
  menuHandle=buildMenu(tools);auto codes=GetSubMenu(menuHandle,1);
  auto utf=GetMenuState(codes,CPUTF,MF_BYCOMMAND);
- check(GetMenuItemCount(codes)==4&&utf!=UINT(-1)&&(utf&MF_CHECKED),L"encoding menu");
+ check(GetMenuItemCount(codes)==7&&utf!=UINT(-1)&&(utf&MF_CHECKED),L"encoding menu");
  DestroyMenu(menuHandle);current.reset();
  menuEditor::Dialog editor;
  w=CreateDialogParamW(appInst,MAKEINTRESOURCEW(108),nullptr,menuEditor::dialogProc,(LPARAM)&editor);
@@ -1992,7 +2025,7 @@ int wmain(int argc,wchar_t** argv){
    return 0;
   }
   sandboxTest::run(stage.path);sandboxTest::content(stage.path);
-  testNames(stage.path);testSpaceGuard();
+  testNames(stage.path);testSpaceGuard();testNetworkPaths();
   check(decodeJob::budget(512ull<<20)==(512ull<<20)&&decodeJob::budget(48ull<<30)==(4ull<<30),L"job memory bounds");
   static_assert(LIBDEFLATE_VERSION_MAJOR==1&&LIBDEFLATE_VERSION_MINOR==27);
   check(libdeflate_crc32(0,"123456789",9)==0xcbf43926u,L"libdeflate CRC32");
@@ -2022,6 +2055,7 @@ int wmain(int argc,wchar_t** argv){
   testExplorerJobs(stage.path);
   testPacking(stage.path);
   testPackOptions(stage.path);
+  testEncodingPreview(stage.path);
   testNestedDrag(stage.path);
   testExactArchiveNames(stage.path);
   testImplicitFolders(stage.path);

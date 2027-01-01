@@ -549,6 +549,11 @@ int wmain(int argc,wchar_t** argv){
   try{zipLayout(argv[2]);return 0;}catch(const S& reason){cerr<<utf8(reason)<<endl;return 1;}
   catch(const exception& e){cerr<<e.what()<<endl;return 2;}
  }
+ if(argc==5&&S(argv[1])==menu::zipDropArg&&P(argv[3]).filename()==L"A & B.txt"&&P(argv[4]).filename()==L"说明.txt"){
+  auto work=P(argv[3]).parent_path();
+  write(work/L"drop.tmp",utf8(S(argv[2])+L"\n"+argv[3]+L"\n"+argv[4]));
+  fs::rename(work/L"drop.tmp",work/L"drop.received");return 0;
+ }
  if(argc==4&&S(argv[1])==L"/zip"&&P(argv[2]).filename()==L"A & B.txt"&&P(argv[3]).filename()==L"说明.txt"){
   auto work=P(argv[2]).parent_path();
   write(work/L"child.pid",to_string(GetCurrentProcessId()));
@@ -1005,7 +1010,9 @@ int wmain(int argc,wchar_t** argv){
    check(it!=a.files.end(),L"target missing");Preview p;preview(a,*it,p);check(p.text==L"original\r\n",L"encrypted preview");
    auto wrong=make_shared<Secret>();wrong->value=L"other-TEST";bool rejected=false;
    try{unpack(inspect(out,0,wrong),{},true,{},false,false);}catch(const S&){rejected=true;}check(rejected,L"mismatched key accepted");
-   cout<<"AES encrypted create/test/extract/preview + wrong key rejected "<<utf8(ext)<<endl;
+   auto retry=unpack(inspect(out,0,key),dir/L"retry",false,{},false,false);
+   check(read(retry/L"说明.txt")=="original\n",L"retry with correct password");
+   cout<<"AES encrypted create/test/extract/preview + wrong key rejected and retry "<<utf8(ext)<<endl;
   }
   for(S ext:{L".zip",L".7z",L".zipx"}){
    auto path=pack({source},dir/(L"edit"+ext));auto before=read(path);auto a=inspect(path);

@@ -43,13 +43,13 @@ inline Decision ask(const Conflict& conflict){
 // 盘符不同也可能是同一块盘。只推荐能确认磁盘编号的本地单盘卷。
 inline DWORD diskNumber(wchar_t drive){
  wchar_t root[]=L"C:\\";root[0]=drive;
- return GetDriveTypeW(root)==DRIVE_FIXED?diskTasks::diskNumber(root):MAXDWORD;
+ return uiPath::disk(drive)&&GetDriveTypeW(root)==DRIVE_FIXED?diskTasks::diskNumber(root):MAXDWORD;
 }
 inline bool separateDisk(DWORD system,DWORD source,DWORD candidate){
  return system!=MAXDWORD&&candidate!=MAXDWORD&&candidate!=system&&candidate!=source;
 }
 inline P alternateDisk(const P& file,U total){
- if(total<bulkZipBytes)return {};
+ if(total<bulkZipBytes||!uiPath::local(file))return {};
  wchar_t windows[MAX_PATH]{};
  auto length=GetWindowsDirectoryW(windows,MAX_PATH);
  if(!length||length>=MAX_PATH||windows[1]!=L':')return {};

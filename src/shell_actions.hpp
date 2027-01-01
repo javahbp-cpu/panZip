@@ -6,7 +6,16 @@
 
 namespace menu {
 inline constexpr GUID clsid={0x2A103E05,0xFC47,0x4BF1,{0x84,0x07,0xA8,0xFB,0x47,0xD0,0x8B,0xC9}};
-enum Action : unsigned char {Root,Open,Here,Folder,Smart,Pack,Zip,Seven,Secure,TarGz,Separate,Customize,Count,Shortcut};
+enum Action : unsigned char {Root,Open,Here,Folder,Smart,Pack,Zip,Seven,Secure,TarGz,Separate,Customize,Count,Shortcut,DropZip};
+inline constexpr wchar_t classId[]=L"{2A103E05-FC47-4BF1-8407-A8FB47D08BC9}";
+inline constexpr wchar_t zipClass[]=L"panZip.Archive.zip";
+inline constexpr wchar_t zipDropKey[]=L"Software\\Classes\\panZip.Archive.zip\\shellex\\DropHandler";
+inline constexpr wchar_t zipDropArg[]=L"/dropzip";
+inline bool zipDropEnabled(){
+ wchar_t value[std::size(classId)]{};DWORD bytes=sizeof(value);
+ return RegGetValueW(HKEY_CURRENT_USER,zipDropKey,nullptr,RRF_RT_REG_SZ,nullptr,value,&bytes)==ERROR_SUCCESS&&
+        bytes==sizeof(value)&&!_wcsicmp(value,classId);
+}
 struct Item{const wchar_t* title;const wchar_t* arg;};
 inline constexpr Item items[]={
  {L"panZip",L""},{L"打开压缩包",L"/view"},{L"解压到当前文件夹",L"/here"},
@@ -88,6 +97,7 @@ inline bool archive(const std::filesystem::path& path){
  return formats.find(L"|"+ext+L"|")!=std::wstring_view::npos;
 }
 inline Action parse(const std::wstring& arg){
+ if(arg==zipDropArg)return DropZip;
  if(arg.starts_with(presetPrefix))return Shortcut;
  for(int i=1;i<Count;i++)if(arg==items[i].arg)return Action(i);
  return Root;

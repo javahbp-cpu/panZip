@@ -26,10 +26,19 @@ void testPresets(menuEditor::Dialog& editor,const vector<P>& files,const P& root
  Result result;packPlan(files,plan,result,false);
  check(!result.opened&&result.path.filename()==L"报表"+plan.stamp+L".7z.001"&&inspect(result.path).bytes==7,
        L"dated preset verified split output");
+ check(plan.options.volumeBytes()==10485760,L"legacy preset MiB size");
+ set(e::Volume,L"1 GB");
+ auto decimal=d.collect();
+ check(decimal.valid()&&presetPlan(files,decimal).options.volumeBytes()==1000000000,L"decimal preset");
+ decimal.volume=menu::decimalMB;check(!decimal.valid(),L"reject empty decimal preset");
+ set(e::Volume,L"1 GiB");
+ check(presetPlan(files,d.collect()).options.volumeBytes()==1073741824,L"binary preset");
  set(e::Title,L"解压报表");d.select(e::Operation,3);d.select(e::Encoding,1);d.refresh();
  auto extract=d.collect();
  check(extract.action==menu::Folder&&extract.cp==936&&!extract.volume&&!extract.verify&&
        presetTarget(extract)==root,L"extract settings ignore hidden pack choices");
+ d.select(e::Encoding,4);
+ check(d.collect().cp==54936,L"GB18030 preset");
  DestroyWindow(w);
  editor.insert(extract);
  editor.command(e::Up);editor.command(e::Up);

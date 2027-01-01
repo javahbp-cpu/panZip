@@ -1,5 +1,6 @@
 #pragma once
 #include "decode_content.hpp"
+#include "content_hashes.hpp"
 #include "thumbnail_pixels.hpp"
 #include "decode_broker.hpp"
 namespace decodeJob {
@@ -11,7 +12,7 @@ inline DWORD nameCheck(const Entry& entry){
 // TAR 的目录本身就需要一次完整解码。传递已审核的目录，避免子进程多解一次整包。
 struct TarEntry{U size;DWORD crc;unsigned length;};
 struct Request{
- static constexpr DWORD version=0x37001;
+ static constexpr DWORD version=0x38001;
  DWORD magic=version;
  unsigned threads=0,volumes=1;
  decodeIO::Call io;
@@ -135,6 +136,10 @@ inline void execute(Request& r){
    partial.sizes.emplace(e,prefix);
   }
  }
+ if(r.mode==Mode::Hashes){
+  check(r.test&&r.payload==list.size()*hashWidth,invalid);
+  hashFiles(a,list,r.buffer());return;
+ }
  if(r.mode==Mode::Thumbnails){
   check(r.test&&r.payload==list.size()*thumbnailPixels::slot,invalid);
   thumbnailPixels::decode(a,list,r.buffer());return;
@@ -220,6 +225,12 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
  // 缓存已在沙箱解码，后续只按已核对的范围复制明文字节。
  if(extra.results)extra.results->assign(list.size(),Skipped);
  bool thumbnails=extra.mode==Mode::Thumbnails;
+ if(extra.mode==Mode::Hashes){
+  check(extra.hashes&&test&&list.size()<=maxTransfer/hashWidth,invalid);
+  if(!enabled||worker){
+   extra.hashes->resize(list.size()*hashWidth);return hashFiles(a,list,extra.hashes->data());
+  }
+ }
  if(thumbnails)check(extra.pictures&&test&&!extra.stop.stop_requested()&&enabled&&!worker&&
                      !list.empty()&&list.size()<=thumbnailPixels::batch&&thumbnailPixels::supported(a),invalid);
  if(!enabled||worker||(a.inner&&extra.mode==Mode::Extract)){
@@ -237,6 +248,7 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
  if(a.tar)for(auto& e:a.files)chars+=e.name.size();
  check(chars<=(32u<<20)&&a.files.size()<=fengzip::zipEntries,invalid);
  U payload=extra.preview?list.at(0)->size:extra.results?list.size():0;
+ if(extra.mode==Mode::Hashes)payload=list.size()*hashWidth;
  if(thumbnails)payload=list.size()*thumbnailPixels::slot;
  if(extra.term)payload+=extra.term->size()*sizeof(wchar_t);
  check(payload<=maxTransfer,invalid);
@@ -314,6 +326,7 @@ inline void run(const Archive& a,const vector<const Entry*>& list,const P& root,
   throw error.empty()?S(L"解码进程意外停止，可能内存不足。请关闭其他任务后重试。"):error;
  }
  if(extra.preview)extra.preview->assign(reinterpret_cast<const char*>(view.tail),view.length);
+ if(extra.mode==Mode::Hashes)extra.hashes->assign(view.tail,view.tail+view.length);
  if(thumbnails)extra.pictures->assign(view.tail,view.tail+view.length);
  if(extra.results){
   auto end=view.tail+view.length;

@@ -1,24 +1,37 @@
 #pragma once
+#include "gb18030.hpp"
 // 普通 ZIP 直接读中央目录。支持单卷 ZIP64 的计数、长度与偏移。未知额外字段、特殊编码等仍交给原有兼容路径。
 namespace zipDirectory {
 inline unsigned word(const unsigned char* p){return unsigned(p[0])|(unsigned(p[1])<<8);}
 inline DWORD dword(const unsigned char* p){return word(p)|(DWORD(word(p+2))<<16);}
 inline U qword(const unsigned char* p){return dword(p)|(U(dword(p+4))<<32);}
 inline S strictName(string_view text,UINT cp){
+ if(cp==54936)return gb18030::decode(text);
  int n=MultiByteToWideChar(cp,MB_ERR_INVALID_CHARS,text.data(),int(text.size()),nullptr,0);
  if(n<=0)return {};
  S name(n,0);
  if(MultiByteToWideChar(cp,MB_ERR_INVALID_CHARS,text.data(),int(text.size()),name.data(),n)!=n)return {};
  return name;
 }
+// GB18030 四字节序列中有两个数字。按字符边界扫描，避免把双字节的尾字节误认成开头。
+inline bool fourByteName(string_view raw){
+ for(size_t i=0;i+3<raw.size();++i){
+  if(!gb18030::lead(raw[i]))continue;
+  if(gb18030::digit(raw[i+1])&&gb18030::lead(raw[i+2])&&gb18030::digit(raw[i+3]))return true;
+  ++i;
+ }
+ return false;
+}
 // 老 ZIP 常省略 UTF-8 标志。逐项识别，避免一项 GBK 改变同包内其他文件名。
-inline S fileName(string_view raw,bool utf,string_view unicode){
+inline S fileName(string_view raw,bool utf,string_view unicode,int cp=0){
  if(!utf&&!unicode.empty()){
   auto name=strictName(unicode,CP_UTF8);
   if(!name.empty())return name;
  }
+ if(!utf&&cp)return strictName(raw,cp);
  auto name=strictName(raw,CP_UTF8);
  if(utf||!name.empty())return name;
+ if(fourByteName(raw))return gb18030::decode(raw);
  name=strictName(raw,936);
  if(none_of(name.begin(),name.end(),[](wchar_t c){return c>=0x4e00&&c<=0x9fff;}))return {};
  // 拒绝替换字符和有损映射。不确定时仍让兼容引擎处理。
@@ -67,8 +80,8 @@ inline S dosStamp(unsigned date,unsigned time){
  pair(11,time>>11);pair(14,(time>>5)&63);pair(17,(time&31)*2);
  return value;
 }
-inline optional<Archive> read(const P& file,BrowsePage* page=nullptr){
- Archive a;a.file=file;tie(a.diskSize,a.modified)=decodeIO::info(file);
+inline optional<Archive> read(const P& file,BrowsePage* page=nullptr,int cp=0){
+ Archive a;a.file=file;a.cp=cp;tie(a.diskSize,a.modified)=decodeIO::info(file);
  if(a.diskSize<22||a.diskSize>INT64_MAX)return {};
  decodeIO::Stream in(file);
  unsigned char end[22];
@@ -151,7 +164,8 @@ inline optional<Archive> read(const P& file,BrowsePage* page=nullptr){
   DWORD attr=dword(p+38);
   auto kind=(attr>>16)&0170000;
   check(!(attr&FILE_ATTRIBUTE_REPARSE_POINT)&&(!kind||kind==0100000||kind==0040000),L"ZIP 中包含链接或特殊文件。");
-  e.name=fileName(raw,flags&0x800,unicode);
+  e.name=fileName(raw,flags&0x800,unicode,cp);
+  if(cp&&!(flags&0x800))check(!e.name.empty(),L"所选编码无法识别部分文件名，请换一种编码。");
   if(e.name.empty())return {};
   if(note&&!comment(string_view(reinterpret_cast<const char*>(p+46+n+extra),note),flags&0x800,e.comment))return {};
   replace(e.name.begin(),e.name.end(),L'/',L'\\');

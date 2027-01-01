@@ -1,5 +1,6 @@
 #pragma once
 #include <string_view>
+#include "folder_sizes.hpp"
 
 // 列表排序常重复比较同一路径。直接比较文件名视图，避免每次分配路径和小写副本。
 inline wstring_view entryLeaf(wstring_view path){
@@ -13,6 +14,11 @@ inline bool leafLess(const S& a,const S& b){
 
 // 只借用当前包的目录，切换包（包括首屏补全）时丢弃所有旧序号。
 struct ArchiveList {
+ FolderSizes sizes;
+ FolderSizes::Count stats(const Entry& entry,int i)const{
+  if(entry.dir)return sizes.totals.at(i);
+  return {entry.size,entry.packed,1,entry.sharedPacked};
+ }
  weak_ptr<Archive> source;
  size_t count=0;
  vector<int> rows,ordered;
@@ -50,11 +56,14 @@ struct ArchiveList {
    offsets.push_back(uint32_t(folded.size()));
   }
  }
- void update(const shared_ptr<Archive>& archive,S text,bool directory,int sortColumn,bool asc){
+ void update(const shared_ptr<Archive>& archive,S text,bool directory,int sortColumn,bool asc,FolderSizes* ready=nullptr){
   if(!archive){*this={};return;}
   auto& files=archive->files;
   bool same=source.lock()==archive&&count==files.size();
-  if(!same){*this={};source=archive;count=files.size();}
+  if(!same){
+   *this={};source=archive;count=files.size();
+   if(ready)sizes=std::move(*ready);else sizes.build(files);
+  }
   bool sameOrder=same&&column==sortColumn&&ascending==asc;
   if(!sameOrder)ordered.clear();
   // 关键字延长只会减少命中项。退格、切换目录模式、改变排序时重新计算。
@@ -85,8 +94,8 @@ struct ArchiveList {
       auto& l=files[i];auto& r=files[j];
       switch(sortColumn){
        case 0:return leafLess(l.name,r.name);
-       case 1:return l.size<r.size;
-       case 2:return l.packed<r.packed;
+       case 1:return stats(l,i).bytes<stats(r,j).bytes;
+       case 2:return stats(l,i).packed<stats(r,j).packed;
        case 3:return l.stamp<r.stamp;
        case 4:return l.method<r.method;
        default:return l.name<r.name;

@@ -7,7 +7,8 @@ HWND button=nullptr;
 bool grid=false,asked=false,disabled=false,hasPictures=false;
 weak_ptr<Archive> owner;
 S lastFolder;
-int side=0,failures=0;
+int side=0,failures=0,zoomIndex=2,wheel=0;
+constexpr int sizes[]={52,72,92,120,156,208};
 WPARAM serial=0;
 struct Batch{
  vector<int> rows;
@@ -57,7 +58,7 @@ void switchView(bool on,bool force=false){
  int focus=ListView_GetNextItem(listBox,-1,LVNI_FOCUSED);
  HIMAGELIST images=nullptr;
  if(on){
-  side=min(px(92),224);
+  side=min(px(sizes[zoomIndex]),224);
   images=ImageList_Create(side,side,ILC_COLOR32,8,8);
   if(!images)on=false;
   else for(int id:{SIID_DOCNOASSOC,SIID_FOLDER}){
@@ -71,10 +72,20 @@ void switchView(bool on,bool force=false){
  auto old=ListView_SetImageList(listBox,images,LVSIL_NORMAL);
  if(old)ImageList_Destroy(old);
  ListView_SetView(listBox,on?LV_VIEW_ICON:LV_VIEW_DETAILS);
- if(on)ListView_SetIconSpacing(listBox,px(138),side+px(52));
+ if(on)ListView_SetIconSpacing(listBox,max(px(94),side+px(46)),side+px(52));
  if(focus>=0)ListView_EnsureVisible(listBox,focus,FALSE);
  if(button)SetWindowTextW(button,on?L"列表":L"缩略图");
  InvalidateRect(listBox,nullptr,TRUE);
+}
+void zoom(int delta){
+ if(!grid||busy)return;
+ wheel+=delta;
+ int direction=wheel/WHEEL_DELTA;wheel%=WHEEL_DELTA;
+ int last=2;
+ while(last+1<int(size(sizes))&&px(sizes[last])<224)++last;
+ int next=delta?clamp(min(zoomIndex,last)+direction,0,last):2;
+ if(!delta)wheel=0;
+ if(next!=zoomIndex){zoomIndex=next;switchView(true,true);}
 }
 void arrange(int width,int height,bool showBar){
  bool show=!showBar&&available();

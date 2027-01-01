@@ -25,7 +25,7 @@ struct Items{
  }
 };
 template<class Deliver>
-bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids,Deliver deliver){
+bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids,Deliver deliver,shared_ptr<Stage>* retain=nullptr){
  check(!selected.empty()&&!ids.empty(),L"没有可拖出的文件。");
  // 同一目录的选项需要一个确定的解压基准目录。不能靠路径是否存在猜测，
  // 否则选中 docs 时可能交给资源管理器的却是 docs\docs。
@@ -33,8 +33,8 @@ bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids
  bool together=all_of(selected.begin(),selected.end(),[&](int i){
   checkpoint();return P(a.files.at(i).name).parent_path()==parent;
  });
- Stage stage(fs::temp_directory_path(),0,true);
- P root=unpack(a,stage.path,false,ids,false,false,{},together?menu::Here:menu::Smart);
+ auto stage=make_shared<Stage>(fs::temp_directory_path(),0,true);
+ P root=unpack(a,stage->path,false,ids,false,false,{},together?menu::Here:menu::Smart);
  workers=0;
  P folder;
  vector<P> candidates;
@@ -67,6 +67,7 @@ bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids
  struct ComScope{~ComScope(){CoUninitialize();}} comScope;
  Items items;items.load(folder,candidates);
  checkpoint();
+ if(retain)*retain=std::move(stage);
  return deliver(items);
 }
 
@@ -78,12 +79,13 @@ struct Transfer{
  Handle finished{CreateEventW(nullptr,TRUE,FALSE,nullptr)};
  atomic<Items*> items=nullptr;
  atomic_bool copied=false,failed=false;
+ HRESULT failureCode=S_OK;
  Transfer(){check(request.h&&ready.h&&finished.h,L"无法创建拖放任务。");}
  void run(const Archive& a,const vector<int>& selected,const vector<int>& ids,Result& result){
   result.msg=L"已取消拖出";
   HANDLE events[]={finished.h,request.h};
   if(WaitForMultipleObjects(2,events,FALSE,INFINITE)!=WAIT_OBJECT_0+1){
-   if(failed)result.msg=L"无法拖到此处，请使用“解压选中项”";
+   if(failed)result.dragError=L"目标不接受拖入的文件。";
    return;
   }
   try{
@@ -93,18 +95,18 @@ struct Transfer{
     items=nullptr;return copied.load();
    });
    if(copied)result.msg=L"拖出完成";
-   else if(failed)result.msg=L"复制失败，请检查目标目录";
+   else if(failed)result.dragError=L"目标没有完成复制，请检查写入权限和可用空间。";
   }catch(...){
    SetEvent(ready);WaitForSingleObject(finished,INFINITE);
-   if(!cancelTask){result.msg=L"拖出失败";throw;}
+   if(!cancelTask){result.msg=L"拖出失败";result.dragError=failure();throw;}
   }
  }
  // 等待时继续处理窗口绘制、密码提示和取消，不在工作线程调用目标窗口。
- bool wait(){
+ bool wait(bool requireItems=true){
   SetEvent(request);
   while(!cancelTask){
    DWORD rc=MsgWaitForMultipleObjectsEx(1,&ready.h,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
-   if(rc==WAIT_OBJECT_0)return !cancelTask&&items.load();
+   if(rc==WAIT_OBJECT_0)return !cancelTask&&(!requireItems||items.load());
    if(rc!=WAIT_OBJECT_0+1)break;
    MSG msg;
    if(!PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))continue;
@@ -116,7 +118,8 @@ struct Transfer{
  }
 };
 
-struct Source final:IDataObject,IDropSource{
+struct Source:IDataObject,IDropSource{
+ virtual ~Source()=default;
  atomic<ULONG> refs=1;
  shared_ptr<Transfer> job=make_shared<Transfer>();
  bool released=false,rendering=false,closed=false,delivered=false;
@@ -197,23 +200,29 @@ void start(shared_ptr<Archive> a,vector<int> selected,vector<int> ids,Drag drag)
  } scope{source};
  begin(L"正在准备拖出的文件",[a,selected=std::move(selected),ids=std::move(ids),job=source->job](Result& result){
   job->run(*a,selected,ids,result);
+  if(!result.dragError.empty()&&FAILED(job->failureCode)){
+   wchar_t code[24];swprintf(code,size(code),L" (0x%08lX)",DWORD(job->failureCode));
+   result.dragError+=code;
+  }
  });
  state=State::Dragging;
  if(scope.legacy)DragAcceptFiles(win,FALSE);
  DWORD effect=0;
  auto hr=drag(static_cast<IDataObject*>(source),static_cast<IDropSource*>(source),DROPEFFECT_COPY,&effect);
- if(FAILED(hr)&&!cancelTask)source->job->failed=true;
+ source->job->failureCode=hr;
+ if(!cancelTask&&(FAILED(hr)||(hr==DRAGDROP_S_DROP&&!((effect&DROPEFFECT_COPY)&&source->delivered))))source->job->failed=true;
  source->job->copied=hr==DRAGDROP_S_DROP&&(effect&DROPEFFECT_COPY)&&source->delivered;
 }
 
 } // namespace dragOut
 
-void dragSelection(){
+void dragSelection(bool clipboard=false){
  if(busy||!current)return;
  auto a=current;auto selected=selection(),ids=expanded(selected);if(ids.empty())return;
  if(a->locked||any_of(ids.begin(),ids.end(),[&](int i){return a->files[i].enc&&!a->key;})){warning(L"请先在工具菜单选择“使用密码打开”。");return;}
  if(any_of(ids.begin(),ids.end(),[&](int i){auto& e=a->files.at(i);return nameSafety::suspicious(e.name,e.dir);})){
   warning(L"所选文件含有易混淆的名称，请核对实际后缀后使用“解压选中项”。");return;
  }
+ if(clipboard){copyArchiveFiles(a,std::move(selected),std::move(ids));return;}
  dragOut::start(std::move(a),std::move(selected),std::move(ids),DoDragDrop);
 }

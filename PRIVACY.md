@@ -8,6 +8,8 @@ panZip 在本机读取、搜索和解压文件。程序不向项目维护者发�
 
 **本机数据**　只有主动保存的密码才写入当前用户的 Windows 凭据管理器。可在密码管理窗口删除。复制密码会写入系统剪贴板。解压进度和临时文件保存在本地。
 
+**最近打开与剪贴板**　最近记录默认关闭。开启后，最多 10 个压缩包路径由当前 Windows 账户加密保存到 %LOCALAPPDATA%\panZip\Recent.dat。清空或关闭后删除记录。工具栏偏好保存在当前用户的注册表。复制包内文件时，应用请求剪贴板文件数据后才会生成本地临时副本。剪贴板被替换或退出时会尝试清理。复制路径会把路径文字放进系统剪贴板。
+
 **快捷操作与注释**　右键快捷操作的名称、保存位置、压缩或解压设置和缩略图偏好保存在当前用户的注册表。可在「自定义右键菜单」删除快捷操作。勾选「记住这条注释」后，本机会用当前 Windows 账户加密保存注释。点「清除记录」可删除这份记录。写进压缩包的注释对收件人可见。
 
 **文件来源**　从 3.3.1 起，解压文件和修复后的 ZIP 在支持命名流的磁盘上继承原包的 Windows 来源标记（Zone.Identifier）。标记可能包含下载网址和来源页网址。panZip 在本机复制标记，不访问其中的网址。
@@ -29,6 +31,8 @@ panZip processes archives and searches locally. It sends no archive contents, fi
 By default, the main window checks for updates over HTTPS on startup and every 30 minutes. Starting with 3.5.6, it checks both Gitee and GitHub. Both sites and their download providers receive the IP address, requested path and a user agent with the panZip version. The executable downloads only after confirmation. An interrupted download may restart from the other site. If a download stays slow, panZip may download the same version from both sites and use the first verified copy. This can use extra data. Turn off **工具 → 自动检查更新** to stop scheduled checks. Shell and command-line archive tasks skip update checks. See [Gitee’s privacy policy](https://gitee.com/terms) and the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 Explicitly saved passwords use Windows Credential Manager. You can remove them in the password manager. Copying a password puts it on the system clipboard. Temporary files and extraction progress stay on the device.
+
+**Recent archives and clipboard.** History is off by default. When enabled, Windows encrypts up to ten archive paths for your account in %LOCALAPPDATA%\panZip\Recent.dat. Clearing or disabling history deletes this file. Toolbar preferences are stored in your user registry. When an application requests copied files, panZip extracts temporary local copies and attempts to remove them when the clipboard changes or panZip exits. Copying paths puts plain text on the system clipboard.
 
 **Shortcuts and comments.** The current user's registry stores shortcut names, destinations, archive settings and the thumbnail preference. Remove shortcuts in **自定义右键菜单**. If you select **记住这条注释**, Windows encrypts the saved comment for your account. Choose **清除记录** to remove that copy. Anyone who receives an archive can read comments you include in it.
 

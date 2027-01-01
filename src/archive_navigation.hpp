@@ -1,15 +1,17 @@
 #pragma once
 namespace navigation {
-enum {Back=130,Up,First};
+enum {Back=130,Forward,Up,First};
 constexpr int Slots=8,Left=142;
-HWND back,up;
+HWND back,forwardButton,up;
+bool restoring=false;
 struct Crumb{HWND button{};size_t end{};};
 Crumb crumbs[Slots];
-vector<BrowseLocation> history;
+vector<BrowseLocation> history,future;
 bool handles(int id){return id>=Back&&id<First+Slots;}
 bool isCurrent(int id){return id>=First&&id<First+Slots&&crumbs[id-First].end==folderPrefix.size();}
 void create(){
- back=child(L"BUTTON",L"← 返回",BS_OWNERDRAW,Back);
+ back=child(L"BUTTON",L"←",BS_OWNERDRAW,Back);
+ forwardButton=child(L"BUTTON",L"→",BS_OWNERDRAW,Forward);
  up=child(L"BUTTON",L"↑ 上一级",BS_OWNERDRAW,Up);
 }
 // 包里可能没有单独的父目录条目，按原始路径分隔符定位，显示名只用于绘制。
@@ -24,10 +26,12 @@ S caption(size_t end){
 }
 void arrange(int width){
  bool open=bool(current),inside=open&&!folderPrefix.empty();
- ShowWindow(back,open?SW_SHOW:SW_HIDE);ShowWindow(up,open?SW_SHOW:SW_HIDE);
+ ShowWindow(forwardButton,open?SW_SHOW:SW_HIDE);ShowWindow(back,open?SW_SHOW:SW_HIDE);ShowWindow(up,open?SW_SHOW:SW_HIDE);
  ShowWindow(pathBar,open&&!inside?SW_SHOW:SW_HIDE);
  if(open){
-  MoveWindow(back,px(6),px(75),px(60),px(27),TRUE);
+  MoveWindow(back,px(6),px(75),px(36)-px(6),px(27),TRUE);
+  MoveWindow(forwardButton,px(36),px(75),px(66)-px(36),px(27),TRUE);
+  EnableWindow(forwardButton,!busy&&!future.empty());
   MoveWindow(up,px(66),px(75),px(74),px(27),TRUE);
   EnableWindow(back,!busy&&(!history.empty()||GetWindowTextLengthW(query)));
   EnableWindow(up,!busy&&inside);
@@ -85,15 +89,20 @@ size_t chooseHidden(){
  DestroyMenu(menu);
  return selected&&selected<=ends.size()?ends[selected-1]:S::npos;
 }
-void remember(S filter,int entry=-1){
+void saveLocation(vector<BrowseLocation>& stack,S filter,int entry=-1){
  if(entry<0&&ListView_GetSelectedCount(listBox)==1){
   int row=ListView_GetNextItem(listBox,-1,LVNI_SELECTED);
   if(row>=0&&row<int(visible.size()))entry=visible[row];
  }
- if(history.size()>=64)history.erase(history.begin());
- history.push_back({std::move(filter),!folderPrefix.empty(),entry,ListView_GetTopIndex(listBox)});
+ if(stack.size()>=64)stack.erase(stack.begin());
+ stack.push_back({std::move(filter),!folderPrefix.empty(),entry,ListView_GetTopIndex(listBox)});
+}
+void remember(S filter,int entry=-1){
+ future.clear();saveLocation(history,std::move(filter),entry);
 }
 void show(const BrowseLocation& location){
+ struct Restore{~Restore(){restoring=false;}} guard;
+ restoring=true;
  folderPrefix=location.folder?location.filter:S{};
  if(field(query)!=location.filter)SetWindowTextW(query,location.filter.c_str());else refresh();
  if(location.top>0&&location.top<int(visible.size())){
@@ -117,6 +126,12 @@ void enter(S prefix,int entry){
 }
 void go(int id){
  if(!current||busy)return;
+ if(id==Forward){
+  if(future.empty())return;
+  saveLocation(history,field(query));
+  auto next=std::move(future.back());future.pop_back();show(next);return;
+ }
+ if(id==Back&&(!history.empty()||GetWindowTextLengthW(query)))saveLocation(future,field(query));
  if(id==Back&&!history.empty()){
   auto last=std::move(history.back());history.pop_back();show(last);return;
  }
@@ -144,8 +159,10 @@ int shortcut(const MSG& msg){
  if(msg.message!=WM_KEYDOWN&&msg.message!=WM_SYSKEYDOWN&&msg.message!=WM_XBUTTONUP)return 0;
  if(!current||busy||(msg.hwnd!=win&&!IsChild(win,msg.hwnd)))return 0;
  if(msg.message==WM_XBUTTONUP&&GET_XBUTTON_WPARAM(msg.wParam)==XBUTTON1)return Back;
+ if(!future.empty()&&((msg.message==WM_XBUTTONUP&&GET_XBUTTON_WPARAM(msg.wParam)==XBUTTON2)||
+    (msg.message==WM_KEYDOWN&&msg.wParam==VK_BROWSER_FORWARD)))return Forward;
  if(msg.message==WM_SYSKEYDOWN&&(msg.lParam&(1L<<29)))
-  return msg.wParam==VK_LEFT?Back:msg.wParam==VK_UP?Up:0;
+  return msg.wParam==VK_LEFT?Back:msg.wParam==VK_RIGHT?Forward:msg.wParam==VK_UP?Up:0;
  if(msg.message==WM_KEYDOWN&&(msg.wParam==VK_BROWSER_BACK||
     (msg.wParam==VK_BACK&&msg.hwnd!=query)))return Back;
  return 0;

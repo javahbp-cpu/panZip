@@ -501,8 +501,8 @@ Archive readArchiveDirectory(const P& file,unsigned parts,int cp,Key key,BrowseP
  if(lower(file.extension().wstring())==L".rar")return rarWin::inspect(file,cp,key,parts,page);
  static const set<S> extra={L".asar",L".br",L".lz4",L".uu",L".uue",L".xxe"};
  auto ext=lower(file.extension().wstring());
- if(archiveNames::zipContainer(ext)&&!key&&!cp){
-  if(auto zip=zipDirectory::read(file,page))return std::move(*zip);
+ if(archiveNames::zipContainer(ext)&&!key){
+  if(auto zip=zipDirectory::read(file,page,cp))return std::move(*zip);
  }
  if(ext==L".7z"&&!key&&!cp){
   try{return sevenWin::inspect(file,page);}
@@ -908,13 +908,22 @@ P unpack(const Archive& a,P parent,bool test=false,const vector<int>& subset={},
 #include "zip_writer.hpp"
 #include "tar_writer.hpp"
 #include "seven_writer.hpp"
-struct PackOptions{unsigned level=3,volumeMiB=0;S comment;bool verify=false;};
+struct PackOptions{
+ unsigned level=3,volumeMiB=0;S comment;bool verify=false;
+ unsigned volumeMB=0;
+ U volumeBytes()const{return volumeMB?U(volumeMB)*1000000:U(volumeMiB)<<20;}
+ void setVolume(DWORD value){
+  volumeMB=value&menu::decimalMB?value&~menu::decimalMB:0;
+  volumeMiB=volumeMB?0:value;
+ }
+};
 P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions options={}){
  check(!files.empty(),L"请选择文件");P dir=files.front().parent_path();
  for(auto& p:files)check(p.parent_path()==dir,L"请从同一目录选择文件。");
  S ext=lower(dest.extension().wstring());bool seven=ext==L".7z"||ext==L".exe";
- check(options.level<=9&&(!options.volumeMiB||(!advanced&&(ext==L".zip"||ext==L".7z"))),L"分卷仅支持 ZIP 和 7Z。");
- check(options.comment.empty()||(!advanced&&!key&&!options.volumeMiB&&(ext==L".zip"||ext==L".zipx")),
+ const U volume=options.volumeBytes();
+ check(options.level<=9&&(!volume||(!advanced&&(ext==L".zip"||ext==L".7z"))),L"分卷仅支持 ZIP 和 7Z。");
+ check(options.comment.empty()||(!advanced&&!key&&!volume&&(ext==L".zip"||ext==L".zipx")),
        L"注释仅适用于未加密、不分卷的 ZIP 或 ZIPX。");
  auto comment=zipWriter::commentBytes(options.comment);
  check(!advanced||!options.verify,L"请在高级压缩窗口中设置校验。");
@@ -924,10 +933,10 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions 
  vector<S> args={L"a",seven?L"-t7z":L"-tzip",L"-mmt=on"};
  if(advanced)args.push_back(L"-ad");
  else args.insert(args.end(),{level,L"-bso0",L"-bsp0"});
- if(options.volumeMiB)args.push_back(L"-v"+to_wstring(options.volumeMiB)+L"m");
- if(!options.volumeMiB)dest=uniqueName(dest,false);
+ if(volume)args.push_back(L"-v"+to_wstring(volume)+L"b");
+ if(!volume)dest=uniqueName(dest,false);
  unique_ptr<Stage> stage;
- if(!advanced)stage=make_unique<Stage>(dest.parent_path(),dest.filename().native().size()+(options.volumeMiB?4:0));
+ if(!advanced)stage=make_unique<Stage>(dest.parent_path(),dest.filename().native().size()+(volume?4:0));
  P tmp=advanced?dest:stage->path/dest.filename();
  args.insert(args.end(),{L"--",tmp.wstring()});
  for(auto& p:files){
@@ -939,8 +948,8 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions 
  }
  if(!advanced){
 
-  if(!key&&!options.volumeMiB&&ext==L".zip"&&zipWriter::create(files,tmp,options.level))args.clear();
-  else if(!key&&!options.volumeMiB&&ext==L".7z"&&sevenWrite::create(files,tmp,options.level))args.clear();
+  if(!key&&!volume&&ext==L".zip"&&zipWriter::create(files,tmp,options.level))args.clear();
+  else if(!key&&!volume&&ext==L".7z"&&sevenWrite::create(files,tmp,options.level))args.clear();
   else if(key){args.insert(args.begin()+2,{L"-p",seven?L"-mhe=on":L"-mem=AES256"});}
   else if(ext==L".zipx")args.insert(args.begin()+2,L"-mm=LZMA");
   else if(ext==L".exe"){ensureEngine(204);args.insert(args.begin()+2,L"-sfx"+(engineDir/L"7z.sfx").wstring());}
@@ -966,14 +975,18 @@ P pack(const vector<P>& files,P dest,bool advanced=false,Key key={},PackOptions 
  if(options.verify){
   // 先在暂存目录校验完整压缩包（分卷从首卷开始），取消或失败时不留下半成品。
   outputFiles::PhaseGuard guard;outputFiles::phase=L"正在检查压缩包…";
-  auto path=tmp;if(options.volumeMiB)path+=L".001";
+  auto path=tmp;if(volume)path+=L".001";
   unpack(inspect(path,0,key),{},true,{},false,false);
  }
  checkpoint();
- if(options.volumeMiB){
+ if(volume){
   // 整组分卷只移动一次，避免部分卷发布或和同名旧卷混在一起。
   P first=tmp.filename().wstring()+L".001";
   check(fs::is_regular_file(stage->path/first),L"没有生成首卷。");
+  for(auto& part:fs::directory_iterator(stage->path)){
+   checkpoint();
+   check(part.is_regular_file()&&part.file_size()<=volume,L"生成的分卷超过指定大小，未保存。");
+  }
   auto folder=uniqueName(dest.parent_path()/fitName(dest.filename().native(),L" 分卷"),true);
   check(MoveFileW(stage->path.c_str(),ioPath(folder).c_str()),L"无法保存分卷。");
   stage->path.clear();return folder/first;

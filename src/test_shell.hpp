@@ -1,5 +1,6 @@
 #pragma once
 #include "shell_install.hpp"
+#include "shell_zip_request.hpp"
 
 #include "test_registry.hpp"
 #include "menu_trace.hpp"
@@ -13,6 +14,49 @@ IShellItemArray* selectionOf(vector<P> files){
  auto hr=SHCreateShellItemArrayFromIDLists(UINT(ids.size()),refs.data(),&result);
  for(auto id:ids)CoTaskMemFree(id);
  check(SUCCEEDED(hr),L"selection");return result;
+}
+void testZipDrop(IExplorerCommand* cmd,IShellItemArray* selection,const P& zip,const P& a,const P& b){
+ IDataObject* data=nullptr;IPersistFile* persist=nullptr;IDropTarget* drop=nullptr;
+ check(SUCCEEDED(selection->BindToHandler(nullptr,BHID_DataObject,IID_PPV_ARGS(&data)))&&
+       SUCCEEDED(cmd->QueryInterface(IID_PPV_ARGS(&persist)))&&SUCCEEDED(persist->QueryInterface(IID_PPV_ARGS(&drop))),L"ZIP drop interfaces");
+ TestRegistry test;
+ check(menu::parse(L"/dropzip")==menu::DropZip&&FAILED(persist->Load(zip.c_str(),STGM_READ)),L"disabled by default");
+ integration::put(menu::zipDropKey,nullptr,integration::guid);
+ check(FAILED(persist->Load(a.c_str(),STGM_READ))&&SUCCEEDED(persist->Load(zip.c_str(),STGM_READ)),L"ZIP target only");
+ DWORD effect=DROPEFFECT_MOVE;
+ check(drop->DragEnter(data,0,{},&effect)==S_OK&&!effect,L"never move originals");
+ effect=DROPEFFECT_COPY|DROPEFFECT_MOVE;
+ check(drop->DragOver(0,{},&effect)==S_OK&&effect==DROPEFFECT_COPY,L"copy hover");
+ drop->DragLeave();
+ check(drop->Drop(data,0,{},&effect)==S_OK&&!effect,L"cancelled drag");
+ effect=DROPEFFECT_COPY;
+ drop->DragEnter(data,0,{},&effect);integration::clearZipDrop();
+ check(drop->Drop(data,0,{},&effect)==S_OK&&!effect,L"disabled during drag");
+ integration::put(menu::zipDropKey,nullptr,integration::guid);
+ effect=DROPEFFECT_COPY;
+ check(drop->DragEnter(data,0,{},&effect)==S_OK&&drop->Drop(data,0,{},&effect)==S_OK&&effect==DROPEFFECT_COPY,L"launch ZIP drop");
+ data->Release();drop->Release();persist->Release();
+ auto work=a.parent_path();
+ for(int i=0;i<100&&!fs::exists(work/L"drop.received");++i)Sleep(30);
+ check(read(work/L"drop.received")==utf8(zip.native()+L"\n"+a.native()+L"\n"+b.native()),L"ZIP drop paths");
+ auto target=work/L"目标.ZIP";
+ fs::copy_file(zip,target);
+ auto added=work/L"新文档.txt";write(added,"abc");
+ ZipDropRequest stale({target,added});
+ auto backup=ZipDropRequest({target,added}).add();
+ check(read(backup)==read(zip)&&inspect(target).bytes==5&&read(added)=="abc",L"verified ZIP drop and backup");
+ auto reject=[&](auto fn){
+  auto before=read(target);
+  bool refused=false;try{fn();}catch(const S&){refused=true;}
+  check(refused&&read(target)==before,L"unsafe ZIP drop");
+ };
+ reject([&]{stale.add();});
+ reject([&]{ZipDropRequest({target,added}).add();});
+ reject([&]{ZipDropRequest({target,target}).add();});
+ reject([&]{ZipDropRequest({target,a,target.parent_path().parent_path()/L"other"}).add();});
+ integration::clearZipDrop();
+ reject([&]{ZipDropRequest({target,a}).add();});
+ cout<<"ZIP drop opt-in, copy-only COM, dispatch, backup, changed target and conflicts PASS"<<endl;
 }
 void testShell(const P& root){
  auto app=root/L"shell files",work=root/L"右键 & test";
@@ -46,7 +90,7 @@ void testShell(const P& root){
  }
  for(auto version:{"1.3.0","1.4.0","1.5.0","1.6.0","1.7.0"}){
   TestRegistry test;
-  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/3.7.0";
+  auto prev=root/L"FengZip/Shell"/version,next=root/L"panZip/Shell/3.8.0";
   auto setupLegacy=[&]{
    fs::create_directories(prev);
    write(prev/L"FengZip.exe","old");write(prev/L"FengZipShell.dll","old");
@@ -67,13 +111,27 @@ void testShell(const P& root){
   check(integration::remove(prev)&&!fs::exists(prev),L"remove legacy menu");
   cout<<"shell "<<version<<" upgrade and failure rollback PASS"<<endl;
  }
- for(auto version:{"1.7.1","1.8.0","1.8.1","1.8.2","1.9.0","2.0.0","2.0.1","2.0.2","2.1.0","2.2.0","2.3.0","2.3.1","2.3.2","2.3.3","2.4.0","2.4.1","2.4.2","2.4.3","2.5.0","2.5.1","2.5.2","2.5.3","2.5.4","2.5.5","2.6.0","2.6.1","2.7.0","2.8.0","3.0.0","3.0.1","3.1.0","3.1.1","3.2.0","3.2.1","3.3.0","3.3.1","3.3.2","3.3.3","3.4.0","3.4.1","3.4.2","3.4.3","3.4.4","3.4.5","3.4.6","3.5.0","3.5.1","3.5.2","3.5.3","3.5.4","3.5.5","3.5.6","3.5.7","3.6.0"}){
+ for(auto version:{"1.7.1","1.8.0","1.8.1","1.8.2","1.9.0","2.0.0","2.0.1","2.0.2","2.1.0","2.2.0","2.3.0","2.3.1","2.3.2","2.3.3","2.4.0","2.4.1","2.4.2","2.4.3","2.5.0","2.5.1","2.5.2","2.5.3","2.5.4","2.5.5","2.6.0","2.6.1","2.7.0","2.8.0","3.0.0","3.0.1","3.1.0","3.1.1","3.2.0","3.2.1","3.3.0","3.3.1","3.3.2","3.3.3","3.4.0","3.4.1","3.4.2","3.4.3","3.4.4","3.4.5","3.4.6","3.5.0","3.5.1","3.5.2","3.5.3","3.5.4","3.5.5","3.5.6","3.5.7","3.6.0","3.7.0"}){
   TestRegistry test;
-  auto prev=root/L"panZip/Shell"/version,next=root/L"panZip/Shell/3.7.0";
+  auto prev=root/L"panZip/Shell"/version,next=root/L"panZip/Shell/3.8.0";
   integration::install(prev,self,dll);
   check(integration::previousFolder(next)==prev,L"detect panZip menu");
+  bool dropping=string_view(version)=="3.7.0";
+  if(dropping){
+   check(!menu::zipDropEnabled(),L"default ZIP drop");
+   integration::put(L"Software\\panZip\\Capabilities",L"Executable",self);
+   integration::put(integration::classes+menu::zipClass+L"\\shell\\open\\command",nullptr,quote(self)+L" /view \"%1\"");
+   integration::put(menu::zipDropKey,nullptr,L"other");
+   bool blocked=false;try{integration::enableZipDrop(prev);}catch(const S&){blocked=true;}
+   integration::clearZipDrop();
+   check(blocked&&integration::get(menu::zipDropKey)==L"other",L"foreign ZIP handler preserved");
+   integration::drop(menu::zipDropKey);
+   integration::enableZipDrop(prev);
+  }
   check(integration::install(next,self,dll)&&!fs::exists(prev)&&integration::registered(next),L"upgrade panZip menu");
+  check(menu::zipDropEnabled()==dropping,L"upgrade preserves ZIP drop preference");
   check(integration::remove(next),L"remove panZip menu");
+  check(!menu::zipDropEnabled(),L"remove ZIP drop");
   cout<<"shell "<<version<<" upgrade PASS"<<endl;
  }
  menuTrace::Reader trace,duplicate;
@@ -87,6 +145,7 @@ void testShell(const P& root){
  f->Release();check(unload()==S_FALSE,L"lifetime");
  EXPCMDFLAGS flags;cmd->GetFlags(&flags);check(flags==ECF_HASSUBCOMMANDS,L"submenu");
  auto plain=selectionOf({a,b}),archives=selectionOf({zip,seven}),only=selectionOf({zip});
+ testZipDrop(cmd,plain,zip,a,b);
  EXPCMDSTATE rootState;
  check(cmd->GetState(nullptr,TRUE,&rootState)==S_OK&&rootState==ECS_HIDDEN,L"hidden without selection");
  check(cmd->GetState(only,TRUE,&rootState)==S_OK&&rootState==ECS_ENABLED,L"root enabled");

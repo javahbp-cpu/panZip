@@ -20,8 +20,8 @@ struct PresetDialog{
   for(int id=EncodingLabel;id<=Explanation;id++)ShowWindow(control(id),pack?SW_HIDE:SW_SHOW);
   for(int id:{Target,Browse})EnableWindow(control(id),custom);
   bool split=selected(Format)<2;
-  EnableWindow(control(Volume),split||!field(control(Volume)).empty());
-  SetDlgItemTextW(w,Unit,split?L"MiB，留空不分卷":L"仅 ZIP 和 7Z 可分卷");
+  EnableWindow(control(Volume),split||packing::parseVolume(field(control(Volume)))!=0);
+  SetDlgItemTextW(w,Unit,split?L"纯数字按 MiB 计算":L"仅 ZIP 和 7Z 可分卷");
   if(!split&&selected(Level)==0)select(Level,2);
  }
  void init(HWND window){
@@ -29,15 +29,14 @@ struct PresetDialog{
   if(index<saved.count)SetWindowTextW(w,L"编辑快捷操作  -  panZip");
   SendDlgItemMessageW(w,Title,EM_SETLIMITTEXT,size(choice.title)-1,0);
   SendDlgItemMessageW(w,Target,EM_SETLIMITTEXT,size(choice.folder)-1,0);
-  SendDlgItemMessageW(w,Volume,EM_SETLIMITTEXT,6,0);
+  packing::volumeChoices(control(Volume),choice.volume);
   SetDlgItemTextW(w,Title,choice.title);SetDlgItemTextW(w,Target,choice.folder);
-  if(choice.volume)SetDlgItemInt(w,Volume,choice.volume,FALSE);
   for(auto label:{L"压缩为一个文件",L"分别压缩",L"智能解压",L"解压到同名文件夹",L"直接解压到指定位置"})add(Operation,label);
   for(auto label:{L"原文件所在文件夹",L"桌面",L"指定文件夹"})add(Location,label);
   for(auto label:{L"ZIP",L"7Z",L"TAR.GZ",L"TAR.XZ",L"TAR.BZ2"})add(Format,label);
   for(auto label:{L"仅打包",L"最快",L"快速",L"标准",L"高压缩",L"极限"})add(Level,label);
-  for(auto label:{L"自动",L"简体中文 GBK",L"UTF-8",L"日文 Shift-JIS"})add(Encoding,label);
-  for(int id:{Operation,Location,Format,Level,Encoding})SendDlgItemMessageW(w,id,CB_SETITEMHEIGHT,WPARAM(-1),appearance::scale(w,22));
+  for(auto label:{L"自动",L"简体中文 GBK",L"UTF-8",L"日文 Shift-JIS",L"简体中文 GB18030"})add(Encoding,label);
+  for(int id:{Operation,Location,Format,Level,Encoding,Volume})SendDlgItemMessageW(w,id,CB_SETITEMHEIGHT,WPARAM(-1),appearance::scale(w,22));
   select(Location,choice.location);select(Format,choice.format);
   select(Operation,int(find(begin(menu::operations),end(menu::operations),choice.action)-begin(menu::operations)));
   select(Level,int(find(begin(packing::levels),end(packing::levels),choice.level)-begin(packing::levels)));
@@ -65,12 +64,9 @@ struct PresetDialog{
    result.format=BYTE(selected(Format));
    result.level=BYTE(value(Level,packing::levels));
    check(result.split()||result.level,L"仅打包适用于 ZIP 和 7Z，请选择其他压缩等级。");
-   auto mb=field(control(Volume));
-   if(!mb.empty()){
-    check(result.split(),L"请先清空分卷大小，或改用 ZIP 或 7Z。");
-    check(mb.size()<=6&&mb.find_first_not_of(L"0123456789")==S::npos&&stoul(mb),L"请输入每卷大小，留空不分卷。");
-    result.volume=stoul(mb);
-   }
+   result.volume=packing::parseVolume(field(control(Volume)));
+   check(result.volume!=MAXDWORD,packing::volumeError);
+   check(!result.volume||result.split(),L"请先清空分卷大小，或改用 ZIP 或 7Z。");
    result.date=IsDlgButtonChecked(w,Date)==BST_CHECKED;
    result.verify=IsDlgButtonChecked(w,Verify)==BST_CHECKED;
   }
@@ -94,7 +90,10 @@ inline INT_PTR CALLBACK presetProc(HWND w,UINT m,WPARAM a,LPARAM b){
     check(p.native().size()<size(d->choice.folder),L"目录太长，请选择更短的路径。");
     SetDlgItemTextW(w,Target,p.c_str());
    }
-  }else if(HIWORD(a)==CBN_SELCHANGE)d->refresh();
+  }else if(HIWORD(a)==CBN_SELCHANGE){
+   if(id==Volume)d->select(Volume,d->selected(Volume));
+   d->refresh();
+  }
   return TRUE;
  }catch(...){warning(failure(),w);}
  return FALSE;

@@ -3,7 +3,7 @@
 // 只管理当前用户的 FengZip 注册项。先检查归属，再迁移旧版单项菜单。
 namespace integration {
 const S classes=L"Software\\Classes\\";
-const S guid=L"{2A103E05-FC47-4BF1-8407-A8FB47D08BC9}";
+const S guid=menu::classId;
 const S server=classes+L"CLSID\\"+guid;
 const S handler=server+L"\\InprocServer32";
 const S verb=classes+L"AllFilesystemObjects\\shell\\FengZip";
@@ -40,9 +40,9 @@ void removeLegacy(const vector<S>& keys){
 P folder(){
  PWSTR raw=nullptr;
  check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)),L"无法获取本地应用目录。");
- P base(raw);CoTaskMemFree(raw);return base/L"panZip"/L"Shell"/L"3.7.0";
+ P base(raw);CoTaskMemFree(raw);return base/L"panZip"/L"Shell"/L"3.8.0";
 }
-constexpr const wchar_t* earlierVersions[]={L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1",L"2.0.2",L"2.1.0",L"2.2.0",L"2.3.0",L"2.3.1",L"2.3.2",L"2.3.3",L"2.4.0",L"2.4.1",L"2.4.2",L"2.4.3",L"2.5.0",L"2.5.1",L"2.5.2",L"2.5.3",L"2.5.4",L"2.5.5",L"2.6.0",L"2.6.1",L"2.7.0",L"2.8.0",L"3.0.0",L"3.0.1",L"3.1.0",L"3.1.1",L"3.2.0",L"3.2.1",L"3.3.0",L"3.3.1",L"3.3.2",L"3.3.3",L"3.4.0",L"3.4.1",L"3.4.2",L"3.4.3",L"3.4.4",L"3.4.5",L"3.4.6",L"3.5.0",L"3.5.1",L"3.5.2",L"3.5.3",L"3.5.4",L"3.5.5",L"3.5.6",L"3.5.7",L"3.6.0"};
+constexpr const wchar_t* earlierVersions[]={L"1.7.1",L"1.8.0",L"1.8.1",L"1.8.2",L"1.9.0",L"2.0.0",L"2.0.1",L"2.0.2",L"2.1.0",L"2.2.0",L"2.3.0",L"2.3.1",L"2.3.2",L"2.3.3",L"2.4.0",L"2.4.1",L"2.4.2",L"2.4.3",L"2.5.0",L"2.5.1",L"2.5.2",L"2.5.3",L"2.5.4",L"2.5.5",L"2.6.0",L"2.6.1",L"2.7.0",L"2.8.0",L"3.0.0",L"3.0.1",L"3.1.0",L"3.1.1",L"3.2.0",L"3.2.1",L"3.3.0",L"3.3.1",L"3.3.2",L"3.3.3",L"3.4.0",L"3.4.1",L"3.4.2",L"3.4.3",L"3.4.4",L"3.4.5",L"3.4.6",L"3.5.0",L"3.5.1",L"3.5.2",L"3.5.3",L"3.5.4",L"3.5.5",L"3.5.6",L"3.5.7",L"3.6.0",L"3.7.0"};
 P previousFolder(const P& dir){
  if(get(verb,L"ExplorerCommandHandler")!=guid)return {};
  auto dll=P(get(handler));
@@ -76,6 +76,38 @@ bool hasValue(const S& path,LPCWSTR name){
  auto rc=RegGetValueW(HKEY_CURRENT_USER,path.c_str(),name,RRF_RT_ANY,nullptr,nullptr,&n);
  if(rc==ERROR_FILE_NOT_FOUND||rc==ERROR_PATH_NOT_FOUND)return false;
  check(rc==ERROR_SUCCESS,L"无法检查右键菜单注册状态。");return true;
+}
+// 只在 panZip 自己的 ProgID 上启用拖放，保留系统的 .zip 和 UserChoice。
+bool zipAssociated(){
+ IApplicationAssociationRegistration* reg=nullptr;
+ if(FAILED(CoCreateInstance(CLSID_ApplicationAssociationRegistration,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&reg))))return false;
+ PWSTR id=nullptr;
+ auto hr=reg->QueryCurrentDefault(L".zip",AT_FILEEXTENSION,AL_EFFECTIVE,&id);
+ reg->Release();
+ bool match=SUCCEEDED(hr)&&id&&!_wcsicmp(id,menu::zipClass);
+ CoTaskMemFree(id);return match;
+}
+void clearZipDrop(){
+ if(!menu::zipDropEnabled())return;
+ check(RegDeleteKeyValueW(HKEY_CURRENT_USER,menu::zipDropKey,nullptr)==ERROR_SUCCESS,L"无法关闭 ZIP 拖放。");
+ HKEY key=nullptr;
+ if(RegOpenKeyExW(HKEY_CURRENT_USER,menu::zipDropKey,0,KEY_QUERY_VALUE,&key)==ERROR_SUCCESS){
+  DWORD values=0;auto rc=RegQueryInfoKeyW(key,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,&values,nullptr,nullptr,nullptr,nullptr);
+  RegCloseKey(key);
+  if(rc==ERROR_SUCCESS&&!values)RegDeleteKeyW(HKEY_CURRENT_USER,menu::zipDropKey);
+ }
+}
+void enableZipDrop(const P& dir){
+ check(get(verb,L"ExplorerCommandHandler")==guid&&P(get(handler))==shellLibrary(dir),L"请先修复右键菜单。");
+ auto app=get(L"Software\\panZip\\Capabilities",L"Executable");
+ check(!app.empty()&&get(classes+menu::zipClass+L"\\shell\\open\\command")==quote(app)+L" /view \"%1\"",
+       L"请先在「工具 → 文件关联」中选择用 panZip 打开 ZIP。");
+ if(menu::zipDropEnabled())return;
+ DWORD n=0;
+ auto rc=RegGetValueW(HKEY_LOCAL_MACHINE,menu::zipDropKey,nullptr,RRF_RT_ANY,nullptr,nullptr,&n);
+ check((rc==ERROR_FILE_NOT_FOUND||rc==ERROR_PATH_NOT_FOUND)&&!hasValue(menu::zipDropKey,nullptr),
+       L"已有其他程序接管此处的 ZIP 拖放，已保留原设置。");
+ put(menu::zipDropKey,nullptr,guid);
 }
 // 少数资源管理器不加载扩展。用户可主动切换为静态单选菜单，保留原有多选菜单配置。
 const S singleOwner=L"panZip.Single."+guid;
@@ -251,6 +283,7 @@ void refreshCachedApps(const P& prev,const P& app) noexcept{
 bool remove(const P& dir){
  if(!registered(dir))return true;
  checkPaths(dir,{});
+ clearZipDrop();
  if(compatible())clearSingle();
  else duplicateSingle(dir/L"panZip.exe",true);
  if(get(verb,L"ExplorerCommandHandler")==guid)drop(verb);
@@ -353,14 +386,24 @@ inline void shellIntegration(HWND parent){
  auto details=single?L"兼容菜单只支持单选。切回标准菜单可恢复多选和自定义命令。":
   active?L"Windows 11 请按 Shift + F10。仍看不到 panZip 时，可切换为仅支持单选的兼容菜单。":
   L"仅对当前用户生效，不修改默认打开方式。";
- constexpr int toggle=101;
+ constexpr int toggle=101,zipDrop=102;
+ bool enabled=menu::zipDropEnabled();
  vector<TASKDIALOG_BUTTON> buttons;
  if(active)buttons.push_back({toggle,single?L"切回标准菜单":L"切换兼容菜单"});
  else buttons.push_back({IDYES,state==MenuState::Repair?L"修复":upgrade?L"升级":L"添加"});
+ if(active)buttons.push_back({zipDrop,enabled?L"关闭 ZIP 拖放":L"启用 ZIP 拖放"});
  if(state!=MenuState::Off||upgrade)buttons.push_back({IDNO,L"移除菜单"});
  buttons.push_back({IDCANCEL,L"取消"});
- int answer=chooseAction(parent,title,question,details,buttons);
+ int answer=chooseAction(parent,title,question,details,buttons,IDCANCEL,
+   active?L"用 panZip 打开 ZIP 时，可把文件拖到 ZIP 图标上，确认后添加。":nullptr);
  if(answer==toggle&&active)switchSingle(dir,!single);
+ else if(answer==zipDrop&&active){
+  if(enabled)clearZipDrop();
+  else{
+   check(zipAssociated(),L"请先在「工具 → 文件关联」中把 ZIP 的默认打开方式设为 panZip，再启用拖放。");
+   enableZipDrop(dir);
+  }
+ }
  else if(answer==IDYES||answer==IDNO){
   bool enable=answer==IDYES;
   bool clean=applyMenuChoice(enable,dir,executable,enable?resource(210):string_view{});

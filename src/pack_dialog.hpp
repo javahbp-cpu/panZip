@@ -1,8 +1,9 @@
 #pragma once
 #include "pack_comment.hpp"
+#include "pack_volume.hpp"
 namespace packing {
 enum {Name=1400,Folder,Browse,Format,Level,Hint,Recommend,Separate,Remember,More,Summary,
-      VolumeLabel,Volume,Unit,Encrypt,VolumeHint,SavedLabel,Preview,DateTime,Comment,DateHint};
+      VolumeLabel,Volume,Encrypt=1414,VolumeHint,SavedLabel,Preview,DateTime,Comment,DateHint,Verify};
 constexpr unsigned levels[]={0,1,3,5,7,9};
 constexpr wchar_t prefName[]=L"Compression1";
 struct Choice{
@@ -68,6 +69,8 @@ struct Dialog{
  Plan plan;
  CommentDialog comment;
  Suggestion suggestion;
+ shared_ptr<VolumeEstimate> estimate;
+ jthread scan;
  const vector<SaveFormat>& formats()const{return saveFormats(secure);}
  HWND control(int id){return GetDlgItem(w,id);}
  bool checked(int id){return IsDlgButtonChecked(w,id)==BST_CHECKED;}
@@ -79,7 +82,7 @@ struct Dialog{
  bool singleOnly(const S& ext){return ext==L".gz"||ext==L".bz2"||ext==L".xz";}
  void layout(){
   // 使用资源里的对话框单位，收起时只移动底部按钮。
-  RECT r{0,0,325,expanded?235L:174L};MapDialogRect(w,&r);
+  RECT r{0,0,325,expanded?253L:192L};MapDialogRect(w,&r);
   RECT window,client;GetWindowRect(w,&window);GetClientRect(w,&client);
   int h=r.bottom+(window.bottom-window.top)-client.bottom;
   // 展开时尽量保留窗口位置，同时让底部按钮留在工作区内。
@@ -88,10 +91,10 @@ struct Dialog{
   if(expanded&&GetMonitorInfoW(MonitorFromWindow(w,MONITOR_DEFAULTTONULL),&monitor))
    y=max(monitor.rcWork.top,min(y,monitor.rcWork.bottom-h));
   SetWindowPos(w,nullptr,window.left,y,window.right-window.left,h,SWP_NOZORDER|SWP_NOACTIVATE);
-  for(int id=VolumeLabel;id<=SavedLabel;id++)ShowWindow(control(id),expanded?SW_SHOW:SW_HIDE);
+  for(int id:{VolumeLabel,Volume,Encrypt,VolumeHint,SavedLabel})ShowWindow(control(id),expanded?SW_SHOW:SW_HIDE);
   for(int id=1100;id<=1104;id++)ShowWindow(control(id),expanded?SW_SHOW:SW_HIDE);
   for(int id:{int(Comment),int(DateHint),IDOK,IDCANCEL}){
-   RECT area{id==Comment?12L:id==DateHint?83L:id==IDOK?193L:261L,(expanded?211L:150L)+(id==DateHint?4L:0L),0,0};
+   RECT area{id==Comment?12L:id==DateHint?83L:id==IDOK?193L:261L,(expanded?229L:168L)+(id==DateHint?4L:0L),0,0};
    MapDialogRect(w,&area);
    SetWindowPos(control(id),nullptr,area.left,area.top,0,0,SWP_NOZORDER|SWP_NOSIZE);
   }
@@ -124,6 +127,28 @@ struct Dialog{
   levelsReady=true;hadStore=store;hadLevel=custom;
   setLevel(desired);
  }
+ S estimateHint(DWORD volume,bool each){
+  if(!volume)return L"可自填，纯数字按 MiB 算";
+  if(volume==MAXDWORD)return L"请填正整数，如 25 MB";
+  if(!estimate){
+   estimate=make_shared<VolumeEstimate>();
+   // 同一批文件只统计一次。切换大小或分别压缩时直接按已有结果重新计算。
+   try{
+    scan=jthread([stats=estimate,paths=files,window=w](stop_token stop){
+     bool ok=false;
+     try{ok=stats->measure(paths,stop);}catch(...){}
+     if(!ok)stats->sizes.clear();
+     stats->ready=true;
+     if(!stop.stop_requested())PostMessageW(window,estimateReady,0,0);
+    });
+   }catch(...){estimate->ready=true;}
+  }
+  if(!estimate->ready)return L"正在估算卷数…";
+  if(estimate->sizes.empty())return L"暂时无法估算卷数";
+  PackOptions options;options.setVolume(volume);
+  auto n=estimate->count(options.volumeBytes(),each);
+  return L"按原始大小约 "+to_wstring(n)+L" 卷";
+ }
  void refresh(){
   bool split=canSplit(),encrypt=checked(Encrypt);
   loadLevels();
@@ -138,7 +163,8 @@ struct Dialog{
    SetDlgItemTextW(w,Preview,msg.c_str());
   }
   SetDlgItemTextW(w,DateHint,plan.stamp.c_str());
-  bool volumeSet=!field(control(Volume)).empty();
+  auto volume=parseVolume(field(control(Volume)));
+  bool volumeSet=volume!=0;
   bool conflict=!split&&(encrypt||volumeSet);
   bool canComment=(suffix()==L".zip"||suffix()==L".zipx")&&!encrypt&&!volumeSet;
   bool noteConflict=!comment.value.empty()&&!canComment;
@@ -147,15 +173,14 @@ struct Dialog{
   EnableWindow(control(Level),adjustable());
   EnableWindow(control(Encrypt),!secure&&(split||encrypt));
   EnableWindow(control(Volume),split||volumeSet);
-  SetDlgItemTextW(w,VolumeHint,volumeSet?L"每组分卷单独存放":L"留空不分卷");
+  SetDlgItemTextW(w,VolumeHint,split?estimateHint(volume,each).c_str():L"仅 ZIP 和 7Z 可分卷");
   EnableWindow(control(More),split||conflict||expanded);
-  EnableWindow(control(IDOK),!conflict&&!noteConflict);
+  EnableWindow(control(IDOK),!conflict&&!noteConflict&&volume!=MAXDWORD);
   if(conflict&&!expanded){expanded=true;layout();}
   for(int id=1100;id<=1104;id++)EnableWindow(control(id),encrypt&&split);
   EnableWindow(control(Remember),suffix()!=L".exe");
   S summary=split?(encrypt?(suffix()==L".zip"?L"ZIP · AES-256":L"7Z · 加密文件名"):L"不加密"):L"仅 ZIP 和 7Z 支持";
-  S volume=field(control(Volume));
-  if(split)summary+=volume.empty()?L"   ·   不分卷":L"   ·   "+volume+L" MiB / 卷";
+  if(split)summary+=!volume?L"   ·   不分卷":volume==MAXDWORD?L"   ·   请检查分卷大小":L"   ·   "+volumeLabel(volume)+L" / 卷";
   if(conflict)summary=L"请改用 ZIP 或 7Z，或清除加密和分卷";
   if(noteConflict)summary=L"请选「本次不加」，或用未加密的单卷 ZIP / ZIPX";
   SetDlgItemTextW(w,Summary,summary.c_str());
@@ -191,18 +216,14 @@ struct Dialog{
   if(!safePath(base))base=L"Archive";
   SetDlgItemTextW(w,Name,fitName(base,L".zip").c_str());SetDlgItemTextW(w,Folder,first.parent_path().c_str());
   for(auto& f:formats())SendDlgItemMessageW(w,Format,CB_ADDSTRING,0,(LPARAM)f.label);
-  for(int id:{int(Format),int(Level),1100})SendDlgItemMessageW(w,id,CB_SETITEMHEIGHT,WPARAM(-1),px(22));
-  for(int id:{int(Name),int(Folder),int(Volume),1101,1103})
+  for(int id:{int(Format),int(Level),int(Volume),1100})SendDlgItemMessageW(w,id,CB_SETITEMHEIGHT,WPARAM(-1),px(22));
+  for(int id:{int(Name),int(Folder),1101,1103})
    SendDlgItemMessageW(w,id,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(5),px(5)));
-  SendDlgItemMessageW(w,Volume,EM_SETLIMITTEXT,6,0);
+  volumeChoices(control(Volume));
   for(int id:{1101,1103})SendDlgItemMessageW(w,id,EM_SETLIMITTEXT,512,0);
   CheckDlgButton(w,Encrypt,secure?BST_CHECKED:BST_UNCHECKED);
   CheckDlgButton(w,Separate,separate?BST_CHECKED:BST_UNCHECKED);
   ShowWindow(control(Separate),files.size()>1?SW_SHOW:SW_HIDE);
-  if(files.size()==1)for(int id:{DateTime,Remember}){
-   RECT pos{id==DateTime?56L:159L,99,0,0};MapDialogRect(w,&pos);
-   SetWindowPos(control(id),nullptr,pos.left,pos.top,0,0,SWP_NOSIZE|SWP_NOZORDER);
-  }
   suggestion=suggest(files,secure);
   SetDlgItemTextW(w,Hint,suggestion.reason.c_str());
   auto initial=preference();
@@ -226,16 +247,12 @@ struct Dialog{
   auto ext=suffix();
   if(singleOnly(ext))check((each||files.size()==1)&&all_of(files.begin(),files.end(),[](auto& p){return fs::is_regular_file(p);}),
                          L"这种格式只能压缩单个文件。压缩文件夹请选择 TAR.GZ、TAR.BZ2 或 TAR.XZ。");
-  auto volume=field(control(Volume));
+  auto volume=parseVolume(field(control(Volume)));
+  check(volume!=MAXDWORD,volumeError);
   bool encrypt=checked(Encrypt);
-  check(canSplit()||(!encrypt&&volume.empty()),L"请改用 ZIP 或 7Z，或先取消加密并清空分卷大小。");
-  check(comment.value.empty()||((ext==L".zip"||ext==L".zipx")&&!encrypt&&volume.empty()),
+  check(canSplit()||(!encrypt&&!volume),L"请改用 ZIP 或 7Z，或先取消加密并清空分卷大小。");
+  check(comment.value.empty()||((ext==L".zip"||ext==L".zipx")&&!encrypt&&!volume),
         L"注释仅适用于未加密、不分卷的 ZIP 或 ZIPX。");
-  unsigned mb=0;
-  if(!volume.empty()){
-   check(volume.size()<=6&&volume.find_first_not_of(L"0123456789")==S::npos&&stoul(volume)>0,L"请填写每卷大小，单位为 MiB，留空不分卷。");
-   mb=unsigned(stoul(volume));
-  }
   Key key;
   if(encrypt){
    key=make_shared<Secret>();key->value=field(control(1101));Secret again;again.value=field(control(1103));
@@ -247,7 +264,8 @@ struct Dialog{
   if(!level&&!canSplit())throw S(L"仅打包适用于 ZIP 和 7Z，请选择其他压缩等级。");
   P dest=dir/(each?P(L"Archive"+ext):saveName(name,formats(),selection(Format)+1,false));
   check(lower(archiveSuffix(dest))==ext,L"文件名和压缩格式不一致，请更换文件名。");
-  plan={dest,{level,mb,comment.value},key,each,plan.stamp};
+  plan={dest,{level,0,comment.value,checked(Verify)},key,each,plan.stamp};
+  plan.options.setVolume(volume);
   if(ext!=L".exe")remember({ext,level},checked(Remember));
   EndDialog(w,IDOK);
  }
@@ -266,7 +284,12 @@ struct Dialog{
    check(rc!=-1,L"无法打开注释窗口。");refresh();
   }
   else if(id==Encrypt){refresh();if(checked(Encrypt))SetFocus(control(1101));}
-  else if(id==Separate||(id==Level&&event==CBN_SELCHANGE)||(id==Volume&&event==EN_CHANGE))refresh();
+  else if(id==Volume&&(event==CBN_SELCHANGE||event==CBN_EDITCHANGE)){
+   // CBN_SELCHANGE 发出时可编辑组合框的文本尚未切换。
+   if(event==CBN_SELCHANGE)select(Volume,selection(Volume));
+   refresh();
+  }
+  else if(id==Separate||(id==Level&&event==CBN_SELCHANGE))refresh();
   else if(id==More){
    expanded=!expanded;
    if(expanded&&SendDlgItemMessageW(w,1100,CB_GETCOUNT,0,0)==0)fillCredentials(control(1100));
@@ -279,6 +302,11 @@ inline INT_PTR CALLBACK dialogProc(HWND w,UINT msg,WPARAM a,LPARAM b){
  try{
   if(msg==WM_INITDIALOG){appearance::dialog(w);d=(Dialog*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);d->init(w);return FALSE;}
   if(!d)return FALSE;
+  if(msg==estimateReady){d->refresh();return TRUE;}
+  if(msg==WM_DESTROY&&d->scan.joinable()){
+   // 网络共享可能仍在等待文件属性，关闭窗口不等待 I/O。后台不引用对话框对象。
+   d->scan.request_stop();d->scan.detach();
+  }
   if(msg==WM_CTLCOLORSTATIC){
    int id=GetDlgCtrlID((HWND)b);
    if(id==Hint||id==VolumeHint||(id==Summary&&IsWindowEnabled(d->control(IDOK)))){

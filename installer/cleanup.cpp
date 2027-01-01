@@ -10,6 +10,7 @@
 
 namespace fs = std::filesystem;
 using namespace std::string_literals;
+constexpr wchar_t shellId[] = L"{2A103E05-FC47-4BF1-8407-A8FB47D08BC9}";
 
 std::wstring get(const std::wstring& key, const wchar_t* value = nullptr) {
     std::wstring buffer(32768, L'\0');
@@ -68,7 +69,17 @@ void removeAssociations(const fs::path& app) {
         auto id = L"panZip.Archive"s + ext;
         auto key = classes + id;
         if (equal(get(key + L"\\shell\\open\\command"), command)) {
-            RegDeleteTreeW(HKEY_CURRENT_USER, key.c_str());
+            auto drop = get(key + L"\\shellex\\DropHandler");
+            if (drop.empty() || equal(drop, shellId)) {
+                RegDeleteTreeW(HKEY_CURRENT_USER, key.c_str());
+            } else {
+                // 第三方后来接管了拖放，只移除本程序的图标和打开命令。
+                RegDeleteTreeW(HKEY_CURRENT_USER, (key + L"\\shell\\open").c_str());
+                if (equal(get(key + L"\\DefaultIcon"), L"\"" + app.native() + L"\",0")) {
+                    RegDeleteTreeW(HKEY_CURRENT_USER, (key + L"\\DefaultIcon").c_str());
+                }
+                RegDeleteKeyValueW(HKEY_CURRENT_USER, key.c_str(), nullptr);
+            }
             RegDeleteKeyValueW(HKEY_CURRENT_USER, (classes + ext + L"\\OpenWithProgids").c_str(), id.c_str());
         }
     }
@@ -120,7 +131,7 @@ void removeMenu(const fs::path& app) {
     }
 
     auto classes = L"Software\\Classes\\"s;
-    auto id = L"{2A103E05-FC47-4BF1-8407-A8FB47D08BC9}"s;
+    auto id = std::wstring(shellId);
     auto verb = classes + L"AllFilesystemObjects\\shell\\FengZip";
     auto server = classes + L"CLSID\\" + id;
     if (get(verb, L"ExplorerCommandHandler") != id ||
@@ -133,6 +144,11 @@ void removeMenu(const fs::path& app) {
         if (get(key, L"Owner") == L"panZip.Single." + id && equal(get(key, L"Icon"), icon)) {
             RegDeleteTreeW(HKEY_CURRENT_USER, key.c_str());
         }
+    }
+    // 便携版可能仍保有文件关联。卸载菜单组件时只解除指向此组件的拖放。
+    auto drop = classes + L"panZip.Archive.zip\\shellex\\DropHandler";
+    if (equal(get(drop), id)) {
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, drop.c_str(), nullptr);
     }
     RegDeleteTreeW(HKEY_CURRENT_USER, verb.c_str());
     RegDeleteTreeW(HKEY_CURRENT_USER, server.c_str());

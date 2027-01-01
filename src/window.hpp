@@ -1,7 +1,8 @@
 #include "extras.hpp"
+#include <windowsx.h>
 #include "associations.hpp"
 #include "help_dialog.hpp"
-enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120,CUSTOM_MENU,ASSOCIATIONS,MENU_CHECK,UNDO_EXTRACT,COMPARE,THUMBNAILS=126,CHECKSUM};
+enum {OPEN=10,EXTRACT,NEWZIP,ADD_DIR,TEST,VIEW,SCAN,MORE,CHOSEN,COMPAT,VAULT,ADV,ADV_DIR,BATCH,BTEST,REVEAL,CLEAR,HOME,FINDITEM,CANCELJOB,CLOSEAPP,ABOUT,CPAUTO,CPGB,CPUTF,CPJP,CP18030,CPPREVIEW,QUICK,HELPDOC,LICENSES,SHELLMENU,RECOVER,ARCHIVE_ADD,ARCHIVE_RENAME,ARCHIVE_DELETE,ARCHIVE_EDIT,COMMENT,SECURE_FILES,SECURE_DIR,UNLOCK,SCANNED,ARCHIVE_MENU,OFFICE_EDIT,ZIP_THREADS,AUTO_UPDATE,CHECK_UPDATE,CROSS_SEARCH,TASK_CENTER=120,CUSTOM_MENU,ASSOCIATIONS,MENU_CHECK,UNDO_EXTRACT,COMPARE,THUMBNAILS=126,CHECKSUM,COPYFILES=700,COPYPATHS,PASTEFILES,ANALYZE,DUPLICATES,RECENTS,TOOLBAR,EXTRACTION_TOOLS};
 constexpr int THREAD_BASE=600;
 constexpr UINT FINISHED=WM_APP+42, FirstPage=WM_APP+44, RarPassword=WM_APP+93;
 atomic<Key*> pendingRarKey=nullptr;
@@ -42,6 +43,7 @@ vector<HWND> buttons;
 shared_ptr<Archive> current;
 #include "archive_list.hpp"
 ArchiveList archiveList;
+FolderSizes* incomingSizes=nullptr;
 auto& visible=archiveList.rows;
 S folderPrefix;
 bool busy=false,ascending=true,shellTask=false,closeAfterJob=false;
@@ -55,6 +57,7 @@ P lastResult;
 #include "menu_dialog.hpp"
 #include "extract_dialog.hpp"
 #include "checksums.hpp"
+#include "space_report.hpp"
 ULONGLONG started;
 // 总用时仍从任务开始计算。写入速度单独计时，排队或校验已有文件后重新取样。
 struct TransferSpeed{
@@ -76,7 +79,7 @@ struct DocumentEdit{
   return modify(archive,Edit::Replace,{name},stage->path);
  }
 };
-struct Result{shared_ptr<DocumentEdit> document;S msg,error,added;P path;shared_ptr<Archive> opened;shared_ptr<Preview> view;optional<checksums::Info> sums;afterExtract::Action after=afterExtract::Stay;};
+struct Result{FolderSizes sizes;shared_ptr<archiveSpace::Report> report;shared_ptr<DocumentEdit> document;S msg,error,added,dragError;P path;shared_ptr<Archive> opened;shared_ptr<Preview> view;optional<checksums::Info> sums;afterExtract::Action after=afterExtract::Stay;};
 void saveText(const Archive& a,const shared_ptr<Preview>& p,Result& out){
  // 只有写回本身失败才恢复草稿。原包已更新后，刷新目录失败不能再次提交。
  out.view=p;
@@ -95,7 +98,7 @@ struct DirectoryRead{
  WPARAM id=0;
  mutex guard;
  shared_ptr<Archive> pending,previous;
- vector<BrowseLocation> history;
+ vector<BrowseLocation> history,future;
  bool shown=false;
  S filter;
  bool folder=false;
@@ -114,6 +117,7 @@ HWND child(LPCWSTR cls,LPCWSTR text,DWORD style,int id,DWORD ex=0){
 }
 void refresh(bool keepRows=false);
 #include "archive_navigation.hpp"
+#include "browse_options.hpp"
 #include "thumbnails.hpp"
 // 首页只创建可见控件，第一次打开压缩包时再准备列表和搜索框。
 void archiveControls(){
@@ -161,6 +165,7 @@ void layout(){
  arranged={width,height};
  int x=px(5);
  for(auto b:buttons){int id=GetDlgCtrlID(b);int w=toolWidth(width,id);
+  if(!browseOptions::shown(id)){ShowWindow(b,SW_HIDE);continue;}
   if(id==NEWZIP||id==TEST||id==MORE)x+=px(6);
   MoveWindow(b,id==CANCELJOB?width-w-px(8):x,px(3),w,px(62),TRUE);
   if(id!=CANCELJOB)x+=w;
@@ -197,10 +202,20 @@ void layout(){
  InvalidateRect(win,nullptr,TRUE);
 }
 void setStatus(S s){status=s;SetWindowTextW(statusLine,s.c_str());}
+vector<int> selection();
+vector<int> expanded(vector<int> ids);
 void listStatus(){
  if(busy)return;
  int count=current&&listBox?ListView_GetSelectedCount(listBox):0;
- if(count)setStatus(L"选中 "+to_wstring(count)+L" 项    共 "+to_wstring(visible.size())+L" 项");
+ if(count){
+  auto ids=selection();if(ids.empty())return;
+  FolderSizes::Count total;
+  if(ids.size()==1)total=archiveList.stats(current->files.at(ids[0]),ids[0]);
+  else for(int i:expanded(std::move(ids))){
+   auto& e=current->files.at(i);if(!e.dir){total.bytes+=e.size;total.files++;}
+  }
+  setStatus(L"选中 "+to_wstring(count)+L" 项    "+to_wstring(total.files)+L" 个文件    "+sizeText(total.bytes));
+ }
  else setStatus(!current?L"就绪":current->locked?L"文件名已加密，点击解压后输入密码":to_wstring(visible.size())+L" 项     原始大小 "+sizeText(current->bytes)+(current->seven?L"     panZip 7Z 解码":current->rar?L"     panZip RAR 读取":current->fast?L"     ZIP 并行解压":current->tar?L"     流式解压":current->native?L"     直接读取":L"     兼容模式"));
 }
 // 虚拟列表按行号维护选择。排序只改变显示顺序，焦点和 Shift 选择起点也要跟随原条目。
@@ -240,10 +255,10 @@ void refresh(bool keepRows){
  if(!listBox){if(!current){setStatus(L"就绪");return;}archiveControls();}
  S key=field(query);
  if(!current||key!=folderPrefix){
-  if(current&&!busy&&!folderPrefix.empty())navigation::remember(folderPrefix);
+  if(current&&!busy&&!folderPrefix.empty()&&!navigation::restoring)navigation::remember(folderPrefix);
   folderPrefix.clear();
  }
- archiveList.update(current,std::move(key),!folderPrefix.empty(),sortKey,ascending);
+ archiveList.update(current,std::move(key),!folderPrefix.empty(),sortKey,ascending,incomingSizes);
  thumbnails::changed();
  if(!keepRows){
   if(ListView_GetSelectedCount(listBox)){
@@ -273,7 +288,7 @@ S decoderTitle(const S& title){
  return decodeSandbox::legacy()?L"【兼容模式 · 解码无沙箱保护】"+title:title;
 }
 void displayArchive(shared_ptr<Archive> a,int order=-1,const S& filter={},bool folder=false){
- navigation::history.clear();
+ navigation::history.clear();navigation::future.clear();
  current=std::move(a);sortKey=order;
  folderPrefix=folder?filter:S{};
  SetWindowTextW(win,decoderTitle(current?current->file.filename().wstring()+L"  -  panZip":L"panZip").c_str());
@@ -285,7 +300,7 @@ void showFirstPage(WPARAM id){
  {lock_guard hold(reading->guard);page=std::move(reading->pending);}
  if(!page)return;
  reading->previous=current;reading->order=sortKey;
- reading->history=std::move(navigation::history);
+ reading->history=std::move(navigation::history);reading->future=std::move(navigation::future);
  if(query)reading->filter=field(query);
  reading->folder=!folderPrefix.empty();
  reading->shown=true;
@@ -296,10 +311,15 @@ void begin(S name,function<void(Result&)> fn){
  if(busy)return;
  cancelTask=false;doneBytes=0;totalBytes=0;workers=0;resumable=false;
  action=name;started=GetTickCount64();transferSpeed={started,0};
- task=jthread([fn=std::move(fn),background=thumbnails::suspend()]()mutable{
+ // 启动前预留结果和错误消息。任务线程内存不足时仍能通知主窗口收尾。
+ auto result=make_unique<Result>();result->error.reserve(64);
+ task=jthread([fn=std::move(fn),background=thumbnails::suspend(),result=std::move(result)]()mutable{
   if(background.joinable())background.join();
-  auto result=make_unique<Result>();
-  try{fn(*result);}catch(...){result->error=failure();}
+  try{
+   try{fn(*result);if(result->opened)result->sizes.build(result->opened->files);}
+   catch(const bad_alloc&){throw;}
+   catch(...){result->error=failure();}
+  }catch(const bad_alloc&){result->error=L"可用内存不足，请关闭一些程序后重试。";}
   if(PostMessageW(win,FINISHED,0,(LPARAM)result.get()))result.release();
  });
  busy=true;setStatus(name+L"…");
@@ -307,10 +327,13 @@ void begin(S name,function<void(Result&)> fn){
  SendMessageW(progress,PBM_SETPOS,0,0);SetTimer(win,1,130,nullptr);
 }
 void command(int id);
+void extractEntries(int id,vector<int> selected);
 void load(P p,int cp=0);
 vector<int> selection();
 vector<int> expanded(vector<int> ids);
+void copyArchiveFiles(shared_ptr<Archive>,vector<int>,vector<int>);
 #include "drag_out.hpp"
+#include "space_dialog.hpp"
 void checksumFile(P file={}){
  if(file.empty()){
   auto files=choose(false,false,win,L"选择要计算校验值的文件");
@@ -335,7 +358,7 @@ void finish(Result* item){
   // 首屏仅供浏览，取消或后续校验失败必须撤回；先回收旧任务，再打开新的文件。
   if(scan->shown){
    displayArchive(std::move(scan->previous),scan->order,scan->filter,scan->folder);
-   navigation::history=std::move(scan->history);
+   navigation::history=std::move(scan->history);navigation::future=std::move(scan->future);
   }
   controls();
   if(closing){PostMessageW(win,WM_CLOSE,0,0);return;}
@@ -343,6 +366,9 @@ void finish(Result* item){
   if(!scan->next.empty()){load(std::move(scan->next));return;}
   if(cancelled){setStatus(L"已取消读取");return;}
  }else if(r->opened&&r->error.empty()){
+  incomingSizes=&r->sizes;
+  struct ResetSizes{~ResetSizes(){incomingSizes=nullptr;}} reset;
+  if(scan)try{browseOptions::remember(r->opened->file);}catch(...){setStatus(L"已打开，但没能保存最近记录");}
   if(scan&&scan->shown){
    // 兼容引擎可能返回不同的顺序或文件名，只有首屏完全对应才沿用选中项。
    auto& all=r->opened->files;
@@ -355,6 +381,7 @@ void finish(Result* item){
    // 写回后目录条目可能重排。按名字定位新项目，旧的行号不能复用。
    current=r->opened;
    for(auto& location:navigation::history)location.entry=-1;
+   navigation::future.clear();
    navigation::show({folderPrefix,!folderPrefix.empty(),found==files.end()?-1:int(found-files.begin()),0});
   }else displayArchive(r->opened);
  }
@@ -363,17 +390,27 @@ void finish(Result* item){
  bool draft=r->view&&r->view->unsaved;
  if(closing&&!draft){PostMessageW(win,WM_CLOSE,0,0);return;}
  if(cancelled&&!draft&&(r->view||r->document)){setStatus(L"已取消");return;}
+ if(!cancelled&&!r->dragError.empty()){
+  listStatus();
+  if(chooseAction(win,L"拖出文件",L"没能拖到这个位置",r->dragError.c_str(),
+                  {{IDYES,L"选择目录解压…"},{IDCANCEL,L"取消"}})==IDYES)command(CHOSEN);
+  return;
+ }
  if(!r->error.empty()){
   setStatus(r->msg.empty()?action+L"未完成":r->msg);
   if(!draft){if(!cancelled&&r->error!=L"操作已取消")warning(r->error);return;}
   warning(r->error+L"\n\n文本尚未写回。关闭提示后可复制编辑内容，或在关闭编辑窗口时重试保存。");
  }
+ if(r->report){listStatus();if(!cancelled)archiveSpace::show(*r->report);return;}
  if(!r->path.empty())lastResult=r->path;
  if(!r->msg.empty()){
   wchar_t t[60];swprintf(t,60,L"   %.2f 秒   ",(GetTickCount64()-started)/1000.0);
   setStatus(r->msg+t+r->path.wstring());
  }
  if(!cancelled&&r->after!=afterExtract::Stay&&current&&!r->path.empty()){
+  if(r->after==afterExtract::Open&&!uiPath::local(r->path)){
+   begin(L"打开解压位置",[p=r->path](Result& done){afterExtract::openRemote(p);done.msg=L"解压完成";done.path=p;});return;
+  }
   auto a=current;
   bool recycled=afterExtract::apply(win,r->after,*a,r->path);
   if(recycled){command(CLEAR);setStatus(L"解压完成，原包已移到回收站");}
@@ -433,9 +470,9 @@ void load(P p,int cp){
 }
 void packPlan(const vector<P>& src,const packing::Plan& plan,Result& r,bool openAfter=true){
  if(!plan.separate){
-  auto file=packing::datedName(plan.dest,plan.stamp,plan.options.volumeMiB!=0);
+  auto file=packing::datedName(plan.dest,plan.stamp,plan.options.volumeBytes()!=0);
   r.path=pack(src,file,false,plan.key,plan.options);r.msg=L"压缩完成";
-  if(openAfter&&!plan.options.volumeMiB)r.opened=make_shared<Archive>(inspect(r.path,0,plan.key));
+  if(openAfter&&!plan.options.volumeBytes())r.opened=make_shared<Archive>(inspect(r.path,0,plan.key));
   return;
  }
  auto ext=archiveSuffix(plan.dest);
@@ -444,7 +481,7 @@ void packPlan(const vector<P>& src,const packing::Plan& plan,Result& r,bool open
  for(auto& p:src){
   checkpoint();
   try{
-   auto file=packing::datedName(r.path/(packing::stem(p)+ext),plan.stamp,plan.options.volumeMiB!=0);
+   auto file=packing::datedName(r.path/(packing::stem(p)+ext),plan.stamp,plan.options.volumeBytes()!=0);
    pack({p},file,false,plan.key,plan.options);++count;
   }catch(...){checkpoint();if(failures.size()<1800)failures+=L"\n"+p.filename().wstring()+L" · "+failure().substr(0,160);}
  }
@@ -512,7 +549,7 @@ packing::Plan presetPlan(const vector<P>& files,const menu::Preset& preset){
  S base=files.size()>1?first.parent_path().filename().native():packing::stem(first);
  packing::Plan plan;
  plan.dest=dir/fitName(safePath(base)?base:S(L"Archive"),menu::suffixes[preset.format]);
- plan.options.level=preset.level;plan.options.volumeMiB=preset.volume;
+ plan.options.level=preset.level;plan.options.setVolume(preset.volume);
  plan.options.verify=preset.verify;
  plan.separate=preset.action==menu::Separate;
  if(preset.date)plan.stamp=packing::dateSuffix();
@@ -577,17 +614,26 @@ void recoverDialog(){
   auto result=repairZip(p,parent);r.path=result.path;r.msg=L"已恢复 "+to_wstring(result.good)+L" 个，跳过 "+to_wstring(result.failed)+L" 个";
  });
 }
-constexpr int encodings[]={0,936,65001,932};
+#include "encoding_preview.hpp"
 HMENU buildMenu(const vector<pair<int,S>>& items,const P& shellDir={}){
  HMENU menu=CreatePopupMenu();
  for(auto& [i,name]:items){
-  if(!current&&(i==CPAUTO||i==CHOSEN||i==QUICK||i==SCANNED||i==COMPAT||i==UNLOCK||i==CLEAR))continue;
+  if(!current&&(i==ANALYZE||i==DUPLICATES||i==CPAUTO||i==CHOSEN||i==QUICK||i==SCANNED||i==COMPAT||i==UNLOCK||i==CLEAR))continue;
   if(i==REVEAL&&!current&&lastResult.empty())continue;
-  if(i==CPAUTO){
+  if(i==EXTRACTION_TOOLS){
+   auto choices=buildMenu({{CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},
+                           {BATCH,L"批量解压…"},{BTEST,L"批量检查完整性…"},{ZIP_THREADS,L"ZIP 解压线程"}});
+   AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(choices),name.c_str());
+  }else if(i==TOOLBAR||i==RECENTS){
+   auto choices=CreatePopupMenu();
+   if(i==TOOLBAR)browseOptions::fillToolbar(choices);else browseOptions::fillRecent(choices);
+   AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(choices),name.c_str());
+  }else if(i==CPAUTO){
    HMENU choices=CreatePopupMenu();
-   const wchar_t* labels[]={L"自动",L"简体中文 GBK",L"UTF-8",L"日文 Shift-JIS"};
+   auto& labels=encodingPreview::labels;
    for(int n=0;n<int(size(encodings));n++)
     AppendMenuW(choices,MF_STRING|(current->cp==encodings[n]?MF_CHECKED:0),CPAUTO+n,labels[n]);
+   AppendMenuW(choices,MF_SEPARATOR,0,nullptr);AppendMenuW(choices,MF_STRING,CPPREVIEW,L"对照预览…");
    AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(choices),name.c_str());
   }else if(i==SHELLMENU){
    using integration::MenuState;
@@ -625,6 +671,8 @@ void dropped(vector<P> files){
  if(archives&&files.size()==1)load(files[0]);else if(archives)batch(files,false);else compressFiles(files,false);
 }
 #include "drop_in.hpp"
+#include "shell_zip_job.hpp"
+#include "clipboard_files.hpp"
 void editArchive(int id){
  auto a=current;editable(*a);
  if(id==ARCHIVE_ADD){
@@ -670,6 +718,28 @@ void showUpdateProgress(){
  setStatus(checker.progress.describe(checker.offer.size,GetTickCount64(),percent));
  SendMessageW(progress,PBM_SETPOS,percent,0);
 }
+void extractEntries(int id,vector<int> selected){
+  auto a=current;
+  if(!a||busy||(id==CHOSEN&&selected.empty()))return;
+  P parent=a->file.parent_path();
+  if(id!=TEST&&!nameSafety::confirm(win,*a,selected))return;
+  afterExtract::Options after;
+  if(id!=TEST&&id!=QUICK){
+   P alternate;
+   auto summary=extractionUI::summary(*a,selected,&alternate);
+   after.canRecycle=id==EXTRACT&&afterExtract::allowed(*a);
+   parent=pickFolder(L"选择解压位置",parent,win,summary,alternate,&after);
+  }
+  if(parent.empty())return;
+  begin(id==TEST?L"检查完整性":L"解压",[=](Result& r){
+   undo::Session session(a->file.filename().native(),id!=TEST);
+   if(id==SCANNED){outputFiles::PhaseGuard scanning;outputFiles::phase=L"正在扫描压缩包…";scan(a->file);}
+   if(id==EXTRACT||id==QUICK)r.path=extractWhole(*a,parent,menu::Smart,extractionUI::ask);
+   else r.path=unpack(*a,parent,id==TEST,selected,id==COMPAT,true,id==SCANNED?scan:std::function<void(P)>{},menu::Smart,extractionUI::ask);
+   if(!r.path.empty())r.after=after.choice;
+   r.msg=id==TEST?L"完整性检查通过":r.path.empty()?L"已跳过":L"解压完成";
+  });
+}
 void command(int id){
  if(id==CANCELJOB&&busy){
   cancelTask=true;
@@ -696,6 +766,20 @@ void command(int id){
   else if(updates::checker.downloading())showUpdateProgress();
   else{updates::checker.start(win,true);setStatus(L"正在检查更新…");}
   return;
+ }
+ if(id==browseOptions::Restore||(id>=browseOptions::HideBase&&id<browseOptions::HideBase+int(size(browseOptions::optionalTools)))){
+  DWORD value=id==browseOptions::Restore?0:browseOptions::hidden^(1u<<(id-browseOptions::HideBase));
+  browseOptions::write(browseOptions::hiddenKey,value);browseOptions::hidden=value;layout();return;
+ }
+ if(id==browseOptions::Record||id==browseOptions::Clear){
+  bool toggle=id==browseOptions::Record;
+  bool enable=toggle&&!browseOptions::read(browseOptions::recordKey);
+  if(!enable)browseOptions::clear();
+  if(toggle)browseOptions::write(browseOptions::recordKey,enable);
+  setStatus(!toggle?L"已清空最近记录":enable?L"将在本机记住最近打开的 10 个压缩包":L"已关闭并清空最近记录");return;
+ }
+ if(id>=browseOptions::RecentBase&&id<browseOptions::RecentBase+int(browseOptions::recent.size())){
+  load(browseOptions::recent.at(id-browseOptions::RecentBase));return;
  }
  if(id==CHECKSUM){checksumFile(current?current->file:P{});return;}
  if(id==COMPARE){
@@ -744,17 +828,21 @@ void command(int id){
  if(id==110)id=OPEN; if(id==111)id=NEWZIP;
  if(id==OPEN){auto v=choose(true,false);if(!v.empty())load(v[0]);return;}
  if(id==NEWZIP||id==MORE||id==ARCHIVE_MENU){
-  RECT rc;GetWindowRect(GetDlgItem(win,id==NEWZIP&&GetFocus()==welcomeNew?111:id),&rc);POINT pos={rc.left,rc.bottom};
+  RECT rc;GetWindowRect(GetDlgItem(win,id==NEWZIP&&GetFocus()==welcomeNew?111:browseOptions::shown(id)?id:int(MORE)),&rc);POINT pos={rc.left,rc.bottom};
   if(id==ARCHIVE_MENU)popup({{ARCHIVE_ADD,L"添加文件…"},{ARCHIVE_RENAME,L"重命名…\tF2"},{ARCHIVE_DELETE,L"从包中删除…\tDel"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑 UTF-8 文本…\tCtrl+Enter"},{0,L""},{COMMENT,L"查看注释"}},pos);
   else if(id==NEWZIP)popup({{ADD_DIR,L"压缩文件夹…"},{100,L"压缩文件…\tCtrl+N"},{0,L""},{SECURE_FILES,L"加密压缩文件…"},{SECURE_DIR,L"加密压缩文件夹…"},{0,L""},{ADV_DIR,L"高级压缩文件夹…"},{ADV,L"高级压缩文件…"}},pos);
-  else popup({
-   {TASK_CENTER,L"解压任务…\tCtrl+J"},{CROSS_SEARCH,L"跨压缩包搜索…\tCtrl+Shift+F"},
-   {COMPARE,L"对比压缩包…"},{UNDO_EXTRACT,L"撤销上次解压…\tCtrl+Z"},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{0,L""},
-   {CHOSEN,L"解压选中项…"},{QUICK,L"智能解压到当前目录"},{SCANNED,L"扫描后解压…"},{COMPAT,L"兼容模式解压…"},
-   {BATCH,L"批量解压…"},{BTEST,L"批量检查完整性…"},{CHECKSUM,L"文件校验值…"},{ZIP_THREADS,L"ZIP 解压线程"},{CPAUTO,L"文件名编码"},{0,L""},
+  else {
+   vector<pair<int,S>> items={
+   {RECENTS,L"最近打开"},{TASK_CENTER,L"解压任务…\tCtrl+J"},{CROSS_SEARCH,L"跨压缩包搜索…\tCtrl+Shift+F"},
+   {ANALYZE,L"空间分析…"},{DUPLICATES,L"查找重复文件…"},{COMPARE,L"对比压缩包…"},{UNDO_EXTRACT,L"撤销上次解压…\tCtrl+Z"},{REVEAL,L"打开上次结果所在目录"},{CLEAR,L"关闭当前压缩包\tCtrl+W"},{0,L""},
+   {EXTRACTION_TOOLS,L"更多解压方式"},{CHECKSUM,L"文件校验值…"},{CPAUTO,L"文件名编码"},{0,L""},
    {UNLOCK,L"使用密码打开…"},{VAULT,L"密码管理…"},{RECOVER,L"修复 ZIP…"},{0,L""},
-   {ASSOCIATIONS,L"文件关联…"},{SHELLMENU,L"资源管理器右键菜单…"},{CUSTOM_MENU,L"自定义右键菜单…"},{MENU_CHECK,L"右键菜单诊断…"},{AUTO_UPDATE,L"自动检查更新"},{CHECK_UPDATE,L"检查更新"},{0,L""},
-   {HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于 panZip"}},pos);
+   {TOOLBAR,L"自定义工具栏"},{ASSOCIATIONS,L"文件关联…"},{SHELLMENU,L"资源管理器右键菜单…"},{CUSTOM_MENU,L"自定义右键菜单…"},{MENU_CHECK,L"右键菜单诊断…"},{AUTO_UPDATE,L"自动检查更新"},{CHECK_UPDATE,L"检查更新"},{0,L""},
+   {HELPDOC,L"使用说明"},{LICENSES,L"第三方许可"},{ABOUT,L"关于 panZip"}};
+   for(int tool:browseOptions::optionalTools)if(!browseOptions::shown(tool)&&(current||tool==NEWZIP))
+    items.insert(items.begin(),{tool,field(GetDlgItem(win,tool))});
+   popup(std::move(items),pos);
+  }
   return;
  }
  if(id==SECURE_FILES){compressFiles(choose(false,true),false,true);return;}
@@ -780,6 +868,9 @@ void command(int id){
  }
  if(id==REVEAL){
   P p=lastResult;if(p.empty()&&current)p=current->file;if(p.empty()){warning(L"还没有生成文件。");return;}
+  if(!uiPath::local(p)){
+   begin(L"打开所在目录",[p](Result& r){afterExtract::openRemote(p);r.msg=L"已打开所在目录";});return;
+  }
   if(!fs::is_directory(p))p=p.parent_path();
   if(fs::is_directory(p))ShellExecuteW(win,L"open",p.c_str(),nullptr,nullptr,SW_SHOW);return;
  }
@@ -787,6 +878,17 @@ void command(int id){
  if(id==RECOVER){recoverDialog();return;}
  if(!current){if(id)command(OPEN);return;}
  auto a=current;
+ if(id==ANALYZE||id==DUPLICATES){
+  check(!a->locked,L"请先在工具菜单里使用密码打开。");
+  begin(id==ANALYZE?L"统计空间占用":L"核对文件内容",[a,id,folder=folderPrefix](Result& r){
+   auto report=make_shared<archiveSpace::Report>(a);
+   if(id==ANALYZE)report->analyze(folder);else report->compare();
+   r.report=std::move(report);
+  });return;
+ }
+ if(id==COPYFILES){dragSelection(true);return;}
+ if(id==COPYPATHS){clipFiles::copyPaths();return;}
+ if(id==PASTEFILES){clipFiles::paste();return;}
  if(id==ARCHIVE_ADD||id==ARCHIVE_RENAME||id==ARCHIVE_DELETE){editArchive(id);return;}
  if(id==UNLOCK){
   auto key=askKey();if(!key)return;
@@ -813,7 +915,8 @@ void command(int id){
   });return;
  }
  if(id==FINDITEM){SetFocus(query);SendMessageW(query,EM_SETSEL,0,-1);return;}
- if(id>=CPAUTO&&id<=CPJP){load(a->file,encodings[id-CPAUTO]);return;}
+ if(id==CPPREVIEW){encodingPreview::show(a);return;}
+ if(id>=CPAUTO&&id<=CP18030){encodingPreview::apply(a,encodings[id-CPAUTO]);return;}
  if(id==SCAN){begin(L"病毒扫描",[a](Result& r){scan(a->file);r.msg=L"病毒扫描完成，Microsoft Defender 未报告威胁";});return;}
  if(id==OFFICE_EDIT){
   editable(*a);auto v=selection();check(v.size()==1,L"请选择一个 DOCX、XLSX 或 PPTX 文件。");
@@ -836,24 +939,7 @@ void command(int id){
  }
  if(id==TEST||id==EXTRACT||id==QUICK||id==CHOSEN||id==COMPAT||id==SCANNED){
   vector<int> selected;if(id==CHOSEN){selected=expanded(selection());if(selected.empty()){warning(L"请先选中要提取的项目。");return;}}
-  P parent=a->file.parent_path();
-  if(id!=TEST&&!nameSafety::confirm(win,*a,selected))return;
-  afterExtract::Options after;
-  if(id!=TEST&&id!=QUICK){
-   P alternate;
-   auto summary=extractionUI::summary(*a,selected,&alternate);
-   after.canRecycle=id==EXTRACT&&afterExtract::allowed(*a);
-   parent=pickFolder(L"选择解压位置",parent,win,summary,alternate,&after);
-  }
-  if(parent.empty())return;
-  begin(id==TEST?L"检查完整性":L"解压",[=](Result& r){
-   undo::Session session(a->file.filename().native(),id!=TEST);
-   if(id==SCANNED){outputFiles::PhaseGuard scanning;outputFiles::phase=L"正在扫描压缩包…";scan(a->file);}
-   if(id==EXTRACT||id==QUICK)r.path=extractWhole(*a,parent,menu::Smart,extractionUI::ask);
-   else r.path=unpack(*a,parent,id==TEST,selected,id==COMPAT,true,id==SCANNED?scan:std::function<void(P)>{},menu::Smart,extractionUI::ask);
-   if(!r.path.empty())r.after=after.choice;
-   r.msg=id==TEST?L"完整性检查通过":r.path.empty()?L"已跳过":L"解压完成";
-  });
+  extractEntries(id,std::move(selected));
  }
 }
 // Windows 7 没有 Segoe MDL2 Assets。用 GDI 画小图标，避免按钮显示方框。
@@ -924,7 +1010,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   check(result!=-1,L"无法打开重名处理窗口。");return result;
  }
  case WM_CREATE:{
-  win=w;dpi=appearance::dpiFor(w,dpi);rebuildFonts(w);
+  win=w;browseOptions::hidden=browseOptions::read(browseOptions::hiddenKey);dpi=appearance::dpiFor(w,dpi);rebuildFonts(w);
   if(appearance::dark)appearance::caption(w);
   for(auto [i,n]:vector<pair<int,S>>{{OPEN,L"打开"},{EXTRACT,L"解压到"},{NEWZIP,L"新建 ▾"},{ARCHIVE_MENU,L"编辑 ▾"},{VIEW,L"预览"},{TEST,L"检查完整性"},{SCAN,L"病毒扫描"},{MORE,L"工具 ▾"},{CANCELJOB,L"取消"}})
    buttons.push_back(child(L"BUTTON",n.c_str(),BS_OWNERDRAW|WS_TABSTOP,i));
@@ -970,6 +1056,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   HBRUSH brush=CreateSolidBrush(appearance::color(RGB(224,229,233),appearance::edge));
   for(int y:{px(68),int(rc.bottom)-px(32)}){RECT r{0,y,rc.right,y+1};FillRect(dc,&r,brush);}
   for(int id:{NEWZIP,TEST,MORE}){
+   if(!browseOptions::shown(id))continue;
    RECT button{};GetWindowRect(GetDlgItem(w,id),&button);
    POINT pt{button.left,button.top};ScreenToClient(w,&pt);
    int x=pt.x-px(3);RECT r{x,px(14),x+1,px(55)};FillRect(dc,&r,brush);
@@ -992,11 +1079,21 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   DeleteObject(brush);EndPaint(w,&ps);return 0;
  }
  case WM_DRAWITEM:paintButton((DRAWITEMSTRUCT*)b);return TRUE;
+ case WM_CONTEXTMENU:{
+  POINT point{GET_X_LPARAM(b),GET_Y_LPARAM(b)};auto client=point;ScreenToClient(w,&client);
+  if(!busy&&client.y>=0&&client.y<px(68)){
+   auto menu=CreatePopupMenu();browseOptions::fillToolbar(menu);
+   int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,point.x,point.y,0,w,nullptr);
+   DestroyMenu(menu);if(id)command(id);return 0;
+  }
+  break;
+ }
  case WM_APPCOMMAND:
+  if(GET_APPCOMMAND_LPARAM(b)==APPCOMMAND_BROWSER_FORWARD&&current){command(navigation::Forward);return TRUE;}
   if(GET_APPCOMMAND_LPARAM(b)==APPCOMMAND_BROWSER_BACKWARD&&current){command(navigation::Back);return TRUE;}
   break;
  case WM_COMMAND:
-  if(LOWORD(a)==59&&HIWORD(a)==EN_CHANGE){if(listBox)refresh();return 0;}
+  if(LOWORD(a)==59&&HIWORD(a)==EN_CHANGE){if(!navigation::restoring)navigation::future.clear();if(listBox)refresh();return 0;}
   if(LOWORD(a)==61){if(!lastResult.empty())command(REVEAL);return 0;}
   if(HIWORD(a)==BN_CLICKED)command(LOWORD(a));return 0;
  case WM_NOTIFY:{
@@ -1015,8 +1112,10 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    auto& e=current->files[visible[item.iItem]];S s;
    switch(item.iSubItem){
     case 0:if(e.enc)s=L"◆  ";s+=nameSafety::rowLabel(e.name,e.dir,visible[item.iItem],e.nameClash);break;
-    case 1:if(!e.dir)s=sizeText(e.size);break;
-    case 2:if(!e.dir&&!browsing())s=e.sharedPacked?L"整组压缩":sizeText(e.packed);break;
+    case 1:if(!e.dir||!browsing())s=sizeText(archiveList.stats(e,visible[item.iItem]).bytes);break;
+    case 2:if(!browsing()){
+     auto value=archiveList.stats(e,visible[item.iItem]);s=value.solid?L"整组压缩":sizeText(value.packed);
+    }break;
     case 3:s=e.stamp;break;case 4:s=e.dir?L"文件夹":e.method;break;
     case 5:s=nameSafety::visible(P(e.name).parent_path().wstring());break;
    }
@@ -1038,7 +1137,10 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    }
    if((item.mask&LVIF_TEXT)&&item.pszText&&item.cchTextMax>0)lstrcpynW(item.pszText,s.c_str(),item.cchTextMax);return 0;
   }
-  if(h->code==LVN_ITEMCHANGED&&current&&!sortingList)listStatus();
+  if((h->code==LVN_ITEMCHANGED||h->code==LVN_ODSTATECHANGED)&&current&&!sortingList){
+   KillTimer(w,97);
+   if(ListView_GetSelectedCount(listBox)>1)SetTimer(w,97,90,nullptr);else listStatus();
+  }
   if(h->code==NM_CUSTOMDRAW){
    auto cd=(NMLVCUSTOMDRAW*)b;
    if(cd->nmcd.dwDrawStage==CDDS_PREPAINT)return CDRF_NOTIFYPOSTPAINT;
@@ -1059,7 +1161,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(h->code==LVN_COLUMNCLICK)sortColumn(((NMLISTVIEW*)b)->iSubItem);
   if(h->code==LVN_BEGINDRAG){dragSelection();return 0;}
   if(h->code==NM_DBLCLK){if(!current)command(OPEN);else if(!selection().empty())command(VIEW);}
-  if(h->code==NM_RCLICK&&current){POINT p;GetCursorPos(&p);popup({{VIEW,L"预览"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑文本…"},{ARCHIVE_RENAME,L"重命名…"},{ARCHIVE_DELETE,L"从包中删除…"},{COMMENT,L"查看注释"},{0,L""},{CHOSEN,L"解压选中项…"},{EXTRACT,L"全部解压到…"},{TEST,L"检查完整性"}},p);}
+  if(h->code==NM_RCLICK&&current){POINT p;GetCursorPos(&p);popup({{COPYFILES,L"复制\tCtrl+C"},{COPYPATHS,L"复制包内路径\tCtrl+Shift+C"},{PASTEFILES,L"粘贴到包内…\tCtrl+V"},{0,L""},{VIEW,L"预览"},{OFFICE_EDIT,L"编辑 Office 文档…"},{ARCHIVE_EDIT,L"编辑文本…"},{ARCHIVE_RENAME,L"重命名…"},{ARCHIVE_DELETE,L"从包中删除…"},{COMMENT,L"查看注释"},{0,L""},{CHOSEN,L"解压选中项…"},{EXTRACT,L"全部解压到…"},{TEST,L"检查完整性"}},p);}
   return 0;
  }
  case WM_DROPFILES:{
@@ -1084,6 +1186,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  case thumbnails::Ready:thumbnails::finish(a);return 0;
  case thumbnails::Consider:thumbnails::consider();return 0;
  case WM_TIMER:
+  if(a==97){KillTimer(w,97);listStatus();return 0;}
  if(a==thumbnails::Timer){thumbnails::start();return 0;}
  if(a==updates::progressTimer){showUpdateProgress();return 0;}
  if(a==updates::retryTimer){
@@ -1140,7 +1243,13 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    updates::checker.cancel();
   }
   DestroyWindow(w);return 0;
- case WM_DESTROY:thumbnails::suspend();if(!shellTask)RevokeDragDrop(w);PostQuitMessage(0);return 0;
+ case WM_DESTROY:
+  thumbnails::suspend();
+  if(!shellTask){
+   RevokeDragDrop(w);
+   if(clipFiles::Clipboard::active&&OleIsCurrentClipboard(clipFiles::Clipboard::active)==S_OK)OleSetClipboard(nullptr);
+  }
+  PostQuitMessage(0);return 0;
  }
  }catch(...){warning(failure());return 0;}
  return DefWindowProcW(w,m,a,b);
@@ -1195,7 +1304,7 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
  INITCOMMONCONTROLSEX common{sizeof(common),ICC_LISTVIEW_CLASSES|ICC_PROGRESS_CLASS};InitCommonControlsEx(&common);
  dpi=screenDpi();logo=loadLogo(px(64));
  auto action=args.empty()?menu::Root:menu::parse(args.front());
- shellTask=(action>=menu::Here&&action<=menu::Separate)||action==menu::Shortcut;
+ shellTask=(action>=menu::Here&&action<=menu::Separate)||action==menu::Shortcut||action==menu::DropZip;
  if(shellTask){
   win=CreateDialogW(inst,MAKEINTRESOURCEW(110),nullptr,shellTaskProc);
   check(win,L"无法打开任务进度窗口。");
@@ -1229,6 +1338,7 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
    }
    if(action==menu::Open)load(files.front());
    else if(action==menu::Shortcut)runPreset(args.front(),files);
+   else if(action==menu::DropZip)runZipDrop(files);
    else if(action>=menu::Here&&action<=menu::Smart)batch(files,false,true,action);
    else if(action==menu::Pack||action==menu::Secure||action==menu::Separate)compressFiles(files,false,action==menu::Secure,action==menu::Separate);
    else begin(L"快速压缩",[=](Result& r){
@@ -1243,11 +1353,24 @@ int runApp(HINSTANCE inst,int show,const vector<S>& args){
  MSG msg;
  while(GetMessageW(&msg,nullptr,0,0)>0){
   if(shellTask&&IsDialogMessageW(win,&msg))continue;
+  if(!shellTask&&thumbnails::grid&&msg.message==WM_MOUSEWHEEL&&(GET_KEYSTATE_WPARAM(msg.wParam)&MK_CONTROL)){
+   POINT p{GET_X_LPARAM(msg.lParam),GET_Y_LPARAM(msg.lParam)};RECT rc{};
+   if(GetWindowRect(listBox,&rc)&&PtInRect(&rc,p)){thumbnails::zoom(GET_WHEEL_DELTA_WPARAM(msg.wParam));continue;}
+  }
   int nav=shellTask?0:navigation::shortcut(msg);
   if(nav||(!shellTask&&msg.message==WM_KEYDOWN)){
    try{
     if(nav){command(nav);continue;}
     bool ctrl=GetKeyState(VK_CONTROL)<0;
+    if(ctrl&&msg.hwnd==listBox){
+     if(msg.wParam=='C'){command(GetKeyState(VK_SHIFT)<0?COPYPATHS:COPYFILES);continue;}
+     if(msg.wParam=='V'){command(PASTEFILES);continue;}
+     if(thumbnails::grid){
+      if(msg.wParam==VK_ADD||msg.wParam==VK_OEM_PLUS){thumbnails::zoom(WHEEL_DELTA);continue;}
+      if(msg.wParam==VK_SUBTRACT||msg.wParam==VK_OEM_MINUS){thumbnails::zoom(-WHEEL_DELTA);continue;}
+      if(msg.wParam=='0'){thumbnails::zoom(0);continue;}
+     }
+    }
     if(ctrl&&msg.wParam=='A'&&msg.hwnd==listBox){ListView_SetItemState(listBox,-1,LVIS_SELECTED,LVIS_SELECTED);continue;}
     if(msg.hwnd==listBox&&(msg.wParam==VK_F2||msg.wParam==VK_DELETE||(ctrl&&msg.wParam==VK_RETURN))){command(msg.wParam==VK_F2?ARCHIVE_RENAME:msg.wParam==VK_DELETE?ARCHIVE_DELETE:ARCHIVE_EDIT);continue;}
     int cmd=ctrl?(msg.wParam=='Z'&&msg.hwnd!=query?UNDO_EXTRACT:msg.wParam=='J'?TASK_CENTER:msg.wParam=='O'?OPEN:msg.wParam=='N'?100:msg.wParam=='F'?(GetKeyState(VK_SHIFT)<0?CROSS_SEARCH:FINDITEM):msg.wParam=='W'?CLEAR:msg.wParam=='E'?EXTRACT:0):msg.wParam==VK_F4?VIEW:msg.wParam==VK_F5?TEST:msg.wParam==VK_RETURN&&msg.hwnd==listBox?VIEW:0;

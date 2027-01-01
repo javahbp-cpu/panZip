@@ -43,7 +43,13 @@ HRESULT readPath(IShellItemArray* files,DWORD i,path& p){
  if(!p.is_absolute()||!p.has_filename()||p.native().find(L'"')!=wstring::npos)return E_INVALIDARG;
  return S_OK;
 }
-class Command final:public ComObject<IExplorerCommand>{
+HRESULT start(const path& exe,wstring& cmd){
+ STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
+ if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,exe.parent_path().c_str(),&si,&pi))
+  return HRESULT_FROM_WIN32(GetLastError());
+ CloseHandle(pi.hThread);CloseHandle(pi.hProcess);return S_OK;
+}
+class Command:public ComObject<IExplorerCommand>{
  Action id;
  BYTE command;
  GUID revision{};
@@ -119,10 +125,7 @@ public:
     cmd+=L" \""+p.wstring()+L"\"";
     if(cmd.size()>=32767)return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
    }
-   STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
-   if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,exe.parent_path().c_str(),&si,&pi))
-    return HRESULT_FROM_WIN32(GetLastError());
-   CloseHandle(pi.hThread);CloseHandle(pi.hProcess);return S_OK;
+   return start(exe,cmd);
   }catch(...){return E_FAIL;}
  }
  HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS* flags) override{
@@ -131,6 +134,83 @@ public:
   *flags=id==Root?ECF_HASSUBCOMMANDS:ECF_DEFAULT;return S_OK;
  }
  HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand** out) override;
+};
+// 复用菜单组件的注册和升级。悬停只检查数据格式，松手后再交给主程序确认和写入。
+class RootCommand final:public Command,public IPersistFile,public IDropTarget{
+ path target;
+ bool accept=false;
+ FORMATETC format{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};
+public:
+ RootCommand():Command(Root){}
+ HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void** out) override{
+  if(!out)return E_POINTER;
+  if(iid==IID_IPersist||iid==IID_IPersistFile)*out=static_cast<IPersistFile*>(this);
+  else if(iid==IID_IDropTarget)*out=static_cast<IDropTarget*>(this);
+  else return Command::QueryInterface(iid,out);
+  AddRef();return S_OK;
+ }
+ ULONG STDMETHODCALLTYPE AddRef() override{return Command::AddRef();}
+ ULONG STDMETHODCALLTYPE Release() override{return Command::Release();}
+ HRESULT STDMETHODCALLTYPE GetClassID(CLSID* out) override{
+  if(!out)return E_POINTER;
+  *out=clsid;return S_OK;
+ }
+ HRESULT STDMETHODCALLTYPE IsDirty() override{return S_FALSE;}
+ HRESULT STDMETHODCALLTYPE Save(LPCOLESTR,BOOL) override{return E_NOTIMPL;}
+ HRESULT STDMETHODCALLTYPE SaveCompleted(LPCOLESTR) override{return E_NOTIMPL;}
+ HRESULT STDMETHODCALLTYPE GetCurFile(LPOLESTR* out) override{
+  if(!out)return E_POINTER;
+  *out=nullptr;return target.empty()?E_FAIL:SHStrDupW(target.c_str(),out);
+ }
+ HRESULT STDMETHODCALLTYPE Load(LPCOLESTR file,DWORD) override{
+  accept=false;target.clear();
+  try{
+   if(!file||!zipDropEnabled())return E_ACCESSDENIED;
+   path p(file);
+   if(!p.is_absolute()||_wcsicmp(p.extension().c_str(),L".zip")||p.native().find(L'"')!=wstring::npos)return E_INVALIDARG;
+   target=std::move(p);return S_OK;
+  }catch(...){return E_FAIL;}
+ }
+ HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data,DWORD keys,POINTL pt,DWORD* effect) override{
+  accept=!target.empty()&&data&&data->QueryGetData(&format)==S_OK;
+  return DragOver(keys,pt,effect);
+ }
+ HRESULT STDMETHODCALLTYPE DragOver(DWORD,POINTL,DWORD* effect) override{
+  if(!effect)return E_POINTER;
+  *effect=accept?(*effect&DROPEFFECT_COPY):DROPEFFECT_NONE;return S_OK;
+ }
+ HRESULT STDMETHODCALLTYPE DragLeave() override{accept=false;return S_OK;}
+ HRESULT STDMETHODCALLTYPE Drop(IDataObject* data,DWORD,POINTL,DWORD* effect) override{
+  if(!effect)return E_POINTER;
+  bool take=accept&&data&&(*effect&DROPEFFECT_COPY)&&zipDropEnabled();
+  accept=false;*effect=DROPEFFECT_NONE;
+  if(!take)return S_OK;
+  try{
+   auto dest=target;
+   STGMEDIUM medium{};
+   auto hr=data->GetData(&format,&medium);
+   if(FAILED(hr))return hr;
+   struct Guard{STGMEDIUM* m;~Guard(){ReleaseStgMedium(m);}} guard{&medium};
+   if(medium.tymed!=TYMED_HGLOBAL||!medium.hGlobal)return DV_E_TYMED;
+   auto files=(HDROP)medium.hGlobal;
+   UINT count=DragQueryFileW(files,UINT_MAX,nullptr,0);
+   if(!count||dest.empty()||target!=dest)return E_INVALIDARG;
+   auto exe=application();
+   wstring cmd=L"\""+exe.native()+L"\" "+zipDropArg+L" \""+dest.native()+L"\"";
+   for(UINT i=0;i<count;i++){
+    UINT n=DragQueryFileW(files,i,nullptr,0);
+    if(!n||cmd.size()+n+3>=32767)return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
+    wstring name(n,0);
+    if(DragQueryFileW(files,i,name.data(),n+1)!=n||name.find(L'"')!=wstring::npos)return E_INVALIDARG;
+    path p(name);
+    if(!p.is_absolute()||!p.has_filename()||!_wcsicmp(p.c_str(),dest.c_str()))return E_INVALIDARG;
+    cmd+=L" \""+name+L"\"";
+   }
+   hr=start(exe,cmd);
+   if(SUCCEEDED(hr))*effect=DROPEFFECT_COPY;
+   return hr;
+  }catch(...){return E_FAIL;}
+ }
 };
 class Commands final:public ComObject<IEnumExplorerCommand>{
  Presets presets;
@@ -175,7 +255,7 @@ class Factory final:public ComObject<IClassFactory>{
  HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer,REFIID iid,void** out) override{
   if(!out)return E_POINTER;
   *out=nullptr;if(outer)return CLASS_E_NOAGGREGATION;
-  auto c=new(std::nothrow) Command(Root);if(!c)return E_OUTOFMEMORY;
+  auto c=new(std::nothrow) RootCommand();if(!c)return E_OUTOFMEMORY;
   auto hr=c->QueryInterface(iid,out);c->Release();
   if(SUCCEEDED(hr))menuTrace::mark(menuTrace::Created);
   return hr;
