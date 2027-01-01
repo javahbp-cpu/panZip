@@ -13,15 +13,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.6.0"><img src="https://img.shields.io/badge/installer-v3.6.0-blue" alt="Windows installer 3.6.0"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.8.0"><img src="https://img.shields.io/badge/installer-v3.8.0-blue" alt="Windows installer 3.8.0"></a>
   <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="GitHub downloads of panZip.exe across releases, including updates"></a>
   <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.6.0/panZip-3.6.0-x64-Setup.exe"><img src="./assets/buttons/installer-en.svg" width="224" height="50" alt="Download installer"></a>&ensp;
-  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.6.0/panZip.exe"><img src="./assets/buttons/portable-en.svg" width="224" height="50" alt="Download portable"></a><br>
-  Windows x64 · Chinese UI · <a href="https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.6.0">Gitee mirror</a> · Update via <strong>工具 → 检查更新</strong>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.8.0/panZip-3.8.0-x64-Setup.exe"><img src="./assets/buttons/installer-en.svg" width="224" height="50" alt="Download installer"></a>&ensp;
+  <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.8.0/panZip.exe"><img src="./assets/buttons/portable-en.svg" width="224" height="50" alt="Download portable"></a><br>
+  Windows x64 · Chinese UI · <a href="https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.8.0">Gitee mirror</a> · Update via <strong>工具 → 检查更新</strong>
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@
 
 <p align="center">
   <a href="#windows-setup"><img src="./assets/toolbar/setup-en.svg" width="140" height="42" alt="Installation"></a>
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.6.0"><img src="./assets/toolbar/verify-en.svg" width="140" height="42" alt="Checksums"></a><br>
+  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.8.0"><img src="./assets/toolbar/verify-en.svg" width="140" height="42" alt="Checksums"></a><br>
   <a href="#linux"><img src="./assets/toolbar/linux-en.svg" width="140" height="42" alt="Linux builds"></a>
   <a href="#compare"><img src="./assets/toolbar/compare-en.svg" width="140" height="42" alt="Compare"></a><br>
   <a href="#benchmark"><img src="./assets/toolbar/speed-en.svg" width="140" height="42" alt="Benchmarks"></a>
@@ -47,22 +47,33 @@
 
 ## <img src="./assets/sections/start.svg" width="26" height="26" align="absmiddle" alt=""> Quick start
 
-Drop a ZIP, RAR or 7Z into panZip. To extract just a few files, select them and drag them to a folder or the desktop. Extraction starts when you release the mouse.
+Drop a ZIP, RAR or 7Z into panZip. Select the files you need, press <kbd>Ctrl</kbd> + <kbd>C</kbd>, then paste them into a folder in Explorer. Extraction starts on paste. Keep panZip open until the copy finishes.
 
 | Task | Action |
 | --- | --- |
 | Find a file | Press <kbd>Ctrl</kbd> + <kbd>F</kbd> and type its name |
 | Preview an image or text | Double-click the file or press <kbd>F4</kbd> |
-| Go back | Choose **返回** to restore the previous list or **上一级** to open the parent folder |
+| Go back | Use **←** and **→** to move through your history or **上一级** to open the parent folder |
 | Extract everything | Choose **解压到** and check the destination and space required |
 | Extract several archives | Press <kbd>Ctrl</kbd> + <kbd>J</kbd>, add the archives, choose a folder and click **开始** |
 | Check for damage | Open the archive and press <kbd>F5</kbd> |
 | Scan for malware | Choose **病毒扫描** to scan the archive with Microsoft Defender |
 
 <details>
+<summary>Which folders take up the most space? Are there duplicate files?</summary>
+
+Open **工具 → 空间分析** for a breakdown by folder. Choose **查看所有文件** to sort individual files by size. Double-click a row to locate it.
+
+<p align="center"><img src="./assets/panzip-space.png" width="690" alt="The Hangzhou folder accounts for 52.2% of the travel archive"></p>
+
+**工具 → 查找重复文件** groups nonempty files by their SHA-256 digest, even if the names differ. Choose **每组只解压一份** to extract the first copy in each group and the remaining unique files. The archive stays intact.
+
+</details>
+
+<details>
 <summary>How do I get back to a folder or my search results?</summary>
 
-Click a folder name in the path to jump to it. Click **…** to see hidden folders. To return to your search results, click **返回**, press <kbd>Backspace</kbd> in the file list or use your mouse’s back button.
+Click a folder name in the path to jump to it. Click **…** to see hidden folders. To return to your search results, click **←**, press <kbd>Backspace</kbd> in the file list or use your mouse’s back button.
 
 <p align="center"><img src="./assets/panzip-navigation.png" width="820" alt="The path bar lets you jump from 杭州 to 旅行资料 or the archive root"></p>
 
@@ -111,6 +122,8 @@ Smart extraction also shortens `photos/photos/group.jpg` to `photos/group.jpg` i
 
 <details>
 <summary>Customize the Explorer menu</summary>
+
+To save a preset, choose **工具 → 自定义右键菜单 → 新增**. To drop files onto a ZIP icon, set panZip as the default ZIP app and choose **工具 → 资源管理器右键菜单 → 启用 ZIP 拖放**. panZip asks before adding files and keeps a backup.
 
 Open **工具 → 自定义右键菜单**, uncheck commands you rarely use and move the others up or down. Click **保存** to save.
 
@@ -224,13 +237,14 @@ Press <kbd>Ctrl</kbd> + <kbd>N</kbd> to select files or drag a folder into the w
 | One archive per folder | Select several folders and check **分别压缩** |
 | Create a TAR.GZ | Right-click a folder and choose **panZip → 压缩为 TAR.GZ** |
 | Use a Chinese password or hide filenames | Choose 7Z, open **密码与分卷** and check **加密** |
-| Split an archive | Choose ZIP or 7Z and enter the size per part in MiB under **分卷大小** |
+| Split an archive | Choose ZIP or 7Z and enter a limit such as 100 MB to see the estimated part count. Bare numbers use MiB |
 
 <details>
 <summary>Compression levels, encryption and split archives</summary>
 
 <p align="center"><img src="./assets/panzip-pack.png" width="650" alt="Choosing the format and compression level for three spreadsheets"></p>
 
+- Select **压缩后检查完整性** to verify the archive after creation.
 - Choose **采用推荐** to try suggested settings. You can save your preferred format and compression level.
 - For ZIP or 7Z, expand **密码与分卷** to set a password or volume size. ZIP supports AES-256. 7Z can also encrypt filenames.
 - In an unencrypted ZIP, ZIPX or 7Z, press <kbd>F2</kbd> to rename files or <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to edit UTF-8 text. The original archive is saved as a backup.
@@ -299,7 +313,7 @@ Encryption, split archives, some codecs and editing operations use bundled compa
 <details>
 <summary>Can I scan files before extracting them?</summary>
 
-Open **工具 → 扫描后解压**. Microsoft Defender checks the archive and the temporary files before panZip moves them to your destination. If the scan fails, panZip stops before moving the files.
+Open **工具 → 更多解压方式 → 扫描后解压**. Microsoft Defender checks the archive and the temporary files before panZip moves them to your destination. If the scan fails, panZip stops before moving the files.
 
 </details>
 
@@ -313,7 +327,7 @@ Keep all parts in one folder under their original names. Open a part such as `ph
 <details>
 <summary>How do I fix garbled ZIP filenames?</summary>
 
-panZip checks each filename separately, so a ZIP can contain both GBK and UTF-8 names. If a name still looks wrong, open **工具 → 文件名编码** and try GBK or UTF-8 for Chinese names and Shift-JIS for Japanese names. Check the names in the file list before extracting.
+Open **工具 → 文件名编码 → 对照预览** to compare filenames side by side. Try GBK or GB18030 for Chinese and Shift-JIS for Japanese. Click **应用** when the names look right, then extract.
 
 </details>
 
@@ -327,7 +341,7 @@ The ZIP extractor can process multiple files in parallel. It cannot split a sing
 <details>
 <summary>What if a ZIP file fails to extract?</summary>
 
-If the archive opens, press <kbd>F5</kbd> to check its integrity. Try **工具 → 兼容模式解压** for compatibility issues. If the ZIP is damaged, download it again if possible. Otherwise, **工具 → 修复 ZIP** can save recoverable files to a new archive. It requires readable file headers and a CRC for each unencrypted Store or Deflate entry. It skips files that fail verification and cannot reconstruct missing data.
+If the archive opens, press <kbd>F5</kbd> to check its integrity. Try **工具 → 更多解压方式 → 兼容模式解压** for compatibility issues. If the ZIP is damaged, download it again if possible. Otherwise, **工具 → 修复 ZIP** can save recoverable files to a new archive. It requires readable file headers and a CRC for each unencrypted Store or Deflate entry. It skips files that fail verification and cannot reconstruct missing data.
 
 </details>
 
@@ -337,8 +351,8 @@ If the archive opens, press <kbd>F5</kbd> to check its integrity. Try **工具 �
 
 Windows 10 or 11 x64 is recommended. Both editions use the same executable and run without administrator rights.
 
-- **[Installer](https://github.com/javahbp-cpu/panZip/releases/download/v3.6.0/panZip-3.6.0-x64-Setup.exe)** — Run setup and open panZip from Start. The default location is `%LOCALAPPDATA%\Programs\panZip`.
-- **[Portable](https://github.com/javahbp-cpu/panZip/releases/download/v3.6.0/panZip.exe)** — Save `panZip.exe` in a folder you keep and double-click it.
+- **[Installer](https://github.com/javahbp-cpu/panZip/releases/download/v3.8.0/panZip-3.8.0-x64-Setup.exe)** — Run setup and open panZip from Start. The default location is `%LOCALAPPDATA%\Programs\panZip`.
+- **[Portable](https://github.com/javahbp-cpu/panZip/releases/download/v3.8.0/panZip.exe)** — Save `panZip.exe` in a folder you keep and double-click it.
 
 Neither download has an Authenticode signature. Use the steps below to verify your download before you run it.
 
@@ -352,10 +366,10 @@ For the installer, select panZip in Windows **Installed apps**. For the portable
 <details>
 <summary>Why does Windows show an unknown publisher?</summary>
 
-Run the command for your download in PowerShell and compare its SHA-256 with the matching file on the [Windows release page](https://github.com/javahbp-cpu/panZip/releases/tag/v3.6.0). If the values differ, do not run the file.
+Run the command for your download in PowerShell and compare its SHA-256 with the matching file on the [Windows release page](https://github.com/javahbp-cpu/panZip/releases/tag/v3.8.0). If the values differ, do not run the file.
 
 ```powershell
-Get-FileHash ./panZip-3.6.0-x64-Setup.exe -Algorithm SHA256
+Get-FileHash ./panZip-3.8.0-x64-Setup.exe -Algorithm SHA256
 Get-FileHash ./panZip.exe -Algorithm SHA256
 ```
 
@@ -371,7 +385,7 @@ Select **去设置** on first launch or **工具 → 文件关联** later. Choos
 <details>
 <summary>Which versions of Windows are supported?</summary>
 
-3.6.0 passes static import checks for Windows 7 SP1 x64. It has not been tested on actual legacy systems. Decoders on Windows 7 SP1, 8 and 8.1 run with your user permissions. Only open trusted archives there. Older systems need TLS 1.2 for updates. Creating ISO files requires a system `tar.exe` with ISO 9660 support.
+3.8.0 passes static import checks for Windows 7 SP1 x64. It has not been tested on actual legacy systems. Decoders on Windows 7 SP1, 8 and 8.1 run with your user permissions. Only open trusted archives there. Older systems need TLS 1.2 for updates. Creating ISO files requires a system `tar.exe` with ISO 9660 support.
 
 </details>
 
@@ -392,13 +406,13 @@ Once you confirm, panZip downloads the release attachment directly. If the downl
 
 If Windows says the file is in use, close the program using it and choose **重试**. If you have copies in Downloads and the Start menu, check each version. If double-clicking an archive opens the older copy, set the default again under **工具 → 文件关联** in the newer copy.
 
-The updater in 3.5.5 and earlier still needs GitHub. If you cannot connect, [download from Gitee](https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.6.0). Updates require write access to the program folder. panZip uses the current account's proxy settings. It checks the signed manifest, version, size and SHA-256 before installation. An interrupted download or failed verification leaves the original copy in place.
+The updater in 3.5.5 and earlier still needs GitHub. If you cannot connect, [download from Gitee](https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.8.0). Updates require write access to the program folder. panZip uses the current account's proxy settings. It checks the signed manifest, version, size and SHA-256 before installation. An interrupted download or failed verification leaves the original copy in place.
 
 **Upgrading with the installer**
 
 Close all panZip windows, install into the same folder, then launch panZip once from the Start menu to refresh an enabled Explorer menu. If Open With still points to another copy of panZip, use **工具 → 文件关联** to change it.
 
-Installers from 3.3.3 onward check the registered version and the installed executable before writing files. You can reinstall the same version. Older installers lack downgrade protection. For the portable edition, close panZip and replace the copy of `panZip.exe` you use with [version 3.6.0](https://github.com/javahbp-cpu/panZip/releases/download/v3.6.0/panZip.exe).
+Installers from 3.3.3 onward check the registered version and the installed executable before writing files. You can reinstall the same version. Older installers lack downgrade protection. For the portable edition, close panZip and replace the copy of `panZip.exe` you use with [version 3.8.0](https://github.com/javahbp-cpu/panZip/releases/download/v3.8.0/panZip.exe).
 
 </details>
 
@@ -419,7 +433,7 @@ Yes. Select **工具 → 检查更新**. Once the update is ready, close all pan
 - **3.0.1 and later** show the changes and download size before you decide.
 - **2.4.2 through 3.0.0** ask before downloading. These versions cannot show release notes in the prompt.
 - **1.6.0 through 2.4.1** download in the background if automatic updates are on and install when you exit.
-- **1.5 and earlier** require a [manual download](https://github.com/javahbp-cpu/panZip/releases/download/v3.6.0/panZip.exe). Close the old app and open the new file.
+- **1.5 and earlier** require a [manual download](https://github.com/javahbp-cpu/panZip/releases/download/v3.8.0/panZip.exe). Close the old app and open the new file.
 
 </details>
 
@@ -476,7 +490,7 @@ This preview handles ZIP, 7Z, TAR and TAR.GZ, including parallel ZIP extraction 
 <details>
 <summary>Windows decoder sandbox</summary>
 
-3.6.0 includes libdeflate 1.27. Only Windows 7 SP1, 8 and 8.1 use compatibility mode without sandbox protection. The window title shows the warning and the app asks before decoding for the first time in each session. Command-line tasks warn on standard error.
+3.8.0 includes libdeflate 1.27. Only Windows 7 SP1, 8 and 8.1 use compatibility mode without sandbox protection. The window title shows the warning and the app asks before decoding for the first time in each session. Command-line tasks warn on standard error.
 
 On Windows 10 and 11, extraction, testing, resume, ZIP recovery and the decoding stages of previews and content searches run in [less privileged AppContainers (LPAC)](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer). Each task uses a separate identity without network, general registry read or document library capabilities. The parent verifies the token and applies process and memory limits before the decoder starts. If isolation is unavailable, the task stops with an error.
 
@@ -524,7 +538,7 @@ To build the installer after building `panZip.exe`, pass the [NSIS 3.13](https:/
 ./installer/build.ps1 -MakeNsis 'C:\path\to\makensis.exe'
 ```
 
-The setup EXE is written to `build/installer/`. A dedicated Windows test account with no prior installation can run `./installer/ci.ps1` to test a clean install, upgrade, reinstall, downgrade protection, locked files, Mark of the Web and removal. The upgrade test simulates a 3.5.7 installation locally using a versioned executable and an uninstall entry. It requires no old installer.
+The setup EXE is written to `build/installer/`. A dedicated Windows test account with no prior installation can run `./installer/ci.ps1` to test a clean install, upgrade, reinstall, downgrade protection, locked files, Mark of the Web and removal. The upgrade test simulates a 3.6.0 installation locally using a versioned executable and an uninstall entry. It requires no old installer.
 
 </details>
 
