@@ -1,4 +1,4 @@
-panZip 3.8.0 · Windows x64
+panZip 3.9.0 · Windows x64
 
 【常用操作】
 
@@ -237,7 +237,7 @@ Windows 11 上怎麼找到 panZip？
 選單隻對目前 Windows 帳戶生效，不會改變按兩下檔案時用的程式。只用命令列時不會自動新增選單。
 
 為什麼電腦上還有一份 panZip.exe？
-右鍵選單用的程式和元件放在 %LOCALAPPDATA%\panZip\Shell\3.8.0 裡。
+右鍵選單用的程式和元件放在 %LOCALAPPDATA%\panZip\Shell\3.9.0 裡。
 升級時，如果檔案總管還在用舊版選單，panZip 會保留它需要的檔案。
 移除選單前，先關掉從右鍵選單開啟的程式。還在使用的檔案可能會暫時留下。
 

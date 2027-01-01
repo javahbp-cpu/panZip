@@ -1,4 +1,4 @@
-panZip 3.8.0 · Windows x64
+panZip 3.9.0 · Windows x64
 
 【常用操作】
 
@@ -237,7 +237,7 @@ Windows 11 上怎么找到 panZip？
 菜单只对当前 Windows 账户生效，不会改变双击文件时用的程序。只用命令行时不会自动添加菜单。
 
 为什么电脑上还有一份 panZip.exe？
-右键菜单用的程序和组件放在 %LOCALAPPDATA%\panZip\Shell\3.8.0 里。
+右键菜单用的程序和组件放在 %LOCALAPPDATA%\panZip\Shell\3.9.0 里。
 升级时，如果资源管理器还在用旧版菜单，panZip 会保留它需要的文件。
 移除菜单前，先关掉从右键菜单打开的程序。还在使用的文件可能会暂时留下。
 
