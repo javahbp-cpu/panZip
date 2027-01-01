@@ -28,11 +28,19 @@ inline vector<Page> read(S source){
   if(heading&&!license)p.headings.push_back({LONG(p.text.size()),LONG(p.text.size()+line.size())});
   p.text+=line;heading=false;
  }
- check(!pages.empty(),L"无法读取使用说明。");
+ check(!pages.empty(),tr(L"无法读取使用说明。"));
  return pages;
 }
 struct Dialog{
- vector<Page> pages=read(decode(decodeResource(208)));
+ static S manual(){
+  S text=decode(decodeResource(208));
+  if(auto guide=i18n::lookup(L"@help")){
+   auto license=text.rfind(L"【GNU GPL v3】");
+   if(license!=S::npos)return S(guide)+L"\n\n"+text.substr(license);
+  }
+  return text;
+ }
+ vector<Page> pages=read(manual());
  HWND window=nullptr,search=nullptr,list=nullptr,article=nullptr;
  HFONT font=nullptr;
  HMODULE rich=nullptr;
@@ -77,7 +85,7 @@ struct Dialog{
  void render(){
   int row=int(SendMessageW(list,LB_GETCURSEL,0,0));
   auto index=SendMessageW(list,LB_GETITEMDATA,row,0);
-  const Page empty{L"没找到相关说明",L"换个关键词试试，比如“密码”或“续解”。"};
+  const Page empty{tr(L"没找到相关说明"),tr(L"换个关键词试试，比如“密码”或“续解”。")};
   const auto& p=size_t(index)<pages.size()?pages[index]:empty;
   S text=p.title+L"\r"+p.text;
   if(!rich){
@@ -140,7 +148,7 @@ struct Dialog{
  }
  void init(HWND w){
   window=w;search=GetDlgItem(w,Search);list=GetDlgItem(w,Topics);scale=appearance::dpiFor(w,96);
-  SetWindowTextW(w,(L"使用说明  -  panZip "+decode(updates::version)).c_str());
+  SetWindowTextW(w,(tr(L"使用说明  -  panZip ")+decode(updates::version)).c_str());
   wchar_t system[MAX_PATH];auto n=GetSystemDirectoryW(system,MAX_PATH);
   if(n&&n<MAX_PATH)rich=LoadLibraryW((P(system)/L"Msftedit.dll").c_str());
   auto create=[&](LPCWSTR type){
@@ -152,9 +160,9 @@ struct Dialog{
    if(rich){FreeLibrary(rich);rich=nullptr;}
    article=create(L"EDIT");
   }
-  check(article,L"无法显示使用说明。");
+  check(article,tr(L"无法显示使用说明。"));
   for(auto h:{search,list,article})SetWindowSubclass(h,keys,1,DWORD_PTR(this));
-  SendMessageW(search,EM_SETCUEBANNER,TRUE,LPARAM(L"搜索使用说明"));
+  SendMessageW(search,EM_SETCUEBANNER,TRUE,LPARAM(tr(L"搜索使用说明")));
   SendMessageW(search,EM_SETLIMITTEXT,100,0);
   appearance::dialog(w);fonts();
   MONITORINFO monitor{sizeof(monitor)};
@@ -198,6 +206,6 @@ inline INT_PTR CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
 }
 inline void show(HWND owner){
  Dialog d;
- check(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(113),owner,proc,LPARAM(&d))!=-1,L"无法打开使用说明。");
+ check(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(113),owner,proc,LPARAM(&d))!=-1,tr(L"无法打开使用说明。"));
 }
 }

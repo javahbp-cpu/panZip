@@ -129,6 +129,7 @@ inline LRESULT CALLBACK dialogProc(HWND w,UINT m,WPARAM a,LPARAM b,UINT_PTR,DWOR
  return DefSubclassProc(w,m,a,b);
 }
 inline void dialog(HWND w){
+ i18n::localizeDialog(w);
  SetWindowSubclass(w,dialogProc,1,0);
  if(dark)apply(w);
 }

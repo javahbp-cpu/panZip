@@ -11,7 +11,7 @@ DWORD read(LPCWSTR name){
  return RegGetValueW(HKEY_CURRENT_USER,menu::settings,name,RRF_RT_REG_DWORD,nullptr,&value,&len)==ERROR_SUCCESS?value:0;
 }
 void write(LPCWSTR name,DWORD value){
- check(RegSetKeyValueW(HKEY_CURRENT_USER,menu::settings,name,REG_DWORD,&value,sizeof(value))==ERROR_SUCCESS,L"无法保存设置。");
+ check(RegSetKeyValueW(HKEY_CURRENT_USER,menu::settings,name,REG_DWORD,&value,sizeof(value))==ERROR_SUCCESS,tr(L"无法保存设置。"));
 }
 bool shown(int id){
  for(int i=0;i<int(size(optionalTools));++i)if(optionalTools[i]==id)return !(hidden&(1u<<i));
@@ -39,11 +39,11 @@ void remember(const P& path){
 }
 void clear(){
  error_code ec;fs::remove(file(),ec);recent.clear();
- check(!ec,L"无法清除最近记录，请检查文件是否正被占用。");
+ check(!ec,tr(L"无法清除最近记录，请检查文件是否正被占用。"));
 }
 void fillRecent(HMENU menu){
  bool enabled=read(recordKey);recent.clear();
- try{recent=recentPaths();}catch(...){AppendMenuW(menu,MF_GRAYED,0,L"记录不可读，请清除后重试");}
+ try{recent=recentPaths();}catch(...){AppendMenuW(menu,MF_GRAYED,0,tr(L"记录不可读，请清除后重试"));}
  for(size_t i=0;i<recent.size();++i){
   S path=nameSafety::visible(recent[i].native()),label;
   if(path.size()>76)path=path.substr(0,16)+L"…"+path.substr(path.size()-56);
@@ -51,8 +51,8 @@ void fillRecent(HMENU menu){
   AppendMenuW(menu,MF_STRING,RecentBase+i,label.c_str());
  }
  if(!recent.empty())AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
- AppendMenuW(menu,MF_STRING|(enabled?MF_CHECKED:0),Record,L"记住最近打开的压缩包");
- AppendMenuW(menu,MF_STRING,Clear,L"清空记录");
+ AppendMenuW(menu,MF_STRING|(enabled?MF_CHECKED:0),Record,tr(L"记住最近打开的压缩包"));
+ AppendMenuW(menu,MF_STRING,Clear,tr(L"清空记录"));
 }
 void fillToolbar(HMENU menu){
  for(int i=0;i<int(size(optionalTools));++i){
@@ -60,6 +60,6 @@ void fillToolbar(HMENU menu){
   AppendMenuW(menu,MF_STRING|(shown(id)?MF_CHECKED:0),HideBase+i,label.c_str());
  }
  AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
- AppendMenuW(menu,MF_STRING,Restore,L"恢复默认工具栏");
+ AppendMenuW(menu,MF_STRING,Restore,tr(L"恢复默认工具栏"));
 }
 }

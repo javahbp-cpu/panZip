@@ -25,7 +25,7 @@ bool syncEnabled(const P& dir,const P& source,string_view dll,ShellEvent event){
   auto oldApp=prev/(legacyFolder(prev)?L"FengZip.exe":L"panZip.exe");
   if(fs::exists(oldApp)&&updates::fileVersion(oldApp)>version)return false;
  }
- check(updates::fileVersion(source)==version,L"主程序版本不匹配。");
+ check(updates::fileVersion(source)==version,tr(L"主程序版本不匹配。"));
  auto old=legacy(source);
  install(dir,source,dll,prev);
  removeLegacy(old);

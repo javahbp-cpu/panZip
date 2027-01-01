@@ -47,7 +47,7 @@ inline P resolve(const P& file,unsigned* count=nullptr){
  unsigned expected=1;
  for(auto n:found){if(n!=expected)break;++expected;}
  if(found.empty()||expected<=max(requested.number,*found.rbegin()))
-  throw S(L"缺少分卷 ")+part.name(expected)+L"\n请把所有分卷放在同一个文件夹再试。";
+  throw S(tr(L"缺少分卷 "))+part.name(expected)+tr(L"\n请把所有分卷放在同一个文件夹再试。");
  if(count)*count=unsigned(found.size());
  return start;
 }

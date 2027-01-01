@@ -61,7 +61,8 @@ public:
   std::copy_n(presets.data[index].title,std::size(label),label);
  }
  HRESULT STDMETHODCALLTYPE GetTitle(IShellItemArray*,LPWSTR* out) override{
-  auto hr=out?SHStrDupW(command>=Count?label:items[id].title,out):E_POINTER;
+  // Explorer 可以长期缓存 DLL。每次重新取标题时都读取最新语言设置。
+  auto hr=out?SHStrDupW(command>=Count?label:title(id,i18n::resolve(i18n::preference())),out):E_POINTER;
   if(id==Root&&SUCCEEDED(hr))menuTrace::mark(menuTrace::Title);
   return hr;
  }

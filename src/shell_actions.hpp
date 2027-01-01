@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <algorithm>
 #include <array>
+#include "language.hpp"
 
 namespace menu {
 inline constexpr GUID clsid={0x2A103E05,0xFC47,0x4BF1,{0x84,0x07,0xA8,0xFB,0x47,0xD0,0x8B,0xC9}};
@@ -16,12 +17,10 @@ inline bool zipDropEnabled(){
  return RegGetValueW(HKEY_CURRENT_USER,zipDropKey,nullptr,RRF_RT_REG_SZ,nullptr,value,&bytes)==ERROR_SUCCESS&&
         bytes==sizeof(value)&&!_wcsicmp(value,classId);
 }
-struct Item{const wchar_t* title;const wchar_t* arg;};
+struct Item{const wchar_t* arg;};
 inline constexpr Item items[]={
- {L"panZip",L""},{L"打开压缩包",L"/view"},{L"解压到当前文件夹",L"/here"},
- {L"解压到同名文件夹",L"/folder"},{L"智能解压",L"/unpack"},
- {L"添加到压缩包…",L"/pack"},{L"压缩为 ZIP",L"/zip"},{L"压缩为 7Z",L"/7z"},{L"加密压缩…",L"/secure"},
- {L"压缩为 TAR.GZ",L"/targz"},{L"分别压缩…",L"/separate"},{L"自定义菜单…",L"/customize"}
+ {L""},{L"/view"},{L"/here"},{L"/folder"},{L"/unpack"},{L"/pack"},{L"/zip"},{L"/7z"},
+ {L"/secure"},{L"/targz"},{L"/separate"},{L"/customize"}
 };
 static_assert(std::size(items)==Count);
 // 固定命令编号，最高位表示隐藏。顺序和可见性一次写入当前用户配置。
@@ -51,6 +50,7 @@ inline bool writeOrder(const Order& order){
  return valid(order)&&RegSetKeyValueW(HKEY_CURRENT_USER,settings,orderKey,REG_BINARY,order.data(),sizeof(order))==ERROR_SUCCESS;
 }
 } // namespace menu
+#include "locale/shell.hpp"
 #include "menu_presets.hpp"
 namespace menu {
 // 只识别明确的分卷后缀，避免把报表.202 等普通文件当成压缩包。

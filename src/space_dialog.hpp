@@ -4,7 +4,7 @@ enum {Summary=2600,Rows,Action};
 inline void populate(HWND w,const Report& report){
  auto list=GetDlgItem(w,Rows);
  SetDlgItemTextW(w,Summary,report.summary().c_str());
- SetDlgItemTextW(w,Action,report.duplicates?L"每组只解压一份…":report.all?L"按文件夹查看":L"查看所有文件");
+ SetDlgItemTextW(w,Action,report.duplicates?tr(L"每组只解压一份…"):report.all?tr(L"按文件夹查看"):tr(L"查看所有文件"));
  EnableWindow(GetDlgItem(w,Action),!report.duplicates||report.groups);
  ListView_SetItemCountEx(list,0,0);ListView_SetItemCountEx(list,int(report.view().size()),0);
  if(!report.view().empty())ListView_SetItemState(list,0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
@@ -16,11 +16,11 @@ inline INT_PTR CALLBACK dialog(HWND w,UINT msg,WPARAM a,LPARAM b){
   if(msg==WM_INITDIALOG){
    SetWindowLongPtrW(w,DWLP_USER,b);r=reinterpret_cast<Report*>(b);
    appearance::dialog(w);
-   if(r->duplicates)SetWindowTextW(w,L"重复文件  -  panZip");
+   if(r->duplicates)SetWindowTextW(w,tr(L"重复文件  -  panZip"));
    auto list=GetDlgItem(w,Rows);appearance::listColors(list);
    ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
    int i=0;
-   for(auto name:{r->duplicates?L"相同内容":L"空间占比",L"包内路径",L"原始大小",r->duplicates?L"提取建议":L"文件数"}){
+   for(auto name:{r->duplicates?tr(L"相同内容"):tr(L"空间占比"),tr(L"包内路径"),tr(L"原始大小"),r->duplicates?tr(L"提取建议"):tr(L"文件数")}){
     LVCOLUMNW c{};c.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;c.pszText=const_cast<LPWSTR>(name);
     c.fmt=i>1?LVCFMT_RIGHT:LVCFMT_LEFT;c.cx=px(90);ListView_InsertColumn(list,i,&c);i++;
    }
@@ -49,12 +49,12 @@ inline INT_PTR CALLBACK dialog(HWND w,UINT msg,WPARAM a,LPARAM b){
     if(!(item.mask&LVIF_TEXT)||size_t(item.iItem)>=r->view().size())return FALSE;
     auto& row=r->view()[item.iItem];auto& entry=r->archive->files.at(row.id);S value;
     switch(item.iSubItem){
-     case 0:if(r->duplicates)value=L"第 "+to_wstring(row.group)+L" 组";
+     case 0:if(r->duplicates)value=tr(L"第 ")+to_wstring(row.group)+tr(L" 组");
       else{wchar_t label[24];swprintf(label,size(label),L"%.1f%%",r->total?100.*row.bytes/r->total:0);value=label;}break;
      case 1:value=row.prefix?nameSafety::visible(entry.name.substr(0,row.prefix)+L"\\"):
         nameSafety::rowLabel(entry.name,false,row.id,entry.nameClash,true);break;
      case 2:value=sizeText(row.bytes);break;
-     case 3:value=r->duplicates?(item.iItem==0||r->rows[item.iItem-1].group!=row.group?L"保留":L"跳过"):to_wstring(row.count);break;
+     case 3:value=r->duplicates?(item.iItem==0||r->rows[item.iItem-1].group!=row.group?tr(L"保留"):tr(L"跳过")):to_wstring(row.count);break;
     }
     lstrcpynW(item.pszText,value.c_str(),item.cchTextMax);return TRUE;
    }
@@ -74,7 +74,7 @@ inline INT_PTR CALLBACK dialog(HWND w,UINT msg,WPARAM a,LPARAM b){
 }
 inline void show(Report& report){
  auto result=DialogBoxParamW(appInst,MAKEINTRESOURCEW(159),win,dialog,(LPARAM)&report);
- check(result!=-1,L"无法打开分析窗口。");
+ check(result!=-1,tr(L"无法打开分析窗口。"));
  if(current!=report.archive||busy)return;
  if(result>=100){
   auto& row=report.view().at(result-100);

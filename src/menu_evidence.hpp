@@ -261,8 +261,11 @@ S logText(const string& data){
 }
 S openLog(HWND owner){
  wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=owner;of.lpstrFile=path;of.nMaxFile=32768;
- of.lpstrTitle=L"选择火绒安全日志（导出本页日志）";
- of.lpstrFilter=L"安全日志\0*.csv;*.txt;*.tsv;*.log\0所有文件\0*.*\0";
+ of.lpstrTitle=tr(L"选择火绒安全日志（导出本页日志）");
+ S filter;
+ auto add=[&](LPCWSTR label,LPCWSTR pattern){filter+=label;filter+=L'\0';filter+=pattern;filter+=L'\0';};
+ add(tr(L"安全日志"),L"*.csv;*.txt;*.tsv;*.log");
+ add(tr(L"所有文件"),L"*.*");of.lpstrFilter=filter.c_str();
  of.Flags=OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR|OFN_DONTADDTORECENT;
  if(!GetOpenFileNameW(&of))return {};
  ifstream f(P(path),ios::binary|ios::ate);

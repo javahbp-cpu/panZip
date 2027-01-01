@@ -33,10 +33,10 @@ Suggestion suggest(const vector<P>& files,bool secure){
   text&=wstring_view(L"|.txt|.log|.csv|.sql|.xml|.json|.md|.java|.js|.cpp|.go|.py|").find(token)!=S::npos;
   script&=token==L"|.sh|";
  }
- if(media)return {{L".zip",0},L"推荐 ZIP 仅打包，节省时间"};
- if(text)return {{L".7z",5},L"推荐 7Z 标准压缩，文本更小"};
- if(script&&!secure)return {{L".tar.gz",3},L"推荐 TAR.GZ，方便在 Linux 上使用"};
- return {{},L"推荐 ZIP 快速压缩，方便分享"};
+ if(media)return {{L".zip",0},tr(L"推荐 ZIP 仅打包，节省时间")};
+ if(text)return {{L".7z",5},tr(L"推荐 7Z 标准压缩，文本更小")};
+ if(script&&!secure)return {{L".tar.gz",3},tr(L"推荐 TAR.GZ，方便在 Linux 上使用")};
+ return {{},tr(L"推荐 ZIP 快速压缩，方便分享")};
 }
 inline S stem(const P& path){
  S name=fs::is_directory(path)?path.filename().wstring():path.stem().wstring();
@@ -98,7 +98,7 @@ struct Dialog{
    MapDialogRect(w,&area);
    SetWindowPos(control(id),nullptr,area.left,area.top,0,0,SWP_NOZORDER|SWP_NOSIZE);
   }
-  SetDlgItemTextW(w,More,expanded?L"密码与分卷  ▴":L"密码与分卷  ▾");
+  SetDlgItemTextW(w,More,expanded?tr(L"密码与分卷  ▴"):tr(L"密码与分卷  ▾"));
  }
  unsigned level(){
   int i=selection(Level);
@@ -118,18 +118,18 @@ struct Dialog{
   if(levelsReady&&hadStore==store&&hadLevel==custom)return;
   unsigned desired=level();
   SendDlgItemMessageW(w,Level,CB_RESETCONTENT,0,0);
-  const wchar_t* labels[]={L"仅打包",L"最快",L"快速",L"标准",L"高压缩",L"极限"};
+  const wchar_t* labels[]={tr(L"仅打包"),tr(L"最快"),tr(L"快速"),tr(L"标准"),tr(L"高压缩"),tr(L"极限")};
   for(size_t i=0;i<size(levels);i++){
    if((!store&&!levels[i])||(!custom&&levels[i]!=3))continue;
-   int n=int(SendDlgItemMessageW(w,Level,CB_ADDSTRING,0,(LPARAM)(custom?labels[i]:L"格式默认")));
+   int n=int(SendDlgItemMessageW(w,Level,CB_ADDSTRING,0,(LPARAM)(custom?labels[i]:tr(L"格式默认"))));
    SendDlgItemMessageW(w,Level,CB_SETITEMDATA,n,levels[i]);
   }
   levelsReady=true;hadStore=store;hadLevel=custom;
   setLevel(desired);
  }
  S estimateHint(DWORD volume,bool each){
-  if(!volume)return L"可自填，纯数字按 MiB 算";
-  if(volume==MAXDWORD)return L"请填正整数，如 25 MB";
+  if(!volume)return tr(L"可自填，纯数字按 MiB 算");
+  if(volume==MAXDWORD)return tr(L"请填正整数，如 25 MB");
   if(!estimate){
    estimate=make_shared<VolumeEstimate>();
    // 同一批文件只统计一次。切换大小或分别压缩时直接按已有结果重新计算。
@@ -143,11 +143,11 @@ struct Dialog{
     });
    }catch(...){estimate->ready=true;}
   }
-  if(!estimate->ready)return L"正在估算卷数…";
-  if(estimate->sizes.empty())return L"暂时无法估算卷数";
+  if(!estimate->ready)return tr(L"正在估算卷数…");
+  if(estimate->sizes.empty())return tr(L"暂时无法估算卷数");
   PackOptions options;options.setVolume(volume);
   auto n=estimate->count(options.volumeBytes(),each);
-  return L"按原始大小约 "+to_wstring(n)+L" 卷";
+  return tr(L"按原始大小约 ")+to_wstring(n)+tr(L" 卷");
  }
  void refresh(){
   bool split=canSplit(),encrypt=checked(Encrypt);
@@ -159,7 +159,7 @@ struct Dialog{
    auto sample=stem(files.front());
    size_t limit=plan.stamp.empty()?22:10;
    if(sample.size()>limit)sample=sample.substr(0,limit-IS_HIGH_SURROGATE(sample[limit-1]))+L"…";
-   auto msg=L"生成 "+to_wstring(files.size())+L" 个包，例如 "+sample+plan.stamp+suffix();
+   auto msg=tr(L"生成 ")+to_wstring(files.size())+tr(L" 个包，例如 ")+sample+plan.stamp+suffix();
    SetDlgItemTextW(w,Preview,msg.c_str());
   }
   SetDlgItemTextW(w,DateHint,plan.stamp.c_str());
@@ -169,24 +169,24 @@ struct Dialog{
   bool canComment=(suffix()==L".zip"||suffix()==L".zipx")&&!encrypt&&!volumeSet;
   bool noteConflict=!comment.value.empty()&&!canComment;
   EnableWindow(control(Comment),canComment||noteConflict);
-  SetDlgItemTextW(w,Comment,comment.value.empty()?L"添加注释…":L"已加注释…");
+  SetDlgItemTextW(w,Comment,comment.value.empty()?tr(L"添加注释…"):tr(L"已加注释…"));
   EnableWindow(control(Level),adjustable());
   EnableWindow(control(Encrypt),!secure&&(split||encrypt));
   EnableWindow(control(Volume),split||volumeSet);
-  SetDlgItemTextW(w,VolumeHint,split?estimateHint(volume,each).c_str():L"仅 ZIP 和 7Z 可分卷");
+  SetDlgItemTextW(w,VolumeHint,split?estimateHint(volume,each).c_str():tr(L"仅 ZIP 和 7Z 可分卷"));
   EnableWindow(control(More),split||conflict||expanded);
   EnableWindow(control(IDOK),!conflict&&!noteConflict&&volume!=MAXDWORD);
   if(conflict&&!expanded){expanded=true;layout();}
   for(int id=1100;id<=1104;id++)EnableWindow(control(id),encrypt&&split);
   EnableWindow(control(Remember),suffix()!=L".exe");
-  S summary=split?(encrypt?(suffix()==L".zip"?L"ZIP · AES-256":L"7Z · 加密文件名"):L"不加密"):L"仅 ZIP 和 7Z 支持";
-  if(split)summary+=!volume?L"   ·   不分卷":volume==MAXDWORD?L"   ·   请检查分卷大小":L"   ·   "+volumeLabel(volume)+L" / 卷";
-  if(conflict)summary=L"请改用 ZIP 或 7Z，或清除加密和分卷";
-  if(noteConflict)summary=L"请选「本次不加」，或用未加密的单卷 ZIP / ZIPX";
+  S summary=split?(encrypt?(suffix()==L".zip"?L"ZIP · AES-256":tr(L"7Z · 加密文件名")):tr(L"不加密")):tr(L"仅 ZIP 和 7Z 支持");
+  if(split)summary+=!volume?tr(L"   ·   不分卷"):volume==MAXDWORD?tr(L"   ·   请检查分卷大小"):L"   ·   "+volumeLabel(volume)+tr(L" / 卷");
+  if(conflict)summary=tr(L"请改用 ZIP 或 7Z，或清除加密和分卷");
+  if(noteConflict)summary=tr(L"请选「本次不加」，或用未加密的单卷 ZIP / ZIPX");
   SetDlgItemTextW(w,Summary,summary.c_str());
   auto& choice=suggestion.choice;
   bool matched=choice.suffix==suffix()&&choice.level==level();
-  SetDlgItemTextW(w,Recommend,matched?L"已采用":L"采用推荐");
+  SetDlgItemTextW(w,Recommend,matched?tr(L"已采用"):tr(L"采用推荐"));
   EnableWindow(control(Recommend),!matched);
  }
  void formatChanged(){
@@ -210,12 +210,12 @@ struct Dialog{
  }
  void init(HWND window){
   w=window;auto& first=files.front();
-  S title=L"新建压缩包  -  "+(files.size()==1?first.filename().wstring():to_wstring(files.size())+L" 个项目");
+  S title=tr(L"新建压缩包  -  ")+(files.size()==1?first.filename().wstring():to_wstring(files.size())+tr(L" 个项目"));
   SetWindowTextW(w,title.c_str());
   S base=files.size()>1?first.parent_path().filename().wstring():stem(first);
   if(!safePath(base))base=L"Archive";
   SetDlgItemTextW(w,Name,fitName(base,L".zip").c_str());SetDlgItemTextW(w,Folder,first.parent_path().c_str());
-  for(auto& f:formats())SendDlgItemMessageW(w,Format,CB_ADDSTRING,0,(LPARAM)f.label);
+  for(auto& f:formats())SendDlgItemMessageW(w,Format,CB_ADDSTRING,0,(LPARAM)tr(f.label));
   for(int id:{int(Format),int(Level),int(Volume),1100})SendDlgItemMessageW(w,id,CB_SETITEMHEIGHT,WPARAM(-1),px(22));
   for(int id:{int(Name),int(Folder),1101,1103})
    SendDlgItemMessageW(w,id,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(5),px(5)));
@@ -241,29 +241,29 @@ struct Dialog{
   typedName();
   auto name=field(control(Name));
   bool each=checked(Separate);
-  check(each||(safePath(name)&&name.find(L'\\')==S::npos),L"请填写有效的压缩包文件名。");
+  check(each||(safePath(name)&&name.find(L'\\')==S::npos),tr(L"请填写有效的压缩包文件名。"));
   P dir=field(control(Folder));
-  check(dir.is_absolute()&&fs::is_directory(dir),L"请选择已有的保存目录。");
+  check(dir.is_absolute()&&fs::is_directory(dir),tr(L"请选择已有的保存目录。"));
   auto ext=suffix();
   if(singleOnly(ext))check((each||files.size()==1)&&all_of(files.begin(),files.end(),[](auto& p){return fs::is_regular_file(p);}),
-                         L"这种格式只能压缩单个文件。压缩文件夹请选择 TAR.GZ、TAR.BZ2 或 TAR.XZ。");
+                         tr(L"这种格式只能压缩单个文件。压缩文件夹请选择 TAR.GZ、TAR.BZ2 或 TAR.XZ。"));
   auto volume=parseVolume(field(control(Volume)));
-  check(volume!=MAXDWORD,volumeError);
+  check(volume!=MAXDWORD,tr(volumeError));
   bool encrypt=checked(Encrypt);
-  check(canSplit()||(!encrypt&&!volume),L"请改用 ZIP 或 7Z，或先取消加密并清空分卷大小。");
+  check(canSplit()||(!encrypt&&!volume),tr(L"请改用 ZIP 或 7Z，或先取消加密并清空分卷大小。"));
   check(comment.value.empty()||((ext==L".zip"||ext==L".zipx")&&!encrypt&&!volume),
-        L"注释仅适用于未加密、不分卷的 ZIP 或 ZIPX。");
+        tr(L"注释仅适用于未加密、不分卷的 ZIP 或 ZIPX。"));
   Key key;
   if(encrypt){
    key=make_shared<Secret>();key->value=field(control(1101));Secret again;again.value=field(control(1103));
-   check(!key->value.empty()&&key->value==again.value,L"请输入密码，并确认两次输入一致。");
-   if(ext==L".zip")check(all_of(key->value.begin(),key->value.end(),[](wchar_t c){return c>=32&&c<=126;}),L"ZIP 密码仅支持可打印的 ASCII 字符。中文密码请改用 7Z。");
+   check(!key->value.empty()&&key->value==again.value,tr(L"请输入密码，并确认两次输入一致。"));
+   if(ext==L".zip")check(all_of(key->value.begin(),key->value.end(),[](wchar_t c){return c>=32&&c<=126;}),tr(L"ZIP 密码仅支持可打印的 ASCII 字符。中文密码请改用 7Z。"));
   }
-  if(ext==L".exe"&&MessageBoxW(w,L"创建可执行的自解压文件？请仅打包可信内容。",L"自解压",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+  if(ext==L".exe"&&MessageBoxW(w,tr(L"创建可执行的自解压文件？请仅打包可信内容。"),tr(L"自解压"),MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
   unsigned level=this->level();
-  if(!level&&!canSplit())throw S(L"仅打包适用于 ZIP 和 7Z，请选择其他压缩等级。");
+  if(!level&&!canSplit())throw S(tr(L"仅打包适用于 ZIP 和 7Z，请选择其他压缩等级。"));
   P dest=dir/(each?P(L"Archive"+ext):saveName(name,formats(),selection(Format)+1,false));
-  check(lower(archiveSuffix(dest))==ext,L"文件名和压缩格式不一致，请更换文件名。");
+  check(lower(archiveSuffix(dest))==ext,tr(L"文件名和压缩格式不一致，请更换文件名。"));
   plan={dest,{level,0,comment.value,checked(Verify)},key,each,plan.stamp};
   plan.options.setVolume(volume);
   if(ext!=L".exe")remember({ext,level},checked(Remember));
@@ -273,7 +273,7 @@ struct Dialog{
   if(id==IDCANCEL){EndDialog(w,0);return;}
   if(id==IDOK){if(IsWindowEnabled(control(IDOK)))accept();return;}
   if(id==Browse){
-   auto folder=pickFolder(L"选择保存目录",field(control(Folder)),w);
+   auto folder=pickFolder(tr(L"选择保存目录"),field(control(Folder)),w);
    if(!folder.empty())SetDlgItemTextW(w,Folder,folder.c_str());
   }else if(id==Name&&event==EN_KILLFOCUS)typedName();
   else if(id==Format&&event==CBN_SELCHANGE)formatChanged();
@@ -281,7 +281,7 @@ struct Dialog{
   else if(id==DateTime){plan.stamp=checked(DateTime)?dateSuffix():S{};refresh();}
   else if(id==Comment){
    auto rc=DialogBoxParamW(appInst,MAKEINTRESOURCEW(138),w,CommentDialog::proc,(LPARAM)&comment);
-   check(rc!=-1,L"无法打开注释窗口。");refresh();
+   check(rc!=-1,tr(L"无法打开注释窗口。"));refresh();
   }
   else if(id==Encrypt){refresh();if(checked(Encrypt))SetFocus(control(1101));}
   else if(id==Volume&&(event==CBN_SELCHANGE||event==CBN_EDITCHANGE)){

@@ -1,0 +1,47 @@
+【Premiers pas】
+Ouvrir une archive
+Déposez l’archive dans la fenêtre ou appuyez sur Ctrl + O. Double-cliquez sur un dossier pour l’ouvrir. Alt + ↑ remonte d’un niveau et Alt + ← revient à l’écran précédent.
+
+Rechercher et prévisualiser
+Ctrl + F recherche dans toute l’archive. Ctrl + Shift + F lance une recherche dans plusieurs archives. Sélectionnez une image ou un fichier texte et appuyez sur F4 pour l’afficher. F5 vérifie l’intégrité de l’archive.
+
+【Extraction】
+Extraire quelques fichiers
+Sélectionnez les fichiers et appuyez sur Ctrl + C, puis sur Ctrl + V dans le dossier de destination de l’Explorateur. Gardez panZip ouvert jusqu’à la fin de la copie.
+
+Tout extraire
+Appuyez sur Ctrl + E et choisissez la destination. Toute l’archive sera extraite, même si la recherche n’affiche qu’un résultat. Si deux fichiers ont le même nom, vous pouvez conserver les deux. Le nouveau fichier recevra un numéro.
+
+Annuler une extraction
+Appuyez sur Ctrl + Z et vérifiez la destination. Les fichiers créés lors de l’extraction et restés intacts seront définitivement supprimés. L’archive d’origine placée dans la Corbeille ne sera pas restaurée.
+
+【Compression】
+Créer une archive
+Appuyez sur Ctrl + N, sélectionnez les fichiers, puis choisissez le format et la destination. Pour obtenir une archive par élément, choisissez de les compresser séparément.
+
+Fractionner une archive
+Choisissez ZIP ou 7Z et indiquez la taille de chaque volume, par exemple 100 MB ou 1 GiB. Envoyez tous les volumes ensemble. Pour les extraire, placez-les dans le même dossier et ouvrez le premier.
+
+Ajouter des fichiers
+Copiez les fichiers dans l’Explorateur. Ouvrez le dossier voulu dans une archive ZIP, ZIPX ou 7Z modifiable et appuyez sur Ctrl + V. Après confirmation, panZip conserve l’original dans un fichier .bak.
+
+【Mots de passe】
+Masquer les noms de fichiers
+Choisissez 7Z pour le chiffrement et saisissez deux fois le mot de passe. Les noms restent visibles dans une archive ZIP chiffrée.
+
+Enregistrer un mot de passe
+Seuls les mots de passe que vous enregistrez sont conservés dans le Gestionnaire d’informations d’identification Windows. D’autres applications du même compte peuvent y avoir accès.
+
+【Tâches】
+Extraire plusieurs archives
+Appuyez sur Ctrl + J, ajoutez les archives, choisissez la destination et démarrez. Si une extraction échoue, la suivante commence. Vous pouvez relancer uniquement les tâches en échec.
+
+Reprendre l’extraction d’un ZIP
+Pour un ZIP compatible, laissez l’archive et le dossier .partial à leur emplacement. Ajoutez à nouveau le même ZIP, activez la reprise et choisissez la même destination. panZip vérifie les fichiers déjà écrits. Cette fonction ne s’applique pas aux archives 7Z et RAR.
+
+【Réglages】
+Langue et barre d’outils
+Dans le menu Outils, choisissez une langue ou celle de Windows. Cliquez avec le bouton droit sur la barre d’outils pour masquer les boutons peu utilisés.
+
+Menu de l’Explorateur
+Sous Windows 11, sélectionnez une archive et appuyez sur Shift + F10. Si panZip n’apparaît pas, vérifiez les réglages du menu de l’Explorateur dans Outils. Pour déposer des fichiers sur une icône ZIP, définissez d’abord panZip comme application par défaut pour les ZIP, puis activez le dépôt dans ces réglages.

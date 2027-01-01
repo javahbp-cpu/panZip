@@ -87,6 +87,15 @@ void testShell(const P& root){
   integration::install(app,self,dll);integration::install(app,self,dll);
   integration::removeLegacy(old);
   check(integration::legacy(self).empty()&&integration::registered(app)&&integration::get(integration::verb,L"MultiSelectModel")==L"Player",L"registered");
+  auto before=i18n::active.exchange(i18n::Language::Simplified);
+  integration::switchSingle(app,true);
+  i18n::active=i18n::Language::English;
+  check(integration::menuState(app)==integration::MenuState::Repair&&
+        integration::singleValid(integration::singleKeys[0],app/L"panZip.exe",true),L"old menu language recognized");
+  integration::install(app,self,dll);
+  check(integration::menuState(app)==integration::MenuState::Single&&
+        integration::get(integration::singleKeys[0]+L"\\shell\\01",L"MUIVerb")==L"Open archive",L"localize compatible menu");
+  integration::switchSingle(app,false);i18n::active=before;
  }
  for(auto version:{"1.3.0","1.4.0","1.5.0","1.6.0","1.7.0"}){
   TestRegistry test;
@@ -153,10 +162,19 @@ void testShell(const P& root){
  PWSTR icon=nullptr;check(SUCCEEDED(cmd->GetIcon(plain,&icon))&&S(icon)==(app/L"panZip.exe").wstring()+L",0",L"icon");CoTaskMemFree(icon);
  {
  TestRegistry menuTest;
+ check(i18n::save(i18n::current()),L"isolated shell language");
  IEnumExplorerCommand* commands=nullptr;check(SUCCEEDED(cmd->EnumSubCommands(&commands)),L"enum");
  for(auto i:menu::defaults()){
   IExplorerCommand* item=nullptr;check(commands->Next(1,&item,nullptr)==S_OK,L"next");
-  PWSTR title=nullptr;check(SUCCEEDED(item->GetTitle(only,&title))&&S(title)==menu::items[i].title,L"title");CoTaskMemFree(title);
+  for(DWORD n=0;n<=DWORD(i18n::Language::Russian);++n){
+   auto language=i18n::Language(n);
+   check(i18n::save(language),L"switch language");
+   PWSTR title=nullptr;
+   check(SUCCEEDED(item->GetTitle(only,&title))&&title&&*title&&
+         S(title)==menu::title(i,i18n::resolve(language)),L"live menu language");
+   CoTaskMemFree(title);
+  }
+  check(i18n::save(i18n::current())&&menu::parse(menu::items[i].arg)==i,L"stable shell verbs");
   EXPCMDSTATE state;
   bool quick=i==menu::Zip||i==menu::Seven||i==menu::TarGz||i==menu::Separate;
   check(SUCCEEDED(item->GetState(only,TRUE,&state))&&state==(quick?ECS_HIDDEN:ECS_ENABLED),L"single archive");
@@ -177,7 +195,7 @@ void testShell(const P& root){
  check(menu::writeOrder(order)&&SUCCEEDED(cmd->EnumSubCommands(&commands)),L"menu reorder");
  for(auto value:order)if(!(value&menu::hidden)){
   IExplorerCommand* item=nullptr;check(commands->Next(1,&item,nullptr)==S_OK,L"visible item");
-  PWSTR title=nullptr;check(SUCCEEDED(item->GetTitle(plain,&title))&&S(title)==menu::items[value].title,L"custom order");CoTaskMemFree(title);item->Release();
+  PWSTR title=nullptr;check(SUCCEEDED(item->GetTitle(plain,&title))&&S(title)==menu::title(value),L"custom order");CoTaskMemFree(title);item->Release();
  }
  IExplorerCommand* end=nullptr;check(commands->Next(1,&end,nullptr)==S_FALSE,L"hidden item");
  commands->Release();
@@ -202,7 +220,7 @@ void testShell(const P& root){
         first->GetState(plain,TRUE,&state)==S_OK&&state==ECS_ENABLED,L"pack preset");
   CoTaskMemFree(title);first->Release();clone->Release();
   check(commands->Skip(1)==S_OK&&commands->Next(1,&first,nullptr)==S_OK&&
-        SUCCEEDED(first->GetTitle(only,&title))&&S(title)==menu::items[order.front()].title,L"preset skip");
+        SUCCEEDED(first->GetTitle(only,&title))&&S(title)==menu::title(order.front()),L"preset skip");
   CoTaskMemFree(title);first->Release();commands->Release();
   cout<<"Shell custom commands, archive filtering and stable enumeration PASS"<<endl;
  }

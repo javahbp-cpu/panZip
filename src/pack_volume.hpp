@@ -3,7 +3,7 @@ namespace packing {
 constexpr wchar_t noVolumes[]=L"不分卷";
 constexpr wchar_t volumeError[]=L"请填写正整数和单位，例如 25 MB、1 GB 或 100 MiB。纯数字按 MiB 计算，留空不分卷。";
 inline DWORD parseVolume(S text){
- if(text.empty()||text==noVolumes)return 0;
+ if(text.empty()||text==noVolumes||text==tr(noVolumes))return 0;
  size_t i=0;
  while(i<text.size()&&text[i]==L' ')++i;
  auto start=i;
@@ -23,7 +23,7 @@ inline DWORD parseVolume(S text){
  return menu::validVolume(amount)?amount:MAXDWORD;
 }
 inline S volumeLabel(DWORD value){
- if(!value)return noVolumes;
+ if(!value)return tr(noVolumes);
  bool decimal=(value&menu::decimalMB)!=0;
  auto amount=value&~menu::decimalMB;
  auto scale=decimal?1000u:1024u;
@@ -31,11 +31,11 @@ inline S volumeLabel(DWORD value){
  return to_wstring(amount)+(decimal?L" MB":L" MiB");
 }
 inline void volumeChoices(HWND combo,DWORD value=0){
- for(auto label:{L"不分卷",L"25 MB",L"100 MB",L"500 MB",L"1 GB",L"2 GB",L"4 GB"})
+ for(auto label:{tr(L"不分卷"),L"25 MB",L"100 MB",L"500 MB",L"1 GB",L"2 GB",L"4 GB"})
   SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)label);
  SendMessageW(combo,CB_LIMITTEXT,24,0);
  if(value)SetWindowTextW(combo,volumeLabel(value).c_str());
- else SendMessageW(combo,CB_SETCUEBANNER,0,(LPARAM)noVolumes);
+ else SendMessageW(combo,CB_SETCUEBANNER,0,(LPARAM)tr(noVolumes));
 }
 constexpr UINT estimateReady=WM_APP+96;
 struct VolumeEstimate{

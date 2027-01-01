@@ -21,6 +21,7 @@
 #include <functional>
 #include "libdeflate.h"
 #include "shell_actions.hpp"
+#include "localization.hpp"
 #include "parallel.hpp"
 #include "archive_limits.hpp"
 // Windows 已链接 ZIP 的 CRC32 实现，给流式解码也复用它的硬件加速。

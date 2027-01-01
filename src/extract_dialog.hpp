@@ -17,13 +17,13 @@ inline INT_PTR CALLBACK conflictProc(HWND w,UINT msg,WPARAM a,LPARAM b){
   auto& c=*(const Conflict*)b;
   SetDlgItemTextW(w,Name,nameSafety::label(c.path.native(),c.directory,true).c_str());
   if(c.canReplace){
-   SetDlgItemTextW(w,Title,L"如选替换，原件会留在同一目录，后缀为 .panZip.bak");
+   SetDlgItemTextW(w,Title,tr(L"如选替换，原件会留在同一目录，后缀为 .panZip.bak"));
    SetDlgItemTextW(w,OldInfo,description(c.existing).c_str());
    SetDlgItemTextW(w,NewInfo,description(c.incoming).c_str());
   }else{
-   SetDlgItemTextW(w,Title,L"已有同名项目");
+   SetDlgItemTextW(w,Title,tr(L"已有同名项目"));
    for(int id:{OldLabel,NewLabel,NewInfo,ReplaceButton})ShowWindow(GetDlgItem(w,id),SW_HIDE);
-   SetDlgItemTextW(w,OldInfo,L"保留两份会给新项目自动编号。");
+   SetDlgItemTextW(w,OldInfo,tr(L"保留两份会给新项目自动编号。"));
   }
   return TRUE;
  }
@@ -77,7 +77,7 @@ inline P alternateDisk(const P& file,U total){
 // 复用系统目录选择器。只列出计划的顶层结果，路径最终以磁盘上的重名处理为准。
 inline S summary(const Archive& a,const vector<int>& selected,P* alternate=nullptr){
  if(alternate)alternate->clear();
- if(a.locked)return L"文件名已加密，输入密码后才能读取目录。";
+ if(a.locked)return tr(L"文件名已加密，输入密码后才能读取目录。");
  S top;bool many=false,folder=false;U total=0;size_t count=0;
  auto visit=[&](const Entry& e){
   if(!e.dir){++count;total+=e.size;}
@@ -93,6 +93,6 @@ inline S summary(const Archive& a,const vector<int>& selected,P* alternate=nullp
  if(many)top=volumes::stem(a);
  if(alternate)*alternate=alternateDisk(a.file,total);
  if(top.size()>40)top=top.substr(0,26)+L"…"+top.substr(top.size()-10);
- return L"解压后   "+nameSafety::visible(top)+((folder||many)?L"\\":L"")+L"       "+to_wstring(count)+L" 个文件    "+sizeText(total);
+ return tr(L"解压后   ")+nameSafety::visible(top)+((folder||many)?L"\\":L"")+L"       "+to_wstring(count)+tr(L" 个文件    ")+sizeText(total);
 }
 } // namespace extractionUI

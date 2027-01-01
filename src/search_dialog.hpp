@@ -60,14 +60,14 @@ struct Dialog{
   ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
   ListView_SetImageList(list,ImageList_Create(px(2),px(26),ILC_COLOR32,1,1),LVSIL_SMALL);
   int col=0;
-  for(auto name:{L"文件名",L"所在压缩包",L"包内目录",L"大小"}){
+  for(auto name:{tr(L"文件名"),tr(L"所在压缩包"),tr(L"包内目录"),tr(L"大小")}){
    LVCOLUMNW c{};c.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;c.pszText=(LPWSTR)name;c.cx=px(120);
    c.fmt=col==3?LVCFMT_RIGHT:LVCFMT_LEFT;ListView_InsertColumn(list,col,&c);col++;
   }
-  for(auto name:{L"文件名",L"文本内容"})SendDlgItemMessageW(w,NameLabel,CB_ADDSTRING,0,(LPARAM)name);
+  for(auto name:{tr(L"文件名"),tr(L"文本内容")})SendDlgItemMessageW(w,NameLabel,CB_ADDSTRING,0,(LPARAM)name);
   SendDlgItemMessageW(w,NameLabel,CB_SETITEMHEIGHT,WPARAM(-1),px(23));
   SendDlgItemMessageW(w,NameLabel,CB_SETCURSEL,0,0);
-  SendDlgItemMessageW(w,Folder,EM_SETCUEBANNER,TRUE,(LPARAM)L"选择或输入要搜索的文件夹");
+  SendDlgItemMessageW(w,Folder,EM_SETCUEBANNER,TRUE,(LPARAM)tr(L"选择或输入要搜索的文件夹"));
   if(current)SetDlgItemTextW(w,Folder,current->file.parent_path().c_str());
   CheckDlgButton(w,Recursive,BST_CHECKED);
   layout();enable();
@@ -76,14 +76,14 @@ struct Dialog{
  bool content(){return SendDlgItemMessageW(w,NameLabel,CB_GETCURSEL,0,0)==1;}
  void hint(){
   enable();
-  SendDlgItemMessageW(w,Term,EM_SETCUEBANNER,TRUE,(LPARAM)(content()?L"输入正文关键词":L"例如 合同 或 .xlsx"));
-  status(content()?L"搜索 2 MiB 以内的常见文本文件，跳过加密内容。":L"双击搜索结果可预览图片或文本。");
+  SendDlgItemMessageW(w,Term,EM_SETCUEBANNER,TRUE,(LPARAM)(content()?tr(L"输入正文关键词"):tr(L"例如 合同 或 .xlsx")));
+  status(content()?tr(L"搜索 2 MiB 以内的常见文本文件，跳过加密内容。"):tr(L"双击搜索结果可预览图片或文本。"));
  }
  void display(LVITEMW& item){
   if(size_t(item.iItem)>=rows.size()||!(item.mask&LVIF_TEXT)||!item.pszText)return;
   const auto& h=rows[item.iItem];S text;
   switch(item.iSubItem){
-   case 0:text=nameSafety::rowLabel(h.name,false,h.index,h.nameClash)+(h.encrypted?L"（加密）":L"");break;
+   case 0:text=nameSafety::rowLabel(h.name,false,h.index,h.nameClash)+(h.encrypted?tr(L"（加密）"):L"");break;
    case 1:text=nameSafety::visible(h.source->file.lexically_relative(base).wstring());break;
    case 2:text=nameSafety::visible(P(h.name).parent_path().wstring());break;
    case 3:text=sizeText(h.size);break;
@@ -113,14 +113,14 @@ struct Dialog{
  }
  void report(S label){
   flush();
-  S message=label+L"    已检查 "+to_wstring(stats.scanned.load())+L" 个包    找到 "+to_wstring(rows.size())+L" 个文件";
-  if(stats.skipped)message+=L"    跳过 "+to_wstring(stats.skipped.load())+L" 项";
-  if(stats.locked)message+=L"    目录加密 "+to_wstring(stats.locked.load())+L" 个包";
-  if(stats.reused)message+=L"    复用索引 "+to_wstring(stats.reused.load())+L" 个包";
+  S message=label+tr(L"    已检查 ")+to_wstring(stats.scanned.load())+tr(L" 个包    找到 ")+to_wstring(rows.size())+tr(L" 个文件");
+  if(stats.skipped)message+=tr(L"    跳过 ")+to_wstring(stats.skipped.load())+tr(L" 项");
+  if(stats.locked)message+=tr(L"    目录加密 ")+to_wstring(stats.locked.load())+tr(L" 个包");
+  if(stats.reused)message+=tr(L"    复用索引 ")+to_wstring(stats.reused.load())+tr(L" 个包");
   if(!operation){
-   if(stats.indexError)message+=L"    索引未能保存";
-   else if(stats.indexFull)message+=L"    索引已满，余下按常规搜索";
-   else if(stats.indexed&&!stats.reused)message+=L"    已索引 "+to_wstring(stats.indexed)+L" 个包";
+   if(stats.indexError)message+=tr(L"    索引未能保存");
+   else if(stats.indexFull)message+=tr(L"    索引已满，余下按常规搜索");
+   else if(stats.indexed&&!stats.reused)message+=tr(L"    已索引 ")+to_wstring(stats.indexed)+tr(L" 个包");
   }
   status(message);
  }
@@ -129,8 +129,8 @@ struct Dialog{
   function<void()> work;
   if(op==IDOK){
    P root=field(GetDlgItem(w,Folder));S key=field(GetDlgItem(w,Term));
-   check(!root.empty()&&root.is_absolute(),L"请先选择搜索文件夹。");
-   check(key.find_first_not_of(L" \t")!=S::npos,L"请输入搜索关键词。");
+   check(!root.empty()&&root.is_absolute(),tr(L"请先选择搜索文件夹。"));
+   check(key.find_first_not_of(L" \t")!=S::npos,tr(L"请输入搜索关键词。"));
    bool deep=IsDlgButtonChecked(w,Recursive)==BST_CHECKED;
    bool cache=IsDlgButtonChecked(w,Cache)==BST_CHECKED;
    work=[this,root,key,deep,cache,body=content()]{
@@ -139,24 +139,24 @@ struct Dialog{
    base=root;rows.clear();byName.clear();ListView_SetItemCountEx(list,0,0);
    stats.scanned=0;stats.skipped=0;stats.locked=0;stats.limited=false;stats.reused=0;
    stats.indexed=0;stats.indexError=false;stats.indexFull=false;
-   status(L"正在搜索…");
+   status(tr(L"正在搜索…"));
   }else{
    int i=selected();if(size_t(i)>=rows.size())return;
    auto h=rows[i];P dest;
-   if(op==Extract){dest=pickFolder(L"将选中文件提取到（保留包内目录）",h.source->file.parent_path(),w);if(dest.empty())return;}
+   if(op==Extract){dest=pickFolder(tr(L"将选中文件提取到（保留包内目录）"),h.source->file.parent_path(),w);if(dest.empty())return;}
    work=[this,h,op,dest]{
     auto a=reopen(h);checkpoint();
     if(op==Open){target=h.index;opened=make_shared<Archive>(std::move(a));return;}
     uniqueEntry(a,h);
     if(op==Show){
-     check(!h.encrypted,L"请打开原包，在工具菜单中选择“使用密码打开”。");
+     check(!h.encrypted,tr(L"请打开原包，在工具菜单中选择“使用密码打开”。"));
      view=make_shared<Preview>();preview(a,a.files[h.index],*view);
     }else{
      if(!nameSafety::confirm(w,a,{h.index})){cancelTask=true;checkpoint();}
      undo::Session session(a.file.filename().native());saved=unpack(a,dest,false,{h.index});
     }
    };
-   status(op==Extract?L"正在提取…":L"正在读取…");
+   status(op==Extract?tr(L"正在提取…"):tr(L"正在读取…"));
   }
   error.clear();view.reset();saved.clear();opened.reset();cancelTask=false;
   worker=jthread([this,work=std::move(work)]{
@@ -172,28 +172,28 @@ struct Dialog{
   bool stopped=cancelTask.exchange(false);
   int op=exchange(operation,0);
   if(closing){opened.reset();EndDialog(w,0);return;}
-  if(op==IDOK)report(stopped?L"已停止":stats.limited?L"结果过多，请缩小范围":L"搜索完成");
-  else status(stopped?L"已停止":L"就绪");
+  if(op==IDOK)report(stopped?tr(L"已停止"):stats.limited?tr(L"结果过多，请缩小范围"):tr(L"搜索完成"));
+  else status(stopped?tr(L"已停止"):tr(L"就绪"));
   enable();
   if(!error.empty()){
-   if(!stopped){status(L"操作未完成");warning(error,w);}
+   if(!stopped){status(tr(L"操作未完成"));warning(error,w);}
    return;
   }
-  if(!saved.empty()){lastResult=saved;status(L"已提取到 "+saved.wstring());}
+  if(!saved.empty()){lastResult=saved;status(tr(L"已提取到 ")+saved.wstring());}
   if(stopped)return;
   if(opened){EndDialog(w,IDOK);return;}
   if(view){DialogBoxParamW(appInst,MAKEINTRESOURCEW(101),w,viewDlg,(LPARAM)view.get());view.reset();}
  }
  void command(int id){
   if(id==IDCANCEL||id==Stop){
-   if(operation){closing|=id==IDCANCEL;cancelTask=true;status(L"正在停止…");}
+   if(operation){closing|=id==IDCANCEL;cancelTask=true;status(tr(L"正在停止…"));}
    else if(id==IDCANCEL)EndDialog(w,0);
   }else if(id==IDOK&&GetFocus()==list&&selected()>=0)start(Open);
   else if(id==ClearIndex&&!operation){
-   clearIndex();session={};CheckDlgButton(w,Cache,BST_UNCHECKED);status(L"已清除本机索引，压缩包和文件不受影响。");
+   clearIndex();session={};CheckDlgButton(w,Cache,BST_UNCHECKED);status(tr(L"已清除本机索引，压缩包和文件不受影响。"));
   }else if(id==Cache&&!operation&&IsDlgButtonChecked(w,Cache)!=BST_CHECKED)session={};
   else if(id==Browse&&!operation){
-   auto path=pickFolder(L"选择要搜索的文件夹",field(GetDlgItem(w,Folder)),w);
+   auto path=pickFolder(tr(L"选择要搜索的文件夹"),field(GetDlgItem(w,Folder)),w);
    if(!path.empty()){SetDlgItemTextW(w,Folder,path.c_str());SetFocus(GetDlgItem(w,Term));}
   }else if(id==IDOK||id==Show||id==Extract||id==Open)start(id);
  }
@@ -211,7 +211,7 @@ inline INT_PTR CALLBACK dialogProc(HWND w,UINT msg,WPARAM a,LPARAM b){
   if(msg==WM_CLOSE){d->command(IDCANCEL);return TRUE;}
   if(msg==WM_COMMAND&&LOWORD(a)==NameLabel&&HIWORD(a)==CBN_SELCHANGE){d->hint();return TRUE;}
   if(msg==WM_COMMAND&&HIWORD(a)==BN_CLICKED){d->command(LOWORD(a));return TRUE;}
-  if(msg==WM_TIMER&&a==1&&d->operation==IDOK){d->report(cancelTask?L"正在停止…":L"正在搜索…");return TRUE;}
+  if(msg==WM_TIMER&&a==1&&d->operation==IDOK){d->report(cancelTask?tr(L"正在停止…"):tr(L"正在搜索…"));return TRUE;}
   if(msg==Finished){d->finish();return TRUE;}
   if(msg==WM_NOTIFY){
    auto hdr=(NMHDR*)b;if(hdr->hwndFrom!=d->list)return FALSE;

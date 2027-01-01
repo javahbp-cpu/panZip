@@ -8,16 +8,16 @@ struct Source{
  Archive archive;
  fileIdentity::Stamp stamp;
  explicit Source(const P& path){
-  check(!menu::part(path).number&&!menu::legacyRarPart(path),L"请选择单卷压缩包。");
+  check(!menu::part(path).number&&!menu::legacyRarPart(path),tr(L"请选择单卷压缩包。"));
   Handle h(fileIdentity::open(path));
-  check(h.h!=INVALID_HANDLE_VALUE&&GetFileType(h)==FILE_TYPE_DISK,L"无法读取压缩包，请检查路径或文件占用。");
+  check(h.h!=INVALID_HANDLE_VALUE&&GetFileType(h)==FILE_TYPE_DISK,tr(L"无法读取压缩包，请检查路径或文件占用。"));
   stamp=fileIdentity::info(h,false);
   archive=inspect(path);
-  check(!archive.locked&&archive.rarVolumes.size()<=1,L"请选择文件名未加密的单卷压缩包。");
-  check(stamp.same(fileIdentity::info(h,false)),L"压缩包已变动，请重新对比。");
+  check(!archive.locked&&archive.rarVolumes.size()<=1,tr(L"请选择文件名未加密的单卷压缩包。"));
+  check(stamp.same(fileIdentity::info(h,false)),tr(L"压缩包已变动，请重新对比。"));
  }
  void verify(HANDLE h)const{
-  check(h!=INVALID_HANDLE_VALUE&&stamp.same(fileIdentity::info(h,false)),L"压缩包已变动，请重新对比。");
+  check(h!=INVALID_HANDLE_VALUE&&stamp.same(fileIdentity::info(h,false)),tr(L"压缩包已变动，请重新对比。"));
  }
 };
 inline int pathOrder(wstring_view a,wstring_view b){
@@ -51,7 +51,7 @@ inline Names names(const Archive& a){
   for(size_t at=path.find(L'\\',parent.size());at!=S::npos;at=path.find(L'\\',at+1)){
    auto prefix=path.substr(0,at);
    auto it=lower_bound(result.begin(),result.begin()+i,Named{prefix,0},less);
-   check(it==result.begin()+i||pathOrder(it->path,prefix)!=CSTR_EQUAL||a.files[it->id].dir,L"包内文件和目录重名。");
+   check(it==result.begin()+i||pathOrder(it->path,prefix)!=CSTR_EQUAL||a.files[it->id].dir,tr(L"包内文件和目录重名。"));
    parent=path.substr(0,at+1);
   }
  }
@@ -97,7 +97,7 @@ struct Comparison{
   for(int i=0;i<Count;++i){
    if(i==Uncertain&&!counts[i])continue;
    if(!text.empty())text+=L"     ";
-   text+=labels[i]+S(L" ")+to_wstring(counts[i]);
+   text+=tr(labels[i])+S(L" ")+to_wstring(counts[i]);
   }
   return text;
  }
@@ -112,7 +112,7 @@ struct Comparison{
  void print()const{
   auto write=[](string text){
    DWORD n=0;
-   check(WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),text.data(),DWORD(text.size()),&n,nullptr)&&n==text.size(),L"无法写入对比结果。");
+   check(WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),text.data(),DWORD(text.size()),&n,nullptr)&&n==text.size(),tr(L"无法写入对比结果。"));
   };
   string text;
   for(int i=0;i<Count;++i)text+=string(keys[i])+"="+to_string(counts[i])+"\n";

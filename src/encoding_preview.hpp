@@ -8,12 +8,12 @@ constexpr UINT Finished=WM_APP+98;
 inline shared_ptr<Archive> reopen(const Archive& source,int cp){
  ArchiveLock lock(source);
  auto next=make_shared<Archive>(inspect(source.file,cp,source.key));
- check(!next->locked,L"请先用密码打开压缩包。");
+ check(!next->locked,tr(L"请先用密码打开压缩包。"));
  return next;
 }
 inline void apply(const shared_ptr<Archive>& source,int cp){
  if(cp==source->cp)return;
- begin(L"读取文件名",[source,cp](Result& r){r.opened=reopen(*source,cp);});
+ begin(tr(L"读取文件名"),[source,cp](Result& r){r.opened=reopen(*source,cp);});
 }
 struct Dialog{
  shared_ptr<Archive> source,preview,incoming;
@@ -50,22 +50,22 @@ struct Dialog{
   InvalidateRect(list,nullptr,TRUE);
   EnableWindow(GetDlgItem(w,IDOK),preview&&preview!=source);
   if(!preview)status(error);
-  else if(preview==source)status(L"选择另一种编码，查看解压后的文件名。");
-  else if(changes.empty())status(L"文件名与当前相同。");
-  else status(L"仅显示有变化的 "+to_wstring(changes.size())+L" 项，共 "+to_wstring(source->files.size())+L" 项。");
+  else if(preview==source)status(tr(L"选择另一种编码，查看解压后的文件名。"));
+  else if(changes.empty())status(tr(L"文件名与当前相同。"));
+  else status(tr(L"仅显示有变化的 ")+to_wstring(changes.size())+tr(L" 项，共 ")+to_wstring(source->files.size())+tr(L" 项。"));
  }
  void init(HWND window){
   w=window;list=GetDlgItem(w,Rows);appearance::listColors(list);
   ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
   ListView_SetImageList(list,ImageList_Create(px(2),px(26),ILC_COLOR32,1,1),LVSIL_SMALL);
   for(int i=0;i<int(size(labels));++i){
-   SendDlgItemMessageW(w,Choice,CB_ADDSTRING,0,(LPARAM)labels[i]);
+   SendDlgItemMessageW(w,Choice,CB_ADDSTRING,0,(LPARAM)tr(labels[i]));
    if(source->cp==encodings[i])choice=i;
   }
   SendDlgItemMessageW(w,Choice,CB_SETCURSEL,choice,0);
-  S from=S(L"当前 · ")+labels[choice];
+  S from=S(tr(L"当前 · "))+tr(labels[choice]);
   for(int i=0;i<2;++i){
-   LVCOLUMNW c{};c.mask=LVCF_TEXT|LVCF_WIDTH;c.pszText=(LPWSTR)(i?L"预览":from.c_str());c.cx=px(240);
+   LVCOLUMNW c{};c.mask=LVCF_TEXT|LVCF_WIDTH;c.pszText=(LPWSTR)(i?tr(L"预览"):from.c_str());c.cx=px(240);
    ListView_InsertColumn(list,i,&c);
   }
   layout();preview=source;render();
@@ -88,7 +88,7 @@ struct Dialog{
   ListView_SetItemCountEx(list,0,0);changes.clear();preview.reset();incoming.reset();error.clear();
   EnableWindow(GetDlgItem(w,IDOK),FALSE);
   if(cp==source->cp){preview=source;render();return;}
-  status(L"正在读取文件名…");
+  status(tr(L"正在读取文件名…"));
   worker=jthread([this,cp]{
    try{
     if(prior.joinable())prior.join();
@@ -119,7 +119,7 @@ struct Dialog{
  }
  void close(int id){
   if(worker.joinable()){
-   if(id==IDCANCEL){closing=true;cancelTask=true;status(L"正在停止…");}
+   if(id==IDCANCEL){closing=true;cancelTask=true;status(tr(L"正在停止…"));}
    return;
   }
   if(id==IDCANCEL||(id==IDOK&&preview&&preview!=source))EndDialog(w,id);
@@ -147,17 +147,17 @@ inline INT_PTR CALLBACK dialogProc(HWND w,UINT msg,WPARAM a,LPARAM b){
  return FALSE;
 }
 inline void show(const shared_ptr<Archive>& a){
- check(!a->locked,L"请先用密码打开压缩包。");
+ check(!a->locked,tr(L"请先用密码打开压缩包。"));
  Dialog d;d.source=a;
  int row=ListView_GetNextItem(listBox,-1,LVNI_SELECTED);
  if(row>=0&&size_t(row)<visible.size())d.focus=visible[row];
  d.prior=thumbnails::suspend();cancelTask=false;busy=true;
  auto rc=DialogBoxParamW(appInst,MAKEINTRESOURCEW(158),win,dialogProc,(LPARAM)&d);
  busy=false;
- check(rc!=-1,L"无法打开文件名编码对照窗口。");
+ check(rc!=-1,tr(L"无法打开文件名编码对照窗口。"));
  if(rc==IDOK&&d.preview){
   // 直接采用对照过的目录，避免再读一遍大包。用户停留在对话框期间原包也可能已更改。
-  begin(L"应用文件名",[preview=std::move(d.preview)](Result& r){
+  begin(tr(L"应用文件名"),[preview=std::move(d.preview)](Result& r){
    ArchiveLock lock(*preview);checkpoint();r.opened=preview;
   });
  }else controls();

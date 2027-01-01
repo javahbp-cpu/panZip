@@ -47,6 +47,7 @@ Set-Content -LiteralPath 'help.txt' -Value ($helpText+"`n【GNU GPL v3】`n`n"+$
 if($LASTEXITCODE){throw "Explorer extension build failed"}
 & "$bin/clang.exe" -O2 -static @includes ../src/pack_resources.c codecs-msvcrt.a -o resource-pack.exe
 if($LASTEXITCODE){throw 'Resource compressor build failed'}
+& ../src/locale/build.ps1
 # 从原图标生成等像素的 Win32 图标数据。保留资源 1 供资源管理器使用。
 Add-Type -AssemblyName System.Drawing
 $ico=[IO.File]::ReadAllBytes((Resolve-Path -LiteralPath '../src/sail.ico'))
@@ -85,7 +86,7 @@ try {
  }
 } finally {Pop-Location}
 if(Test-Path '../src/app.rc'){
- & "$bin/windres.exe" -c 65001 -I ../src ../src/app.rc -O coff -o app.res
+ & "$bin/windres.exe" -c 65001 -I ../src -I . ../src/app.rc -O coff -o app.res
  if($LASTEXITCODE){throw "resource build failed"}
  $res='app.res'
 }

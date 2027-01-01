@@ -8,6 +8,6 @@ inline int chooseAction(HWND owner,LPCWSTR title,LPCWSTR question,LPCWSTR detail
  cfg.dwFlags=TDF_ALLOW_DIALOG_CANCELLATION|TDF_POSITION_RELATIVE_TO_WINDOW;
  cfg.pButtons=buttons.data();cfg.cButtons=UINT(buttons.size());cfg.nDefaultButton=defaultButton;
  int result=IDCANCEL;
- check(dialog&&SUCCEEDED(dialog(&cfg,&result,nullptr,nullptr)),L"无法显示确认窗口，已保留原设置。");
+ check(dialog&&SUCCEEDED(dialog(&cfg,&result,nullptr,nullptr)),tr(L"无法显示确认窗口，已保留原设置。"));
  return result;
 }

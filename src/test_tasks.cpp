@@ -1002,6 +1002,7 @@ void testHelpBook(){
 #include "test_thumbnails.hpp"
 #include "test_browse.hpp"
 #include "test_workflow.hpp"
+#include "test_languages.hpp"
 void testLazyList(const vector<P>& files){
  testHelpBook();
  WNDCLASSW wc{};wc.hInstance=appInst;wc.lpfnWndProc=proc;wc.lpszClassName=L"panZipTest";
@@ -1090,6 +1091,7 @@ void testLazyList(const vector<P>& files){
    check(GetTickCount64()<end,L"archive load timeout");
   }
   check(current&&current->file==file&&!current->files.empty(),L"open selected archive");
+  if(file==files.front())testLanguages(w);
   check(listBox&&ListView_GetItemCount(listBox)==int(current->files.size())&&Header_GetItemCount(ListView_GetHeader(listBox))==6,L"archive list");
   for(bool dark:{true,false}){
    appearance::dark=dark;appearance::apply(w);

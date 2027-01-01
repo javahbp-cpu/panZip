@@ -8,12 +8,12 @@ struct CommentDialog{
  bool edited=false;
  static void forget(){
   auto rc=RegDeleteKeyValueW(HKEY_CURRENT_USER,menu::settings,name);
-  check(rc==ERROR_SUCCESS||rc==ERROR_FILE_NOT_FOUND||rc==ERROR_PATH_NOT_FOUND,L"无法清除已记住的注释。");
+  check(rc==ERROR_SUCCESS||rc==ERROR_FILE_NOT_FOUND||rc==ERROR_PATH_NOT_FOUND,tr(L"无法清除已记住的注释。"));
  }
  static void save(const S& text){
   auto data=localData::protect("PZC1"+zipWriter::commentBytes(text),true);
   check(RegSetKeyValueW(HKEY_CURRENT_USER,menu::settings,name,REG_BINARY,data.data(),DWORD(data.size()))==ERROR_SUCCESS,
-        L"无法记住注释。");
+        tr(L"无法记住注释。"));
  }
  static S load(){
   DWORD bytes=0;
@@ -36,7 +36,7 @@ struct CommentDialog{
     SendDlgItemMessageW(w,Text,EM_SETLIMITTEXT,UINT16_MAX,0);
     S saved;
     try{saved=load();EnableWindow(GetDlgItem(w,Clear),!saved.empty());}
-    catch(...){SetDlgItemTextW(w,Hint,L"无法读取已记住的注释，请先清除记录。");}
+    catch(...){SetDlgItemTextW(w,Hint,tr(L"无法读取已记住的注释，请先清除记录。"));}
     auto& initial=d->edited?d->value:saved;
     SetDlgItemTextW(w,Text,initial.c_str());
     CheckDlgButton(w,Remember,!saved.empty()&&initial==saved?BST_CHECKED:BST_UNCHECKED);
@@ -51,7 +51,7 @@ struct CommentDialog{
     case Clear:
      forget();CheckDlgButton(w,Remember,BST_UNCHECKED);
      EnableWindow(GetDlgItem(w,Clear),FALSE);
-     SetDlgItemTextW(w,Hint,L"已清除记录。本次仍可使用框内的注释。");
+     SetDlgItemTextW(w,Hint,tr(L"已清除记录。本次仍可使用框内的注释。"));
      return TRUE;
     case IDOK:{
      auto text=field(GetDlgItem(w,Text));

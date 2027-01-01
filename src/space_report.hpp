@@ -39,8 +39,8 @@ struct Report{
   duplicates=true;
   auto& a=*archive;auto& entries=a.files;
   ArchiveLock source(a);
-  check(!a.locked,L"请先在工具菜单里使用密码打开。");
-  check(a.fast||a.rar||a.seven||a.tar||zipSelection::candidate(a),L"这个包的压缩方式暂不支持查重。");
+  check(!a.locked,tr(L"请先在工具菜单里使用密码打开。"));
+  check(a.fast||a.rar||a.seven||a.tar||zipSelection::candidate(a),tr(L"这个包的压缩方式暂不支持查重。"));
   vector<int> ids;
   for(int i=0;i<int(entries.size());i++){
    auto& e=entries[i];if(e.dir)continue;
@@ -69,7 +69,7 @@ struct Report{
   decodeJob::Transfer request{decodeJob::Mode::Hashes};request.hashes=&hashes;
   decodeJob::run(a,candidates,{},true,nullptr,nullptr,request);
   constexpr size_t width=decodeJob::hashWidth;
-  check(hashes.size()==width*candidates.size(),L"文件核对未完成。");
+  check(hashes.size()==width*candidates.size(),tr(L"文件核对未完成。"));
   ids.clear();
   for(int i=0;i<int(candidates.size());++i)ids.push_back(i);
   auto cmp=[&](int l,int r){return memcmp(hashes.data()+l*width,hashes.data()+r*width,width);};
@@ -93,9 +93,9 @@ struct Report{
  }
  const vector<Row>& view()const{return all?files:rows;}
  S summary()const{
-  if(!duplicates)return (folder.empty()?S(L"整个压缩包"):nameSafety::visible(folder))+L"    "+to_wstring(files.size())+L" 个文件    共 "+sizeText(total);
-  S s=groups?to_wstring(groups)+L" 组内容相同，每组只取一份可节省 "+sizeText(saved):L"没找到重复的非空文件";
-  if(skipped)s+=L"    "+to_wstring(skipped)+L" 项未核对";
+  if(!duplicates)return (folder.empty()?S(tr(L"整个压缩包")):nameSafety::visible(folder))+L"    "+to_wstring(files.size())+tr(L" 个文件    共 ")+sizeText(total);
+  S s=groups?to_wstring(groups)+tr(L" 组内容相同，每组只取一份可节省 ")+sizeText(saved):tr(L"没找到重复的非空文件");
+  if(skipped)s+=L"    "+to_wstring(skipped)+tr(L" 项未核对");
   return s;
  }
 };

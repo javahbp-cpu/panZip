@@ -34,7 +34,7 @@ struct Dialog{
   for(int i=0;i<rows.size;i++){
    LVITEMW item{};item.iItem=i;item.mask=LVIF_TEXT;
    int slot=custom(i);
-   item.pszText=slot>=0?presets.data[slot].title:(LPWSTR)menu::items[menu::actionOf(rows.entries[i])].title;
+   item.pszText=slot>=0?presets.data[slot].title:(LPWSTR)menu::title(menu::actionOf(rows.entries[i]));
    ListView_InsertItem(list,&item);ListView_SetCheckState(list,i,!(rows.entries[i]&menu::hidden));
   }
   ListView_SetItemState(list,focus,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
@@ -50,7 +50,7 @@ struct Dialog{
   ListView_InsertColumn(list,0,&col);render(0);
  }
  void insert(menu::Preset item){
-  check(presets.count<menu::limit,L"最多保存 8 项快捷操作。");
+  check(presets.count<menu::limit,tr(L"最多保存 8 项快捷操作。"));
   int pos=0;
   while(pos<rows.size&&menu::actionOf(rows.entries[pos])!=menu::Customize)++pos;
   for(DWORD j=0;j<presets.count;j++)if((presets.data[j].position&~menu::hidden)>=pos)++presets.data[j].position;
@@ -66,7 +66,7 @@ struct Dialog{
  void command(int id){
   if(id==IDCANCEL){EndDialog(w,0);return;}
   if(id==Reset){
-   if(presets.count&&MessageBoxW(w,L"恢复默认顺序并移除所有快捷操作？保存后生效。",L"恢复默认",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+   if(presets.count&&MessageBoxW(w,tr(L"恢复默认顺序并移除所有快捷操作？保存后生效。"),tr(L"恢复默认"),MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
    order=menu::defaults();presets={};render(0);return;
   }
   if(id==Add||id==Edit||id==Remove){
@@ -76,7 +76,7 @@ struct Dialog{
    PresetDialog dialog{presets,id==Add?presets.count:DWORD(slot)};
    if(id==Edit)dialog.choice=presets.data[slot];
    auto rc=DialogBoxParamW(appInst,MAKEINTRESOURCEW(150),w,presetProc,(LPARAM)&dialog);
-   check(rc!=-1,L"无法打开快捷操作设置。");
+   check(rc!=-1,tr(L"无法打开快捷操作设置。"));
    if(rc==IDOK){
     if(id==Add)insert(dialog.choice);
     else{presets.data[slot]=dialog.choice;render(pos);}
@@ -90,10 +90,10 @@ struct Dialog{
   }
   if(id==IDOK){
    read();
-   check(menu::valid(order),L"请至少保留一项内置命令。");
+   check(menu::valid(order),tr(L"请至少保留一项内置命令。"));
    auto old=menu::readOrder();
-   check(menu::writeOrder(order),L"无法保存右键菜单设置。");
-   if(!menu::writePresets(presets)){menu::writeOrder(old);throw S(L"无法保存快捷操作。");}
+   check(menu::writeOrder(order),tr(L"无法保存右键菜单设置。"));
+   if(!menu::writePresets(presets)){menu::writeOrder(old);throw S(tr(L"无法保存快捷操作。"));}
    SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);EndDialog(w,IDOK);
   }
  }
@@ -112,6 +112,6 @@ inline INT_PTR CALLBACK dialogProc(HWND w,UINT m,WPARAM a,LPARAM b){
 }
 inline void show(){
  Dialog dialog;
- check(DialogBoxParamW(appInst,MAKEINTRESOURCEW(108),win,dialogProc,(LPARAM)&dialog)!=-1,L"无法打开菜单设置。");
+ check(DialogBoxParamW(appInst,MAKEINTRESOURCEW(108),win,dialogProc,(LPARAM)&dialog)!=-1,tr(L"无法打开菜单设置。"));
 }
 } // namespace menuEditor

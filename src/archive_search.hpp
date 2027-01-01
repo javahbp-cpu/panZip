@@ -49,11 +49,11 @@ inline vector<bool> matching(const Archive& a,const S& term,Stats& stats){
 }
 inline void scan(const P& folder,S term,bool recursive,Stats& stats,const function<void(Hit)>& emit,bool content=false,bool cache=false,IndexSession* session=nullptr){
  auto first=term.find_first_not_of(L" \t");
- check(first!=S::npos,L"请输入文件名或扩展名。");
+ check(first!=S::npos,tr(L"请输入文件名或扩展名。"));
  term=term.substr(first,term.find_last_not_of(L" \t")-first+1);
- check(!folder.empty()&&folder.is_absolute()&&fs::is_directory(folder),L"请选择有效的搜索文件夹。");
+ check(!folder.empty()&&folder.is_absolute()&&fs::is_directory(folder),tr(L"请选择有效的搜索文件夹。"));
  auto attrs=GetFileAttributesW(folder.c_str());
- check(attrs!=INVALID_FILE_ATTRIBUTES&&!(attrs&FILE_ATTRIBUTE_REPARSE_POINT),L"请选择实际文件夹，不要选择目录链接。");
+ check(attrs!=INVALID_FILE_ATTRIBUTES&&!(attrs&FILE_ATTRIBUTE_REPARSE_POINT),tr(L"请选择实际文件夹，不要选择目录链接。"));
  safeRoot(folder);
  NameIndex index;
  if(cache&&!content)index.begin(folder,recursive,session);
@@ -68,7 +68,7 @@ inline void scan(const P& folder,S term,bool recursive,Stats& stats,const functi
   struct Find{HANDLE h;~Find(){if(h!=INVALID_HANDLE_VALUE)FindClose(h);}} find{FindFirstFileW((dir/L"*").c_str(),&data)};
   if(find.h==INVALID_HANDLE_VALUE){
    if(GetLastError()!=ERROR_FILE_NOT_FOUND){
-    check(dir!=folder,L"无法读取此文件夹，请检查权限。");
+    check(dir!=folder,tr(L"无法读取此文件夹，请检查权限。"));
     ++stats.skipped;
    }
    continue;

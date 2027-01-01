@@ -17,7 +17,7 @@ P pickFolder(S title,P initial={},HWND owner=win,const S& summary={},const P& al
   IFileDialogCustomize* custom=nullptr;
   if(!summary.empty()&&SUCCEEDED(dialog->QueryInterface(IID_PPV_ARGS(&custom)))){
    custom->AddText(1700,summary.c_str());
-   if(!alternate.empty())custom->AddText(1701,(L"选 "+alternate.root_name().wstring().substr(0,1)+L" 盘上的文件夹，可减少系统盘写入。").c_str());
+   if(!alternate.empty())custom->AddText(1701,(tr(L"选 ")+alternate.root_name().wstring().substr(0,1)+tr(L" 盘上的文件夹，可减少系统盘写入。")).c_str());
    if(after)after->setup(custom);
   }
   IShellItem* item=nullptr;
@@ -35,8 +35,11 @@ P pickFolder(S title,P initial={},HWND owner=win,const S& summary={},const P& al
 }
 vector<P> choose(bool archives,bool multi,HWND owner=win,LPCWSTR title=nullptr){
  vector<wchar_t> buf(65536);OPENFILENAMEW of{sizeof(of)};of.hwndOwner=owner;of.lpstrFile=buf.data();of.nMaxFile=DWORD(buf.size());
- of.lpstrFilter=archives?L"压缩文件\0*.zip;*.7z;*.rar;*.tar;*.gz;*.tgz;*.bz2;*.xz;*.iso;*.jar;*.cab;*.wim;*.001;*.zip.???;*.7z.???;*.apk;*.zipx;*.zst;*.lzma;*.xpi;*.msi;*.deb;*.rpm;*.txz;*.tbz;*.tbz2;*.tlz;*.lzma;*.arj;*.lzh;*.lha;*.exe;*.dmg;*.cpio;*.vhd;*.vhdx;*.vmdk;*.img;*.udf;*.chm;*.z;*.xar;*.zstd;*.br;*.asar;*.lz4;*.uu;*.uue;*.xxe\0所有文件\0*.*\0":L"所有文件\0*.*\0";
- of.lpstrTitle=title?title:archives?L"打开压缩包":L"选择要压缩的文件";
+ S filter;
+ auto add=[&](LPCWSTR label,LPCWSTR pattern){filter+=label;filter+=L'\0';filter+=pattern;filter+=L'\0';};
+ if(archives)add(tr(L"压缩文件"),L"*.zip;*.7z;*.rar;*.tar;*.gz;*.tgz;*.bz2;*.xz;*.iso;*.jar;*.cab;*.wim;*.001;*.zip.???;*.7z.???;*.apk;*.zipx;*.zst;*.lzma;*.xpi;*.msi;*.deb;*.rpm;*.txz;*.tbz;*.tbz2;*.tlz;*.lzma;*.arj;*.lzh;*.lha;*.exe;*.dmg;*.cpio;*.vhd;*.vhdx;*.vmdk;*.img;*.udf;*.chm;*.z;*.xar;*.zstd;*.br;*.asar;*.lz4;*.uu;*.uue;*.xxe");
+ add(tr(L"所有文件"),L"*.*");of.lpstrFilter=filter.c_str();
+ of.lpstrTitle=title?title:archives?tr(L"打开压缩包"):tr(L"选择要压缩的文件");
  of.Flags=OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR|(multi?OFN_ALLOWMULTISELECT:0);
  vector<P> v;
  if(GetOpenFileNameW(&of)){
@@ -96,7 +99,7 @@ INT_PTR CALLBACK passwordDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  auto ctx=(PasswordPrompt*)GetWindowLongPtrW(w,GWLP_USERDATA);HWND box=GetDlgItem(w,1100);
  if(m==WM_INITDIALOG){appearance::dialog(w);
   ctx=(PasswordPrompt*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);
-  if(ctx->creating)SetWindowTextW(w,L"加密压缩 · AES-256");
+  if(ctx->creating)SetWindowTextW(w,tr(L"加密压缩 · AES-256"));
   else{ShowWindow(GetDlgItem(w,1102),SW_HIDE);ShowWindow(GetDlgItem(w,1103),SW_HIDE);}
   SendDlgItemMessageW(w,1101,EM_SETLIMITTEXT,512,0);SendDlgItemMessageW(w,1103,EM_SETLIMITTEXT,512,0);
   fillCredentials(box);
@@ -109,7 +112,7 @@ INT_PTR CALLBACK passwordDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  if(passwordControl(w,a,ctx->creating))return TRUE;
  if(id==IDOK){
   auto value=make_shared<Secret>();value->value=field(GetDlgItem(w,1101));Secret repeat;repeat.value=field(GetDlgItem(w,1103));
-  if(value->value.empty()||(ctx->creating&&value->value!=repeat.value)){warning(L"请输入密码，并确认两次输入一致。",w);return TRUE;}
+  if(value->value.empty()||(ctx->creating&&value->value!=repeat.value)){warning(tr(L"请输入密码，并确认两次输入一致。"),w);return TRUE;}
   ctx->result=value;EndDialog(w,1);return TRUE;
  }
  return FALSE;
@@ -125,7 +128,7 @@ INT_PTR CALLBACK renameDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_CLOSE||(m==WM_COMMAND&&LOWORD(a)==IDCANCEL)){EndDialog(w,0);return TRUE;}
  if(m==WM_COMMAND&&LOWORD(a)==IDOK){
-  S name=field(GetDlgItem(w,1105));if(!safePath(name)||name.find(L'\\')!=S::npos){warning(L"请输入有效的文件名。",w);return TRUE;}
+  S name=field(GetDlgItem(w,1105));if(!safePath(name)||name.find(L'\\')!=S::npos){warning(tr(L"请输入有效的文件名。"),w);return TRUE;}
   *(S*)GetWindowLongPtrW(w,GWLP_USERDATA)=name;EndDialog(w,1);return TRUE;
  }
  return FALSE;
@@ -160,25 +163,25 @@ INT_PTR CALLBACK vaultDlg(HWND w,UINT m,WPARAM a,LPARAM){
  }
  if(id<1005||id>1007)return FALSE;
  S name=field(combo),key=vaultPrefix+name;
- if(id!=1007&&name.empty()){warning(L"请输入名称。",w);return TRUE;}
+ if(id!=1007&&name.empty()){warning(tr(L"请输入名称。"),w);return TRUE;}
  auto found=SendMessageW(combo,CB_FINDSTRINGEXACT,-1,(LPARAM)name.c_str());
  if(id==1005){
-  if(found!=CB_ERR&&MessageBoxW(w,L"从本机删除这条密码？",L"密码管理",MB_YESNO|MB_DEFBUTTON2)==IDYES){
-   if(CredDeleteW(key.c_str(),CRED_TYPE_GENERIC,0)){SendMessageW(combo,CB_DELETESTRING,found,0);SetWindowTextW(combo,L"");SetWindowTextW(pass,L"");}else warning(L"删除失败。",w);
+  if(found!=CB_ERR&&MessageBoxW(w,tr(L"从本机删除这条密码？"),tr(L"密码管理"),MB_YESNO|MB_DEFBUTTON2)==IDYES){
+   if(CredDeleteW(key.c_str(),CRED_TYPE_GENERIC,0)){SendMessageW(combo,CB_DELETESTRING,found,0);SetWindowTextW(combo,L"");SetWindowTextW(pass,L"");}else warning(tr(L"删除失败。"),w);
   }
   return TRUE;
  }
- S pwd=field(pass);if(pwd.empty()){warning(L"请先输入密码。",w);return TRUE;}
- if(id==1006&&(found==CB_ERR||MessageBoxW(w,L"更新同名密码？",L"密码管理",MB_YESNO|MB_DEFBUTTON2)==IDYES)){
+ S pwd=field(pass);if(pwd.empty()){warning(tr(L"请先输入密码。"),w);return TRUE;}
+ if(id==1006&&(found==CB_ERR||MessageBoxW(w,tr(L"更新同名密码？"),tr(L"密码管理"),MB_YESNO|MB_DEFBUTTON2)==IDYES)){
   CREDENTIALW c{};c.Type=CRED_TYPE_GENERIC;c.TargetName=key.data();c.CredentialBlobSize=DWORD(pwd.size()*2);c.CredentialBlob=(LPBYTE)pwd.data();c.Persist=CRED_PERSIST_LOCAL_MACHINE;
-  if(CredWriteW(&c,0)){if(found==CB_ERR)SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)name.c_str());SetWindowTextW(w,L"密码管理 · 已保存");}
-  else warning(L"无法保存凭据。",w);
+  if(CredWriteW(&c,0)){if(found==CB_ERR)SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)name.c_str());SetWindowTextW(w,tr(L"密码管理 · 已保存"));}
+  else warning(tr(L"无法保存凭据。"),w);
  }
  if(id==1007&&OpenClipboard(w)){
   size_t len=(pwd.size()+1)*2;HGLOBAL h=GlobalAlloc(GMEM_MOVEABLE,len);void* dst=h?GlobalLock(h):nullptr;
   if(dst){memcpy(dst,pwd.c_str(),len);GlobalUnlock(h);EmptyClipboard();
    auto block=GlobalAlloc(GMEM_MOVEABLE|GMEM_ZEROINIT,sizeof(DWORD));if(block&&!SetClipboardData(RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing"),block))GlobalFree(block);
-   if(SetClipboardData(CF_UNICODETEXT,h))SetWindowTextW(w,L"密码管理 · 已复制到剪贴板");else GlobalFree(h);
+   if(SetClipboardData(CF_UNICODETEXT,h))SetWindowTextW(w,tr(L"密码管理 · 已复制到剪贴板"));else GlobalFree(h);
   }else if(h)GlobalFree(h);
   CloseClipboard();
  }
@@ -210,17 +213,17 @@ INT_PTR CALLBACK viewDlg(HWND w,UINT m,WPARAM a,LPARAM b){
  auto p=(Preview*)GetWindowLongPtrW(w,GWLP_USERDATA);
  if(m==WM_INITDIALOG){appearance::dialog(w);
   p=(Preview*)b;SetWindowLongPtrW(w,GWLP_USERDATA,b);SetWindowTextW(w,p->title.c_str());
-  if(p->image){ShowWindow(GetDlgItem(w,1001),SW_HIDE);SetWindowTextW(w,(p->title+L"    滚轮缩放  ·  单击复位  ·  右键旋转").c_str());}
+  if(p->image){ShowWindow(GetDlgItem(w,1001),SW_HIDE);SetWindowTextW(w,(p->title+tr(L"    滚轮缩放  ·  单击复位  ·  右键旋转")).c_str());}
   else{
    auto edit=GetDlgItem(w,1001);SendMessageW(edit,EM_SETLIMITTEXT,4194304,0);
-   if(p->editing){SendMessageW(edit,EM_SETREADONLY,FALSE,0);SetWindowTextW(w,L"编辑文本 · 关闭窗口时可保存更改");}
+   if(p->editing){SendMessageW(edit,EM_SETREADONLY,FALSE,0);SetWindowTextW(w,tr(L"编辑文本 · 关闭窗口时可保存更改"));}
    SetDlgItemTextW(w,1001,p->text.c_str());SendMessageW(edit,EM_SETMODIFY,p->unsaved,0);
   }
   return TRUE;
  }
  if(m==WM_CLOSE||(m==WM_COMMAND&&LOWORD(a)==IDCANCEL)){
   if(p&&p->editing&&SendDlgItemMessageW(w,1001,EM_GETMODIFY,0,0)){
-   int choice=MessageBoxW(w,L"将更改写回压缩包？将保留原包的 .bak 备份。",L"保存编辑",MB_YESNOCANCEL|MB_ICONQUESTION);
+   int choice=MessageBoxW(w,tr(L"将更改写回压缩包？将保留原包的 .bak 备份。"),tr(L"保存编辑"),MB_YESNOCANCEL|MB_ICONQUESTION);
    if(choice==IDCANCEL)return TRUE;
    if(choice==IDYES){
     p->edited(field(GetDlgItem(w,1001)));EndDialog(w,1);return TRUE;
@@ -255,8 +258,8 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
  ArchiveLock source(ar);
  S ext=lower(P(e.name).extension().wstring());
  bool pic=thumbnailPixels::picture(e.name);
- check(!e.dir&&(!e.enc||ar.key)&&(pic||textFile(ext)),L"请选择图片或文本。加密内容请先通过工具菜单输入密码。");
- check(e.size<=(pic?32ull:2ull)*1024*1024,L"文件过大，请解压后查看。");
+ check(!e.dir&&(!e.enc||ar.key)&&(pic||textFile(ext)),tr(L"请选择图片或文本。加密内容请先通过工具菜单输入密码。"));
+ check(e.size<=(pic?32ull:2ull)*1024*1024,tr(L"文件过大，请解压后查看。"));
  // 加密内容只在内存中预览，正常关闭、取消及解码异常时释放明文缓冲。
  p.sensitive=e.enc||bool(ar.key);
  Reply r{};
@@ -265,26 +268,26 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
   decodeJob::run(ar,{&e},{},true,nullptr,nullptr,{decodeJob::Mode::Preview,&r.data});
  }else if(ar.native){
   ifstream in(ar.src(),ios::binary);r.data.resize(e.size);
-  check(bool(in.seekg(streamoff(e.offset)).read(r.data.data(),e.size)),L"预览读取失败。");
+  check(bool(in.seekg(streamoff(e.offset)).read(r.data.data(),e.size)),tr(L"预览读取失败。"));
  }else{
   zipSelection::checkNames(ar,{&e});
   auto args=memberArgs(ar.src(),e);
   if(ar.cp)args.insert(args.begin()+1,codePage(ar.cp));
   r=engine(args,false,{},e.size+1,ar.key);
  }
- check(!r.code&&r.data.size()==e.size,L"预览读取失败。");
- p.title=L"预览 · "+nameSafety::label(e.name,false,true);
+ check(!r.code&&r.data.size()==e.size,tr(L"预览读取失败。"));
+ p.title=tr(L"预览 · ")+nameSafety::label(e.name,false,true);
  if(pic){
-  check(!p.editing,L"仅可编辑文本。");p.stream=SHCreateMemStream((BYTE*)r.data.data(),(UINT)r.data.size());check(p.stream,L"图像加载失败");
+  check(!p.editing,tr(L"仅可编辑文本。"));p.stream=SHCreateMemStream((BYTE*)r.data.data(),(UINT)r.data.size());check(p.stream,tr(L"图像加载失败"));
   Gdiplus::GdiplusStartupInput input;
-  check(Gdiplus::GdiplusStartup(&p.graphics,&input,nullptr)==Gdiplus::Ok,L"无法初始化图像预览。");
+  check(Gdiplus::GdiplusStartup(&p.graphics,&input,nullptr)==Gdiplus::Ok,tr(L"无法初始化图像预览。"));
   p.image.reset(Gdiplus::Image::FromStream(p.stream));
-  check(p.image!=nullptr,L"图像加载失败。");
+  check(p.image!=nullptr,tr(L"图像加载失败。"));
   U pixels=U(p.image->GetWidth())*p.image->GetHeight();
-  check(p.image->GetLastStatus()==Gdiplus::Ok&&pixels&&pixels<=64000000,L"图像格式或尺寸不支持。");
+  check(p.image->GetLastStatus()==Gdiplus::Ok&&pixels&&pixels<=64000000,tr(L"图像格式或尺寸不支持。"));
  }else{
   auto& data=r.data;p.entry=e.name;p.lf=data.find("\r\n")==string::npos;p.bom=data.starts_with("\xef\xbb\xbf");
-  if(p.editing)check(data.empty()||(data.find('\0')==string::npos&&MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,data.data(),int(data.size()),nullptr,0)>0),L"仅支持编辑 UTF-8 文本。");
+  if(p.editing)check(data.empty()||(data.find('\0')==string::npos&&MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,data.data(),int(data.size()),nullptr,0)>0),tr(L"仅支持编辑 UTF-8 文本。"));
   auto text=decodeText(data);
   struct ClearText{S& text;bool active;~ClearText(){if(active)wipePreview(text);}} clear{text,p.sensitive};
   p.text.reserve(text.size()+count(text.begin(),text.end(),L'\n'));
@@ -293,12 +296,12 @@ void preview(const Archive& ar,const Entry& e,Preview& p){
 }
 void scan(P file){
  wchar_t pf[4096]{};auto n=GetEnvironmentVariableW(L"ProgramFiles",pf,4096);
- check(n&&n<std::size(pf),L"无法定位 Microsoft Defender。");
+ check(n&&n<std::size(pf),tr(L"无法定位 Microsoft Defender。"));
  P exe=P(pf)/L"Windows Defender"/L"MpCmdRun.exe";
  S cmd=quote(exe.wstring())+L" -Scan -ScanType 3 -DisableRemediation -File "+quote(file.wstring());
  STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
- check(CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi),L"未找到可用的 Microsoft Defender。");
+ check(CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi),tr(L"未找到可用的 Microsoft Defender。"));
  Handle proc(pi.hProcess),th(pi.hThread);
  while(WaitForSingleObject(proc,150)==WAIT_TIMEOUT){if(cancelTask){TerminateProcess(proc,255);checkpoint();}}
- DWORD rc=1;GetExitCodeProcess(proc,&rc);check(!rc,L"扫描发现风险或未能完成，请在 Windows 安全中心核实。返回码 "+to_wstring(rc));
+ DWORD rc=1;GetExitCodeProcess(proc,&rc);check(!rc,tr(L"扫描发现风险或未能完成，请在 Windows 安全中心核实。返回码 ")+to_wstring(rc));
 }

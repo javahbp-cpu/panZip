@@ -142,8 +142,8 @@ void inspectSingle(Report& r,const P& app){
    for(auto action:singleActions){
     if(key==singleKeys[1]&&action<menu::Pack)continue;
     auto sub=key+L"\\shell\\0"+to_wstring(++i);
-    if(hiddenKey(sub)||get(sub,L"MUIVerb")!=menu::items[action].title||get(sub,L"MultiSelectModel")!=L"Single"||
-       get(sub+L"\\command")!=singleCommand(app,action))broken+=S(L"  ")+menu::items[action].title;
+    if(hiddenKey(sub)||get(sub,L"MUIVerb")!=menu::title(action)||get(sub,L"MultiSelectModel")!=L"Single"||
+       get(sub+L"\\command")!=singleCommand(app,action))broken+=S(L"  ")+menu::title(action);
    }
    if(!broken.empty())r.add(label,L"缺失、隐藏或参数异常"+broken,settingsTip);
    else if(!singleValid(key,app))r.add(label,L"标题、图标或单选设置有误",settingsTip);
@@ -190,14 +190,14 @@ Report inspectMenu(const P& dir,const P& source,string_view dll,bool system=true
     if(system){effectiveKey(r,verb,L"ExplorerCommandHandler",guid);effectiveKey(r,handler,nullptr,path);}
    }
    if(get(handler,L"ThreadingModel")!=L"Apartment"||get(verb,L"MultiSelectModel")!=L"Player"||
-      get(verb,L"MUIVerb")!=menu::items[menu::Root].title)r.add(L"注册项",L"标题、线程模型或多选设置异常",settingsTip);
+      get(verb,L"MUIVerb")!=menu::title(menu::Root))r.add(L"注册项",L"标题、线程模型或多选设置异常",settingsTip);
    if(get(verb,L"Icon")!=(dir/L"panZip.exe").wstring()+L",0")r.add(L"菜单图标",L"图标路径错误",settingsTip);
    for(auto field:{L"LegacyDisable",L"Extended",hideNormal})if((wstring_view(field)!=hideNormal||!single)&&hasValue(verb,field))
     r.add(L"可见性",S(field)+L" 已设置，菜单可能隐藏",policyTip);
   });
   r.section(L"自定义命令",[&]{
    auto order=menu::readOrder();S hidden;
-   for(auto id:order)if(id&menu::hidden)hidden+=S(L"  ")+menu::items[menu::actionOf(id)].title;
+   for(auto id:order)if(id&menu::hidden)hidden+=S(L"  ")+menu::title(menu::actionOf(id));
    if(!single){
     menu::Order raw{};DWORD n=sizeof(raw);
     if(hasValue(menu::settings,menu::orderKey)&&(RegGetValueW(HKEY_CURRENT_USER,menu::settings,menu::orderKey,RRF_RT_REG_BINARY,nullptr,raw.data(),&n)!=ERROR_SUCCESS||n!=sizeof(raw)||!menu::valid(raw)))
@@ -293,14 +293,15 @@ struct Diagnosis{
   using namespace evidence;
   S details=L"检查时段    "+clockText(range.start)+L" 至 "+clockText(range.end)+L"\r\n"+difference;
   S title;
-  if(watching)title=L"右键单个 ZIP，点「显示更多选项」或按 Shift + F10，停留一秒，再点「结束复现」。";
-  else if(events.hits||imported.hits)title=L"已确认有命中的安全记录。请对照时间与目标，核实是否与这次故障有关。";
-  else if(report.restricted)title=L"已确认存在菜单限制。请查看下方策略信息。";
-  else if(!imported.suspect.empty())title=L"高度疑似存在拦截。请在火绒安全日志中核对完整目标路径。";
-  else if(report.oldOnly)title=L"高度疑似仍在加载其他路径的组件。请核对菜单设置。";
-  else if(report.issues)title=report.summary();
-  else if(compared)title=observer.result.summary();
-  else title=L"暂未确定原因。看不到菜单时，请点击「开始复现」或导入火绒安全日志。";
+  if(watching)title=tr(L"右键单个 ZIP，点「显示更多选项」或按 Shift + F10，停留一秒，再点「结束复现」。");
+  else if(events.hits||imported.hits)title=tr(L"已确认有命中的安全记录。请对照时间与目标，核实是否与这次故障有关。");
+  else if(report.restricted)title=tr(L"已确认存在菜单限制。请查看下方策略信息。");
+  else if(!imported.suspect.empty())title=tr(L"高度疑似存在拦截。请在火绒安全日志中核对完整目标路径。");
+  else if(report.oldOnly)title=tr(L"高度疑似仍在加载其他路径的组件。请核对菜单设置。");
+  else if(report.issues)title=i18n::current()==i18n::Language::Simplified?report.summary():
+    tr(L"发现 ")+to_wstring(report.issues)+tr(L" 项需要检查。");
+  else if(compared)title=tr(observer.result.summary().c_str());
+  else title=tr(L"暂未确定原因。看不到菜单时，请点击「开始复现」或导入火绒安全日志。");
   if(!watching){
    if(compared)details+=observer.result.text()+L"\r\n";
    if(!events.hits&&!imported.hits&&imported.suspect.empty())details+=L"暂未确定    尚无匹配的安全软件阻止证据。\r\n";
@@ -310,7 +311,7 @@ struct Diagnosis{
   }
   details+=L"\r\n"+report.details;
   SetDlgItemTextW(w,1701,title.c_str());SetDlgItemTextW(w,1702,details.c_str());
-  SetDlgItemTextW(w,1704,L"复制报告");SetDlgItemTextW(w,1706,watching?L"结束复现":L"开始复现");
+  SetDlgItemTextW(w,1704,tr(L"复制报告"));SetDlgItemTextW(w,1706,watching?tr(L"结束复现"):tr(L"开始复现"));
   for(int id:{1703,1705,1707})EnableWindow(GetDlgItem(w,id),!watching);
  }
  void refresh(HWND w,bool start=false){
@@ -358,11 +359,11 @@ INT_PTR CALLBACK dialog(HWND w,UINT msg,WPARAM wp,LPARAM){
    case 1704:{
     auto report=GetDlgItem(w,1702);auto before=GetClipboardSequenceNumber();
     SendMessageW(report,EM_SETSEL,0,-1);SendMessageW(report,WM_COPY,0,0);SendMessageW(report,EM_SETSEL,0,0);
-    SetDlgItemTextW(w,1704,GetClipboardSequenceNumber()!=before?L"已复制":L"重试复制");return TRUE;
+    SetDlgItemTextW(w,1704,GetClipboardSequenceNumber()!=before?tr(L"已复制"):tr(L"重试复制"));return TRUE;
    }
    case 1705:shellIntegration(w);d->refresh(w);return TRUE;
   }
- }catch(...){MessageBoxW(w,failure().c_str(),L"右键菜单诊断",MB_ICONWARNING);return TRUE;}
+ }catch(...){MessageBoxW(w,failure().c_str(),tr(L"右键菜单诊断"),MB_ICONWARNING);return TRUE;}
  return FALSE;
 }
 }

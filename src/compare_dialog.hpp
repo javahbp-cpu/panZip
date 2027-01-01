@@ -19,7 +19,7 @@ struct Dialog{
  void reset(){
   result.reset();
   ListView_SetItemCountEx(list,0,0);
-  status(L"选择或拖入两个压缩包，按包内路径、文件大小和 CRC 对比。");enable();
+  status(tr(L"选择或拖入两个压缩包，按包内路径、文件大小和 CRC 对比。"));enable();
  }
  void showRows(){
   if(!result)return;
@@ -54,7 +54,7 @@ struct Dialog{
   ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
   ListView_SetImageList(list,ImageList_Create(px(2),px(26),ILC_COLOR32,1,1),LVSIL_SMALL);
   int i=0;
-  for(auto name:{L"变化",L"包内路径",L"旧版大小",L"新版大小"}){
+  for(auto name:{tr(L"变化"),tr(L"包内路径"),tr(L"旧版大小"),tr(L"新版大小")}){
    LVCOLUMNW c{};c.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;c.pszText=(LPWSTR)name;c.cx=px(90);
    c.fmt=i>1?LVCFMT_RIGHT:LVCFMT_LEFT;ListView_InsertColumn(list,i,&c);++i;
   }
@@ -66,7 +66,7 @@ struct Dialog{
   if(!result||!(item.mask&LVIF_TEXT)||size_t(item.iItem)>=result->rows.size())return;
   auto& r=result->rows[item.iItem];S value;
   switch(item.iSubItem){
-   case 0:value=labels[r.kind];break;
+   case 0:value=tr(labels[r.kind]);break;
    case 1:value=nameSafety::label(result->file(r).name,false,true);break;
    case 2:if(r.oldId>=0)value=sizeText(result->before.archive.files[r.oldId].size);break;
    case 3:if(r.newId>=0)value=sizeText(result->after.archive.files[r.newId].size);break;
@@ -77,7 +77,7 @@ struct Dialog{
   struct Cleanup{HDROP files;~Cleanup(){DragFinish(files);}} cleanup{files};
   if(operation)return;
   UINT count=DragQueryFileW(files,UINT_MAX,nullptr,0);
-  check(count==1||count==2,L"请拖入一个或两个压缩包。");
+  check(count==1||count==2,tr(L"请拖入一个或两个压缩包。"));
   for(UINT i=0;i<count;i++){
    wchar_t path[32768]{};DragQueryFileW(files,i,path,32768);
    int id=count==2?(i?Newer:Old):(GetWindowTextLengthW(GetDlgItem(w,Old))?Newer:Old);
@@ -88,7 +88,7 @@ struct Dialog{
   if(operation)return;
   P oldPath=field(GetDlgItem(w,Old)),newPath=field(GetDlgItem(w,Newer));
   if(op==IDOK){
-   check(oldPath.is_absolute()&&newPath.is_absolute(),L"请先选择两个压缩包。");
+   check(oldPath.is_absolute()&&newPath.is_absolute(),tr(L"请先选择两个压缩包。"));
    reset();
   }else if(!result||result->delta.empty()||dest.empty())return;
   cancelTask=false;error.clear();saved.clear();incoming.reset();
@@ -99,22 +99,22 @@ struct Dialog{
    }catch(...){error=failure();}
    PostMessageW(w,Finished,0,0);
   });
-  operation=op;enable();status(op==IDOK?L"正在对比…":L"正在提取…");
+  operation=op;enable();status(op==IDOK?tr(L"正在对比…"):tr(L"正在提取…"));
  }
  void finish(){
   if(!operation)return;
   worker.join();int op=exchange(operation,0);bool stopped=cancelTask.exchange(false);
   if(!saved.empty())lastResult=saved;
   if(closing){EndDialog(w,0);return;}
-  if(!saved.empty())status(L"已提取到 "+saved.native());
-  else if(stopped)status(L"已停止");
-  else if(!error.empty()){status(L"操作未完成");warning(error,w);}
+  if(!saved.empty())status(tr(L"已提取到 ")+saved.native());
+  else if(stopped)status(tr(L"已停止"));
+  else if(!error.empty()){status(tr(L"操作未完成"));warning(error,w);}
   else if(op==IDOK){result=std::move(incoming);showRows();}
   enable();
  }
  void command(int id){
   if(id==IDCANCEL||id==Stop){
-   if(operation){closing|=id==IDCANCEL;cancelTask=true;status(L"正在停止…");}
+   if(operation){closing|=id==IDCANCEL;cancelTask=true;status(tr(L"正在停止…"));}
    else if(id==IDCANCEL)EndDialog(w,0);
    return;
   }
@@ -129,7 +129,7 @@ struct Dialog{
   else if(id==IDOK)start(id);
   else if(id==Extract&&result&&!result->delta.empty()){
    if(!nameSafety::confirm(w,result->after.archive,result->delta))return;
-   auto dest=pickFolder(L"在此处新建文件夹，只提取新版中新增和修改的文件",result->after.archive.file.parent_path(),w);
+   auto dest=pickFolder(tr(L"在此处新建文件夹，只提取新版中新增和修改的文件"),result->after.archive.file.parent_path(),w);
    if(!dest.empty())start(id,dest);
   }
  }

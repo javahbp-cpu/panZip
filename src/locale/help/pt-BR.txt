@@ -1,0 +1,47 @@
+【Primeiros passos】
+Abrir um arquivo compactado
+Arraste o arquivo para a janela ou pressione Ctrl + O. Clique duas vezes em uma pasta para abri-la. Alt + ↑ sobe um nível e Alt + ← volta à tela anterior.
+
+Pesquisar e visualizar
+Ctrl + F pesquisa em todo o arquivo compactado. Ctrl + Shift + F pesquisa em vários arquivos. Selecione uma imagem ou um arquivo de texto e pressione F4 para visualizar. F5 verifica a integridade do arquivo.
+
+【Extração】
+Extrair apenas alguns arquivos
+Selecione os arquivos e pressione Ctrl + C. Abra a pasta de destino no Explorador de Arquivos e pressione Ctrl + V. Deixe o panZip aberto até a cópia terminar.
+
+Extrair tudo
+Pressione Ctrl + E e escolha o destino. Todo o conteúdo será extraído, mesmo que a busca mostre apenas um resultado. Se houver dois arquivos com o mesmo nome, você pode manter ambos. O novo arquivo receberá um número.
+
+Desfazer uma extração
+Pressione Ctrl + Z e confira o destino antes de confirmar. Os novos arquivos que não foram alterados desde a extração serão excluídos permanentemente. O arquivo original não será restaurado da Lixeira.
+
+【Compactação】
+Criar um arquivo compactado
+Pressione Ctrl + N, selecione os arquivos, escolha o formato e a pasta de destino. Para gerar um arquivo compactado por item, escolha a opção de compactar separadamente.
+
+Dividir um arquivo grande
+Escolha ZIP ou 7Z e informe o tamanho de cada parte, como 100 MB ou 1 GiB. Envie todas as partes juntas. Para extrair o conteúdo, salve todas na mesma pasta e abra a primeira.
+
+Adicionar arquivos
+Copie os arquivos no Explorador. Abra a pasta de destino dentro de um ZIP, ZIPX ou 7Z editável e pressione Ctrl + V. Após a confirmação, o panZip mantém uma cópia do original com a extensão .bak.
+
+【Senhas】
+Ocultar nomes de arquivos
+Escolha 7Z ao criar um arquivo criptografado e digite a senha duas vezes. Em um ZIP criptografado, os nomes dos arquivos continuam visíveis.
+
+Salvar senhas
+Somente as senhas que você decidir salvar ficam no Gerenciador de Credenciais do Windows. Outros aplicativos da mesma conta podem ter acesso a elas.
+
+【Tarefas】
+Extrair vários arquivos compactados
+Pressione Ctrl + J, adicione os arquivos, escolha o destino e inicie a extração. Se uma tarefa falhar, a próxima continua. Você pode repetir apenas as tarefas que falharam.
+
+Retomar a extração de um ZIP
+Para um ZIP compatível, não mova o arquivo nem a pasta .partial. Adicione o mesmo ZIP novamente, ative a retomada e escolha o mesmo destino. O panZip confere os arquivos já gravados. Essa opção não está disponível para 7Z ou RAR.
+
+【Configurações】
+Idioma e barra de ferramentas
+No menu Ferramentas, escolha um idioma ou use o idioma do Windows. Clique com o botão direito na barra de ferramentas para ocultar os botões que você usa pouco.
+
+Menu do Explorador
+No Windows 11, selecione um arquivo compactado e pressione Shift + F10. Se o panZip não aparecer, verifique as configurações do menu do Explorador em Ferramentas. Para soltar arquivos em um ícone ZIP, defina o panZip como aplicativo padrão para ZIP e ative a opção de arrastar e soltar nessas configurações.

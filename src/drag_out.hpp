@@ -15,18 +15,18 @@ struct Items{
   return SHCreateDataObject(parent,UINT(children.size()),children.data(),nullptr,IID_PPV_ARGS(out));
  }
  void load(const P& folder,const vector<P>& files){
-  parent=ILCreateFromPathW(folder.c_str());check(parent!=nullptr,L"临时文件夹不可用。");
+  parent=ILCreateFromPathW(folder.c_str());check(parent!=nullptr,tr(L"临时文件夹不可用。"));
   owned.reserve(files.size());children.reserve(files.size());
   for(auto& file:files){
    checkpoint();
-   auto item=ILCreateFromPathW(file.c_str());check(item!=nullptr,L"无法准备拖出的文件。");
+   auto item=ILCreateFromPathW(file.c_str());check(item!=nullptr,tr(L"无法准备拖出的文件。"));
    owned.push_back(item);children.push_back(ILFindLastID(item));
   }
  }
 };
 template<class Deliver>
 bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids,Deliver deliver,shared_ptr<Stage>* retain=nullptr){
- check(!selected.empty()&&!ids.empty(),L"没有可拖出的文件。");
+ check(!selected.empty()&&!ids.empty(),tr(L"没有可拖出的文件。"));
  // 同一目录的选项需要一个确定的解压基准目录。不能靠路径是否存在猜测，
  // 否则选中 docs 时可能交给资源管理器的却是 docs\docs。
  const auto parent=P(a.files.at(selected.front()).name).parent_path();
@@ -52,18 +52,18 @@ bool prepare(const Archive& a,const vector<int>& selected,const vector<int>& ids
    for(auto& item:fs::directory_iterator(folder)){
     checkpoint();candidates.push_back(item.path());
    }
-   check(candidates.size()==expected,L"重名项数量与选择不符，请分别提取。");
+   check(candidates.size()==expected,tr(L"重名项数量与选择不符，请分别提取。"));
   }else for(int i:selected){
    checkpoint();
    auto path=root/a.files.at(i).name;
-   check(fs::exists(path),L"无法准备全部选中项，已取消拖出。");
+   check(fs::exists(path),tr(L"无法准备全部选中项，已取消拖出。"));
    candidates.push_back(std::move(path));
   }
  }else{
   // 不同父目录的条目以整棵选中树交给 Shell，保留相对路径。
   folder=root.parent_path();candidates.push_back(root);
  }
- check(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),L"无法准备拖出的文件。");
+ check(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),tr(L"无法准备拖出的文件。"));
  struct ComScope{~ComScope(){CoUninitialize();}} comScope;
  Items items;items.load(folder,candidates);
  checkpoint();
@@ -80,12 +80,12 @@ struct Transfer{
  atomic<Items*> items=nullptr;
  atomic_bool copied=false,failed=false;
  HRESULT failureCode=S_OK;
- Transfer(){check(request.h&&ready.h&&finished.h,L"无法创建拖放任务。");}
+ Transfer(){check(request.h&&ready.h&&finished.h,tr(L"无法创建拖放任务。"));}
  void run(const Archive& a,const vector<int>& selected,const vector<int>& ids,Result& result){
-  result.msg=L"已取消拖出";
+  result.msg=tr(L"已取消拖出");
   HANDLE events[]={finished.h,request.h};
   if(WaitForMultipleObjects(2,events,FALSE,INFINITE)!=WAIT_OBJECT_0+1){
-   if(failed)result.dragError=L"目标不接受拖入的文件。";
+   if(failed)result.dragError=tr(L"目标不接受拖入的文件。");
    return;
   }
   try{
@@ -94,11 +94,11 @@ struct Transfer{
     WaitForSingleObject(finished,INFINITE);
     items=nullptr;return copied.load();
    });
-   if(copied)result.msg=L"拖出完成";
-   else if(failed)result.dragError=L"目标没有完成复制，请检查写入权限和可用空间。";
+   if(copied)result.msg=tr(L"拖出完成");
+   else if(failed)result.dragError=tr(L"目标没有完成复制，请检查写入权限和可用空间。");
   }catch(...){
    SetEvent(ready);WaitForSingleObject(finished,INFINITE);
-   if(!cancelTask){result.msg=L"拖出失败";result.dragError=failure();throw;}
+   if(!cancelTask){result.msg=tr(L"拖出失败");result.dragError=failure();throw;}
   }
  }
  // 等待时继续处理窗口绘制、密码提示和取消，不在工作线程调用目标窗口。
@@ -183,7 +183,7 @@ struct Source:IDataObject,IDropSource{
 
 template<class Drag>
 void start(shared_ptr<Archive> a,vector<int> selected,vector<int> ids,Drag drag){
- check(SUCCEEDED(OleInitialize(nullptr)),L"无法初始化文件拖放。");
+ check(SUCCEEDED(OleInitialize(nullptr)),tr(L"无法初始化文件拖放。"));
  struct OleScope{~OleScope(){OleUninitialize();}} oleScope;
  auto source=new Source;
  struct Scope{
@@ -198,7 +198,7 @@ void start(shared_ptr<Archive> a,vector<int> selected,vector<int> ids,Drag drag)
    SetEvent(source->job->finished);source->Release();
   }
  } scope{source};
- begin(L"正在准备拖出的文件",[a,selected=std::move(selected),ids=std::move(ids),job=source->job](Result& result){
+ begin(tr(L"正在准备拖出的文件"),[a,selected=std::move(selected),ids=std::move(ids),job=source->job](Result& result){
   job->run(*a,selected,ids,result);
   if(!result.dragError.empty()&&FAILED(job->failureCode)){
    wchar_t code[24];swprintf(code,size(code),L" (0x%08lX)",DWORD(job->failureCode));
@@ -219,9 +219,9 @@ void start(shared_ptr<Archive> a,vector<int> selected,vector<int> ids,Drag drag)
 void dragSelection(bool clipboard=false){
  if(busy||!current)return;
  auto a=current;auto selected=selection(),ids=expanded(selected);if(ids.empty())return;
- if(a->locked||any_of(ids.begin(),ids.end(),[&](int i){return a->files[i].enc&&!a->key;})){warning(L"请先在工具菜单选择“使用密码打开”。");return;}
+ if(a->locked||any_of(ids.begin(),ids.end(),[&](int i){return a->files[i].enc&&!a->key;})){warning(tr(L"请先在工具菜单选择“使用密码打开”。"));return;}
  if(any_of(ids.begin(),ids.end(),[&](int i){auto& e=a->files.at(i);return nameSafety::suspicious(e.name,e.dir);})){
-  warning(L"所选文件含有易混淆的名称，请核对实际后缀后使用“解压选中项”。");return;
+  warning(tr(L"所选文件含有易混淆的名称，请核对实际后缀后使用“解压选中项”。"));return;
  }
  if(clipboard){copyArchiveFiles(a,std::move(selected),std::move(ids));return;}
  dragOut::start(std::move(a),std::move(selected),std::move(ids),DoDragDrop);

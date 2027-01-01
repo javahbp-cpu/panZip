@@ -1,0 +1,47 @@
+【Primeros pasos】
+Abrir un archivo comprimido
+Arrastra el archivo a la ventana o pulsa Ctrl + O. Haz doble clic en una carpeta para abrirla. Alt + ↑ sube un nivel y Alt + ← vuelve a la vista anterior.
+
+Buscar y previsualizar
+Ctrl + F busca en todo el archivo comprimido. Ctrl + Shift + F busca en varios archivos. Selecciona una imagen o un texto y pulsa F4 para verlo. F5 comprueba la integridad del archivo.
+
+【Extracción】
+Extraer solo algunos archivos
+Selecciona los archivos y pulsa Ctrl + C. Abre la carpeta de destino en el Explorador y pulsa Ctrl + V. Mantén panZip abierto hasta que termine la copia.
+
+Extraer todo
+Pulsa Ctrl + E y elige el destino. Se extrae todo el contenido aunque la búsqueda muestre un solo resultado. Si dos archivos tienen el mismo nombre, puedes conservar ambos. El nuevo recibirá un número.
+
+Deshacer una extracción
+Pulsa Ctrl + Z y revisa el destino antes de confirmar. Se eliminan de forma permanente los archivos nuevos que no se hayan modificado desde la extracción. El archivo original no se recupera de la Papelera.
+
+【Compresión】
+Crear un archivo comprimido
+Pulsa Ctrl + N, selecciona los archivos y elige el formato y el destino. Para crear un archivo comprimido por cada elemento, elige la opción de comprimir por separado.
+
+Dividir un archivo grande
+Elige ZIP o 7Z e indica el tamaño de cada parte, por ejemplo 100 MB o 1 GiB. Envía todas las partes juntas. Para extraerlas, guárdalas en una misma carpeta y abre la primera.
+
+Añadir archivos
+Copia los archivos en el Explorador. Abre la carpeta de destino dentro de un ZIP, ZIPX o 7Z editable y pulsa Ctrl + V. Al confirmar, panZip conserva el original como archivo .bak.
+
+【Contraseñas】
+Ocultar los nombres de los archivos
+Elige 7Z para el cifrado y escribe la contraseña dos veces. En un ZIP cifrado los nombres siguen visibles.
+
+Guardar contraseñas
+Solo las contraseñas que decidas guardar se almacenan en el Administrador de credenciales de Windows. Otras aplicaciones de la misma cuenta podrían leerlas.
+
+【Tareas】
+Extraer varios archivos comprimidos
+Pulsa Ctrl + J, añade los archivos, elige el destino e inicia la extracción. Si una tarea falla, la siguiente continúa. Puedes volver a intentar solo las que fallaron.
+
+Reanudar la extracción de un ZIP
+Si el ZIP admite la reanudación, deja el archivo y la carpeta .partial en su sitio. Vuelve a añadir el mismo ZIP, activa la reanudación y elige el mismo destino. panZip comprueba los archivos ya escritos. Esta opción no está disponible para 7Z ni RAR.
+
+【Ajustes】
+Idioma y barra de herramientas
+En Herramientas, elige un idioma o usa el de Windows. Haz clic con el botón derecho en la barra de herramientas para ocultar los botones que no uses.
+
+Menú del Explorador
+En Windows 11, selecciona un archivo comprimido y pulsa Shift + F10. Si no aparece panZip, revisa los ajustes del menú del Explorador en Herramientas. Para soltar archivos sobre un icono ZIP, establece panZip como aplicación predeterminada para ZIP y activa la opción de arrastrar y soltar en esos ajustes.

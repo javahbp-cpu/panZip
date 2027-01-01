@@ -18,13 +18,13 @@ struct Options{
  bool canRecycle=false;
  void setup(IFileDialogCustomize* ui){
   if(FAILED(ui->AddComboBox(1702)))return;
-  ui->SetControlLabel(1702,L"解压成功后");
-  ui->AddControlItem(1702,Stay,L"解压后保持当前窗口");
-  ui->AddControlItem(1702,Open,L"打开解压位置");
-  ui->AddControlItem(1702,Exit,L"退出 panZip");
+  ui->SetControlLabel(1702,tr(L"解压成功后"));
+  ui->AddControlItem(1702,Stay,tr(L"解压后保持当前窗口"));
+  ui->AddControlItem(1702,Open,tr(L"打开解压位置"));
+  ui->AddControlItem(1702,Exit,tr(L"退出 panZip"));
   if(canRecycle){
-   ui->AddControlItem(1702,Recycle,L"将原包移到回收站…");
-   ui->AddControlItem(1702,RecycleExit,L"回收原包并退出…");
+   ui->AddControlItem(1702,Recycle,tr(L"将原包移到回收站…"));
+   ui->AddControlItem(1702,RecycleExit,tr(L"回收原包并退出…"));
   }
   ui->SetSelectedControlItem(1702,Stay);
  }
@@ -52,7 +52,7 @@ inline void toBin(HWND owner,const Archive& a){
        SUCCEEDED(s.op->SetOperationFlags(FOF_ALLOWUNDO|FOFX_RECYCLEONDELETE|FOF_WANTNUKEWARNING))&&
        SUCCEEDED(SHCreateItemFromParsingName(a.file.c_str(),nullptr,IID_PPV_ARGS(&s.item)))&&
        SUCCEEDED(s.op->DeleteItem(s.item,nullptr)),failed);
- check(unchanged(a),L"原包有变化或正在使用，已取消回收。");
+ check(unchanged(a),tr(L"原包有变化或正在使用，已取消回收。"));
  BOOL stopped=TRUE;
  check(SUCCEEDED(s.op->PerformOperations())&&SUCCEEDED(s.op->GetAnyOperationsAborted(&stopped))&&!stopped&&
        !fs::exists(a.file),failed);
@@ -66,12 +66,12 @@ inline void openLocation(HWND w,const P& result){
  info.hwnd=w;info.lpVerb=L"open";info.lpFile=dir.c_str();info.nShow=SW_SHOW;
  // 工作线程没有消息循环，在退出 COM 前完成 Shell 的启动请求。
  if(!w){checkpoint();info.fMask=SEE_MASK_NOASYNC|SEE_MASK_FLAG_NO_UI;}
- check(available&&ShellExecuteExW(&info),L"解压已完成，但无法打开保存位置。\n"+dir.native());
+ check(available&&ShellExecuteExW(&info),tr(L"解压已完成，但无法打开保存位置。\n")+dir.native());
 }
 inline void openRemote(const P& result){
  // 在任务线程打开共享位置，断线时仍能响应窗口消息。
  auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
- check(SUCCEEDED(hr),L"解压已完成，但无法打开保存位置。");
+ check(SUCCEEDED(hr),tr(L"解压已完成，但无法打开保存位置。"));
  struct ComScope{~ComScope(){CoUninitialize();}} scope;
  openLocation(nullptr,result);
 }
@@ -79,9 +79,9 @@ inline bool apply(HWND w,Action choice,const Archive& archive,const P& result){
  if(result.empty()||choice==Stay)return false;
  if(choice==Open)openLocation(w,result);
  if(recycle(choice)){
-  auto text=nameSafety::visible(archive.file.native())+L"\n\n撤销解压不会还原原包。";
-  if(chooseAction(w,L"解压完成",L"将原压缩包移到回收站？",text.c_str(),
-     {{IDYES,L"移到回收站"},{IDCANCEL,L"保留原包"}})!=IDYES)return false;
+  auto text=nameSafety::visible(archive.file.native())+tr(L"\n\n撤销解压不会还原原包。");
+  if(chooseAction(w,tr(L"解压完成"),tr(L"将原压缩包移到回收站？"),text.c_str(),
+     {{IDYES,tr(L"移到回收站")},{IDCANCEL,tr(L"保留原包")}})!=IDYES)return false;
   toBin(w,archive);return true;
  }
  return false;

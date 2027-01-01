@@ -1,0 +1,47 @@
+【Einstieg】
+Ein Archiv öffnen
+Ziehen Sie das Archiv ins Fenster oder drücken Sie Ctrl + O. Ein Doppelklick öffnet einen Ordner. Alt + ↑ wechselt eine Ebene nach oben, Alt + ← geht zurück.
+
+Suchen und Vorschau
+Ctrl + F durchsucht das gesamte Archiv, Ctrl + Shift + F mehrere Archive. Wählen Sie ein Bild oder eine Textdatei aus und drücken Sie F4 für die Vorschau. F5 prüft das Archiv.
+
+【Entpacken】
+Einzelne Dateien entpacken
+Markieren Sie die Dateien und drücken Sie Ctrl + C. Öffnen Sie den Zielordner im Explorer und drücken Sie Ctrl + V. Lassen Sie panZip geöffnet, bis der Kopiervorgang abgeschlossen ist.
+
+Alles entpacken
+Drücken Sie Ctrl + E und wählen Sie das Ziel. Auch bei nur einem Suchergebnis wird das gesamte Archiv entpackt. Behalten Sie bei Namenskonflikten beide Dateien, erhält die neue eine Nummer.
+
+Entpacken rückgängig machen
+Drücken Sie Ctrl + Z und prüfen Sie den Zielordner. Neu erstellte Dateien, die Sie seit dem Entpacken nicht verändert haben, werden endgültig gelöscht. Das ursprüngliche Archiv bleibt gegebenenfalls im Papierkorb.
+
+【Komprimieren】
+Ein Archiv erstellen
+Wählen Sie mit Ctrl + N die Dateien und anschließend Format und Zielordner. Wenn Sie die Elemente einzeln komprimieren, erhält jedes sein eigenes Archiv.
+
+Ein großes Archiv aufteilen
+Wählen Sie ZIP oder 7Z und geben Sie eine Teilgröße wie 100 MB oder 1 GiB ein. Versenden Sie alle Teile zusammen. Zum Entpacken legen Sie alle Teile in denselben Ordner und öffnen den ersten.
+
+Dateien hinzufügen
+Kopieren Sie Dateien im Explorer. Öffnen Sie in einem bearbeitbaren ZIP-, ZIPX- oder 7Z-Archiv den Zielordner und drücken Sie Ctrl + V. Nach der Bestätigung bleibt das Original als .bak-Datei erhalten.
+
+【Passwörter】
+Dateinamen verbergen
+Wählen Sie beim Verschlüsseln 7Z und geben Sie das Passwort zweimal ein. Bei ZIP bleiben die Dateinamen sichtbar.
+
+Passwörter speichern
+Nur ausdrücklich gespeicherte Passwörter landen in der Windows-Anmeldeinformationsverwaltung. Andere Programme unter demselben Konto können unter Umständen darauf zugreifen.
+
+【Aufgaben】
+Mehrere Archive entpacken
+Drücken Sie Ctrl + J, fügen Sie die Archive hinzu, wählen Sie das Ziel und starten Sie die Warteschlange. Nach einem Fehler läuft die nächste Aufgabe weiter. Sie können nur die fehlgeschlagenen Aufgaben wiederholen.
+
+Entpacken einer ZIP-Datei fortsetzen
+Lassen Sie die unterstützte ZIP-Datei und den Ordner mit der Endung .partial am ursprünglichen Ort. Fügen Sie dieselbe ZIP-Datei erneut hinzu, aktivieren Sie das Fortsetzen und wählen Sie denselben Zielordner. panZip prüft bereits geschriebene Dateien. Für 7Z und RAR ist diese Funktion nicht verfügbar.
+
+【Einstellungen】
+Sprache und Symbolleiste
+Wählen Sie unter „Extras“ eine Sprache oder übernehmen Sie die Windows-Sprache. Per Rechtsklick auf die Symbolleiste können Sie selten genutzte Schaltflächen ausblenden.
+
+Explorer-Menü
+Wählen Sie unter Windows 11 ein Archiv aus und drücken Sie Shift + F10. Falls panZip fehlt, prüfen Sie unter „Extras“ die Einstellungen für das Explorer-Menü. Um Dateien direkt auf ein ZIP-Symbol zu ziehen, legen Sie panZip als Standard-App für ZIP fest und aktivieren Sie dort die ZIP-Ablage.

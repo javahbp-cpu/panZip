@@ -1,9 +1,17 @@
 #include "core.hpp"
 #include "archive_ops.hpp"
 S failure(){
- try{throw;}catch(const S& msg){return msg;}
- catch(const fs::filesystem_error& e){return L"文件操作失败，请检查路径、空间和权限。\n"+e.path1().wstring()+L"\n"+decode(e.code().message(),CP_ACP);}
- catch(const exception& e){return decode(e.what());}catch(...){return L"操作未完成";}
+ try{throw;}catch(const S& msg){
+  // 解码器仍以原始错误工作，只有呈现时才翻译，换行之后的路径原样保留。
+  if(msg==L"操作已取消")return msg;
+  if(auto label=i18n::lookup(msg))return label;
+  auto end=msg.find_first_of(L"\n：");
+  if(end!=S::npos)if(auto label=i18n::lookup(wstring_view(msg).substr(0,end+1)))
+   return label+msg.substr(end+1);
+  return msg;
+ }
+ catch(const fs::filesystem_error& e){return tr(L"文件操作失败，请检查路径、空间和权限。")+S(L"\n")+e.path1().wstring()+L"\n"+decode(e.code().message(),CP_ACP);}
+ catch(const exception& e){return decode(e.what());}catch(...){return tr(L"操作未完成");}
 }
 string_view rawResource(int id){
  auto res=FindResourceW(nullptr,MAKEINTRESOURCEW(id),RT_RCDATA);
@@ -76,6 +84,17 @@ struct EngineFiles{
  }
 };
 #ifndef CORE_TEST
+namespace i18n {
+inline void load(Language lang){
+ if(lang!=Language::Simplified&&catalogs[DWORD(lang)].empty())
+  prepare(lang,decode(decodeResource(220+int(lang))));
+}
+inline void selectLanguage(Language pref,bool persist){
+ auto lang=resolve(pref);load(lang);
+ if(persist&&!save(pref))throw S(tr(L"无法保存语言设置。"));
+ active.store(lang);
+}
+}
 #include "shell_install.hpp"
 #include "update.hpp"
 #include "shell_sync.hpp"
@@ -92,6 +111,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show){
  int argc=0;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);vector<S> args(argv+1,argv+argc);LocalFree(argv);
  try{
 #ifndef CORE_TEST
+  if(args.empty()||!args[0].starts_with(L"--")||args[0]==L"--apply-update")i18n::selectLanguage(i18n::preference(),false);
   if(!args.empty()&&args[0]==L"--apply-update"){
    P updated;
    int code=updates::apply(args,updated);

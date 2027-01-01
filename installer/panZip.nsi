@@ -18,39 +18,39 @@ InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 Icon "${PANZIP_REPO}\src\sail.ico"
 UninstallIcon "${PANZIP_REPO}\src\sail.ico"
 VIProductVersion "${APP_VERSION}.0"
-VIAddVersionKey /LANG=2052 "ProductName" "panZip"
-VIAddVersionKey /LANG=2052 "FileDescription" "panZip 安装程序"
-VIAddVersionKey /LANG=2052 "FileVersion" "${APP_VERSION}"
-VIAddVersionKey /LANG=2052 "ProductVersion" "${APP_VERSION}"
-VIAddVersionKey /LANG=2052 "CompanyName" "panZip project"
-VIAddVersionKey /LANG=2052 "LegalCopyright" "panZip contributors"
 
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\panZip.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "启动 panZip"
+!define MUI_FINISHPAGE_RUN_TEXT "$(PanRun)"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "SimpChinese"
+!include "${PANZIP_REPO}\installer\languages.nsh"
 
 Function .onInit
+  SetRegView 64
+  !insertmacro PanSelectLanguage
   ${IfNot} ${IsNativeAMD64}
   ${OrIfNot} ${AtLeastWin7}
-    MessageBox MB_ICONSTOP "此安装包需要 Windows 7 SP1 或更新版本的 x64 Windows。" /SD IDOK
+    MessageBox MB_ICONSTOP "$(PanSystem)" /SD IDOK
     SetErrorLevel 2
     Abort
   ${EndIf}
   ${If} ${IsWin7}
   ${AndIfNot} ${AtLeastServicePack} 1
-    MessageBox MB_ICONSTOP "请先安装 Windows 7 Service Pack 1。" /SD IDOK
+    MessageBox MB_ICONSTOP "$(PanServicePack)" /SD IDOK
     SetErrorLevel 2
     Abort
   ${EndIf}
   SetShellVarContext current
+FunctionEnd
+
+Function un.onInit
   SetRegView 64
+  !insertmacro PanSelectLanguage
 FunctionEnd
 
 ; 只检查本安装包登记的目录。应用内更新可以先替换主程序，注册表版本可能尚未同步。
@@ -63,7 +63,7 @@ Function CheckInstalledVersion
   ${If} ${FileExists} "$INSTDIR\panZip.exe"
     ${GetFileVersion} "$INSTDIR\panZip.exe" $R0
     ${If} $R0 == ""
-      MessageBox MB_ICONSTOP "无法确认已安装程序的版本。为避免覆盖，请检查安装目录后重试。" /SD IDOK
+      MessageBox MB_ICONSTOP "$(PanUnknownVersion)" /SD IDOK
       SetErrorLevel 7
       Abort
     ${EndIf}
@@ -72,7 +72,7 @@ Function CheckInstalledVersion
   ${EndIf}
   Return
 newer:
-  MessageBox MB_ICONSTOP "已安装的 panZip $R0 高于此安装包 ${APP_VERSION}。请使用相同或更新版本的安装包。" /SD IDOK
+  MessageBox MB_ICONSTOP "$(PanNewer)" /SD IDOK
   SetErrorLevel 6
   Abort
 FunctionEnd
@@ -108,15 +108,15 @@ check:
   Sleep 100
   Goto check
 blocked:
-  MessageBox MB_ICONSTOP "文件被占用或权限不足，未开始${action}。请关闭相关程序或检查权限后重试。$\r$\n$3" /SD IDOK
+  MessageBox MB_ICONSTOP "$(${action})$\r$\n$3" /SD IDOK
   SetErrorLevel ${code}
   Abort
 FunctionEnd
 !macroend
 
 ; 覆盖需要写入权限和独占访问，卸载只需要能删除。
-!insertmacro DefineTargetCheck CheckWriteTarget 0x40000000 0 覆盖 4
-!insertmacro DefineTargetCheck un.CheckDeleteTarget 0x10000 7 卸载 5
+!insertmacro DefineTargetCheck CheckWriteTarget 0x40000000 0 PanWriteBlocked 4
+!insertmacro DefineTargetCheck un.CheckDeleteTarget 0x10000 7 PanDeleteBlocked 5
 !macro CheckTargets fn
   Push "$INSTDIR\panZip.exe"
   Call ${fn}
@@ -136,7 +136,7 @@ Section "panZip"
   ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
   ${If} $0 != ""
   ${AndIf} $0 != $INSTDIR
-    MessageBox MB_ICONSTOP "panZip 已安装在 $0。请使用原目录，或卸载后再更换位置。" /SD IDOK
+    MessageBox MB_ICONSTOP "$(PanLocation)" /SD IDOK
     SetErrorLevel 3
     Abort
   ${EndIf}
@@ -145,7 +145,7 @@ Section "panZip"
     ${OrIf} ${FileExists} "$INSTDIR\Uninstall.exe"
     ${OrIf} ${FileExists} "$INSTDIR\LICENSE"
     ${OrIf} ${FileExists} "$INSTDIR\使用说明.txt"
-      MessageBox MB_ICONSTOP "此目录已有同名文件，请选择其他安装目录。" /SD IDOK
+      MessageBox MB_ICONSTOP "$(PanConflict)" /SD IDOK
       SetErrorLevel 3
       Abort
     ${EndIf}
@@ -174,8 +174,9 @@ Section "panZip"
   IfErrors failed
 
   CreateDirectory "$SMPROGRAMS\${START_MENU}"
-  CreateShortcut "$SMPROGRAMS\${START_MENU}\panZip.lnk" "$INSTDIR\panZip.exe"
-  CreateShortcut "$SMPROGRAMS\${START_MENU}\卸载 panZip.lnk" "$INSTDIR\Uninstall.exe"
+  ; 升级和卸载继续使用原快捷方式路径，只翻译说明。
+  CreateShortcut "$SMPROGRAMS\${START_MENU}\panZip.lnk" "$INSTDIR\panZip.exe" "" "" 0 SW_SHOWNORMAL "" "$(PanRun)"
+  CreateShortcut "$SMPROGRAMS\${START_MENU}\卸载 panZip.lnk" "$INSTDIR\Uninstall.exe" "" "" 0 SW_SHOWNORMAL "" "$(PanRemove)"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "panZip"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "panZip project"
@@ -190,7 +191,7 @@ Section "panZip"
   IfErrors failed
   Goto done
 failed:
-  MessageBox MB_ICONSTOP "安装未完成。请关闭 panZip，并确认安装目录可写后重试。" /SD IDOK
+  MessageBox MB_ICONSTOP "$(PanFailed)" /SD IDOK
   SetErrorLevel 4
   Abort
 done:
@@ -221,7 +222,7 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   Goto removed
 removeFailed:
-  MessageBox MB_ICONSTOP "卸载未完成。请关闭相关程序并检查权限后重试。" /SD IDOK
+  MessageBox MB_ICONSTOP "$(PanRemoveFailed)" /SD IDOK
   SetErrorLevel 5
   Abort
 removed:

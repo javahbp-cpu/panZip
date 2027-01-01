@@ -12,7 +12,7 @@ bool isCurrent(int id){return id>=First&&id<First+Slots&&crumbs[id-First].end==f
 void create(){
  back=child(L"BUTTON",L"←",BS_OWNERDRAW,Back);
  forwardButton=child(L"BUTTON",L"→",BS_OWNERDRAW,Forward);
- up=child(L"BUTTON",L"↑ 上一级",BS_OWNERDRAW,Up);
+ up=child(L"BUTTON",tr(L"↑ 上一级"),BS_OWNERDRAW,Up);
 }
 // 包里可能没有单独的父目录条目，按原始路径分隔符定位，显示名只用于绘制。
 size_t parent(size_t end){
@@ -47,7 +47,7 @@ void arrange(int width){
   x+=span;room-=span;
  };
  if(inside){
-  place(0,L"根目录",min(room,px(54)));
+  place(0,tr(L"根目录"),min(room,px(54)));
   // 从末尾保留能放下的层级，省略号列出其余目录。控件数量不随路径深度增长。
   struct Part{size_t end;S name;int width;};
   vector<Part> tail;

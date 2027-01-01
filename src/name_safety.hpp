@@ -32,8 +32,8 @@ inline S label(wstring_view path,bool folder=false,bool full=false){
  auto text=full?path:leaf(path);
  if(!suspicious(path,folder))return S(text);
  auto name=leaf(path);auto dot=name.rfind(L'.');
- S ext=folder?L"目录":dot==wstring_view::npos||dot==0?L"无后缀":visible(S(name.substr(dot)));
- return L"注意 ["+ext+L"]  "+visible(S(text));
+ S ext=folder?tr(L"目录"):dot==wstring_view::npos||dot==0?tr(L"无后缀"):visible(S(name.substr(dot)));
+ return tr(L"注意 [")+ext+L"]  "+visible(S(text));
 }
 // 仅给同名行加原始目录序号。排序和筛选不会改变序号，也不改变实际保存的文件名。
 inline S rowLabel(const S& name,bool dir,int index,bool clash,bool full=false){
@@ -50,8 +50,8 @@ inline bool confirm(HWND owner,const Archive& a,const vector<int>& selected={}){
  if(selected.empty()){for(auto& e:a.files)visit(e);}
  else for(int i:selected)visit(a.files.at(i));
  if(!count)return true;
- auto message=visible(a.file.filename().wstring())+L" 中有 "+to_wstring(count)+L" 项使用易混淆的双后缀或文字方向控制符。\n\n"+
-  sample+L"\n\n方括号内为实际后缀或类型，◇ 表示方向控制符。请确认来源可信后再继续解压。";
- return MessageBoxW(owner,message.c_str(),L"请核对文件名",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)==IDOK;
+ auto message=visible(a.file.filename().wstring())+tr(L" 中有 ")+to_wstring(count)+tr(L" 项使用易混淆的双后缀或文字方向控制符。\n\n")+
+  sample+tr(L"\n\n方括号内为实际后缀或类型，◇ 表示方向控制符。请确认来源可信后再继续解压。");
+ return MessageBoxW(owner,message.c_str(),tr(L"请核对文件名"),MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)==IDOK;
 }
 }

@@ -31,47 +31,47 @@ bool enabled(){
 }
 void enable(bool on){
  DWORD value=on;
- check(RegSetKeyValueW(HKEY_CURRENT_USER,settings,L"AutoUpdate",REG_DWORD,&value,sizeof(value))==ERROR_SUCCESS,L"无法保存自动更新设置。");
+ check(RegSetKeyValueW(HKEY_CURRENT_USER,settings,L"AutoUpdate",REG_DWORD,&value,sizeof(value))==ERROR_SUCCESS,tr(L"无法保存自动更新设置。"));
 }
 unsigned number(string_view s){
  unsigned n=0;auto end=s.data()+s.size();auto r=from_chars(s.data(),end,n);
- check(r.ec==errc{}&&r.ptr==end&&(s.size()==1||s.front()!='0'),L"更新清单的数字无效。");return n;
+ check(r.ec==errc{}&&r.ptr==end&&(s.size()==1||s.front()!='0'),tr(L"更新清单的数字无效。"));return n;
 }
 Version parse(string_view text){
  Version v{};
  for(int i=0;i<3;i++){
   auto pos=text.find('.');
-  check((pos==string_view::npos)==(i==2),L"更新版本号无效。");
-  v[i]=number(text.substr(0,pos));check(v[i]<=65535,L"更新版本号过大。");
+  check((pos==string_view::npos)==(i==2),tr(L"更新版本号无效。"));
+  v[i]=number(text.substr(0,pos));check(v[i]<=65535,tr(L"更新版本号过大。"));
   if(i!=2)text.remove_prefix(pos+1);
  }
  return v;
 }
 string bytes(string_view hex,size_t length){
- check(hex.size()==length*2,L"更新清单字段长度不正确。");
+ check(hex.size()==length*2,tr(L"更新清单字段长度不正确。"));
  string out(length,0);
  for(size_t i=0;i<length;i++){
   unsigned b=0;auto p=hex.data()+2*i;auto r=from_chars(p,p+2,b,16);
-  check(r.ec==errc{}&&r.ptr==p+2,L"更新清单编码无效。");out[i]=char(b);
+  check(r.ec==errc{}&&r.ptr==p+2,tr(L"更新清单编码无效。"));out[i]=char(b);
  }
  return out;
 }
 struct Algorithm{
  BCRYPT_ALG_HANDLE h=nullptr;
- Algorithm(LPCWSTR name){check(BCryptOpenAlgorithmProvider(&h,name,nullptr,0)==0,L"系统加密组件不可用。");}
+ Algorithm(LPCWSTR name){check(BCryptOpenAlgorithmProvider(&h,name,nullptr,0)==0,tr(L"系统加密组件不可用。"));}
  ~Algorithm(){BCryptCloseAlgorithmProvider(h,0);}
 };
 string digest(string_view data){
  Algorithm alg(BCRYPT_SHA256_ALGORITHM);
  DWORD size=0,n=0;
- check(BCryptGetProperty(alg.h,BCRYPT_OBJECT_LENGTH,(PUCHAR)&size,sizeof(size),&n,0)==0,L"无法初始化校验。");
+ check(BCryptGetProperty(alg.h,BCRYPT_OBJECT_LENGTH,(PUCHAR)&size,sizeof(size),&n,0)==0,tr(L"无法初始化校验。"));
  vector<UCHAR> object(size);
  BCRYPT_HASH_HANDLE hash=nullptr;
- check(BCryptCreateHash(alg.h,&hash,object.data(),size,nullptr,0,0)==0,L"无法创建校验。");
+ check(BCryptCreateHash(alg.h,&hash,object.data(),size,nullptr,0,0)==0,tr(L"无法创建校验。"));
  string result(32,0);
  bool ok=BCryptHashData(hash,(PUCHAR)data.data(),ULONG(data.size()),0)==0&&
          BCryptFinishHash(hash,(PUCHAR)result.data(),32,0)==0;
- BCryptDestroyHash(hash);check(ok,L"无法完成 SHA-256 校验。");return result;
+ BCryptDestroyHash(hash);check(ok,tr(L"无法完成 SHA-256 校验。"));return result;
 }
 // 摘要只显示短文本，拒绝异常编码、控制字符和改变文字方向的格式标记。
 vector<S> readNotes(string_view raw){
@@ -96,42 +96,42 @@ S bulletList(const vector<S>& notes){
  S result;
  for(auto& note:notes){
   if(!result.empty())result+=L"\n";
-  result+=L"•  "+note;
+  result+=S(L"•  ")+tr(note.c_str());
  }
  return result;
 }
 struct Release{string tag,sha;unsigned size=0;vector<S> notes;bool gitee=false;};
 // v1 供旧版读取。v2 把更新内容和目标程序放进同一份签名，不能单独替换说明。
 Release verify(string_view text){
- check(text.size()<=manifestLimit,L"更新清单过大。");
+ check(text.size()<=manifestLimit,tr(L"更新清单过大。"));
  auto next=[&](){
-  auto pos=text.find('|');check(pos!=string_view::npos,L"更新清单格式无效。");
+  auto pos=text.find('|');check(pos!=string_view::npos,tr(L"更新清单格式无效。"));
   auto part=text.substr(0,pos);text.remove_prefix(pos+1);return part;
  };
  auto payload=text;
  auto scheme=next();bool hasNotes=scheme=="panZip-Windows-x64-v2";
- check(hasNotes||(scheme=="FengZip-Windows-x64-v1"&&payload.size()<512),L"更新平台不匹配。");
+ check(hasNotes||(scheme=="FengZip-Windows-x64-v1"&&payload.size()<512),tr(L"更新平台不匹配。"));
  string tag(next());parse(tag);
- auto size=number(next());check(size>0&&size<=limit,L"更新文件大小无效。");
+ auto size=number(next());check(size>0&&size<=limit,tr(L"更新文件大小无效。"));
  auto sha=bytes(next(),32);
  auto notes=hasNotes?next():string_view{};
  auto sig=bytes(text,64),pub=bytes(updateKey,72);
  auto hash=digest(payload.substr(0,payload.size()-text.size()-1));
  Algorithm alg(BCRYPT_ECDSA_P256_ALGORITHM);BCRYPT_KEY_HANDLE key=nullptr;
- check(BCryptImportKeyPair(alg.h,nullptr,BCRYPT_ECCPUBLIC_BLOB,&key,(PUCHAR)pub.data(),ULONG(pub.size()),0)==0,L"更新公钥无效。");
+ check(BCryptImportKeyPair(alg.h,nullptr,BCRYPT_ECCPUBLIC_BLOB,&key,(PUCHAR)pub.data(),ULONG(pub.size()),0)==0,tr(L"更新公钥无效。"));
  bool ok=BCryptVerifySignature(key,nullptr,(PUCHAR)hash.data(),32,(PUCHAR)sig.data(),64,0)==0;
- BCryptDestroyKey(key);check(ok,L"更新签名验证失败，已保留当前版本。");
+ BCryptDestroyKey(key);check(ok,tr(L"更新签名验证失败，已保留当前版本。"));
  return {tag,sha,size,hasNotes?readNotes(notes):vector<S>{}};
 }
 using Http=unique_ptr<void,decltype(&WinHttpCloseHandle)>;
 struct Url{S host,path;};
 Url split(const S& url,bool gitee=false){
  URL_COMPONENTS c{sizeof(c)};c.dwHostNameLength=c.dwUrlPathLength=c.dwExtraInfoLength=DWORD(-1);
- check(url.size()<16384&&WinHttpCrackUrl(url.c_str(),0,0,&c)&&c.nScheme==INTERNET_SCHEME_HTTPS&&c.nPort==443,L"更新链接不安全。");
+ check(url.size()<16384&&WinHttpCrackUrl(url.c_str(),0,0,&c)&&c.nScheme==INTERNET_SCHEME_HTTPS&&c.nPort==443,tr(L"更新链接不安全。"));
  S host(c.lpszHostName,c.dwHostNameLength),path(c.lpszUrlPath,c.dwUrlPathLength);
  // 跳转也限定在当前下载源，切换源时从固定的版本地址重新请求。
  check(gitee?(host==L"gitee.com"||host==L"foruda.gitee.com"):
-       (host==L"github.com"||host==L"release-assets.githubusercontent.com"||host==L"objects.githubusercontent.com"),L"更新下载站点不受信任。");
+       (host==L"github.com"||host==L"release-assets.githubusercontent.com"||host==L"objects.githubusercontent.com"),tr(L"更新下载站点不受信任。"));
  if(c.dwExtraInfoLength)path.append(c.lpszExtraInfo,c.dwExtraInfoLength);
  return {host,path};
 }
@@ -139,7 +139,7 @@ Url split(const S& url,bool gitee=false){
 S alternate(const S& url){
  bool mirror=url.starts_with(giteeReleases);
  wstring_view base=mirror?giteeReleases:releases;
- check(url.starts_with(base)&&url.ends_with(L"/panZip.exe"),L"更新文件地址无效。");
+ check(url.starts_with(base)&&url.ends_with(L"/panZip.exe"),tr(L"更新文件地址无效。"));
  return S(mirror?releases:giteeReleases)+url.substr(base.size());
 }
 constexpr unsigned retryingDownload=UINT_MAX; // 超出更新包大小上限，仅用于进度提示。
@@ -152,22 +152,22 @@ template<class Send> string requestWithRetry(const S& url,stop_token stop,Send s
  const bool manifest=url==manifestUrl||url==legacyManifestUrl;
  const bool package=received&&expected&&expected<=limit&&(url.starts_with(releases)||url.starts_with(giteeReleases))&&url.ends_with(L"/panZip.exe");
  for(int attempt=0;;++attempt){
-  check(!stop.stop_requested(),L"更新已取消或超时。");
+  check(!stop.stop_requested(),tr(L"更新已取消或超时。"));
   try{
    auto data=send(attempt!=0);
-   check(!stop.stop_requested(),L"更新已取消或超时。");
+   check(!stop.stop_requested(),tr(L"更新已取消或超时。"));
    if(!package||attempt||data.size()>=expected)return data;
   }
   catch(const RequestFailure& e){
-   check(!stop.stop_requested(),L"更新已取消或超时。");
+   check(!stop.stop_requested(),tr(L"更新已取消或超时。"));
    bool transient=e.code==ERROR_WINHTTP_TIMEOUT||e.code==ERROR_WINHTTP_CANNOT_CONNECT||
     e.code==ERROR_WINHTTP_CONNECTION_ERROR||e.code==ERROR_WINHTTP_NAME_NOT_RESOLVED||e.code==ERROR_WINHTTP_RESEND_REQUEST||
     e.code==ERROR_WINHTTP_INVALID_SERVER_RESPONSE;
    if(attempt||(!manifest&&!package)||!transient)
-    throw S(L"更新请求失败（")+e.step+L"，WinHTTP "+to_wstring(e.code)+L"）。请稍后重试。";
+    throw S(tr(L"更新请求失败（"))+e.step+L"，WinHTTP "+to_wstring(e.code)+tr(L"）。请稍后重试。");
   }
   // 低速并行下载和断线重试共用一次换源机会。
-  if(package&&alternateUsed&&alternateUsed->exchange(true))throw S(L"更新下载中断。");
+  if(package&&alternateUsed&&alternateUsed->exchange(true))throw S(tr(L"更新下载中断。"));
   if(package)received->store(retryingDownload);
   for(int i=0;i<6&&!stop.stop_requested();++i)Sleep(50);
  }
@@ -192,7 +192,7 @@ string DownloadSession::download(S url,size_t cap,stop_token stop,atomic<unsigne
  },cap,received,alternateUsed);
 }
 string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned>* received,ULONGLONG started){
- check(!stop.stop_requested(),L"更新已取消或超时。");
+ check(!stop.stop_requested(),tr(L"更新已取消或超时。"));
  if(!session){
   // WinHTTP 的默认代理可能是直连。优先采用当前用户已启用的手动代理及例外列表。
   WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg{};
@@ -206,18 +206,18 @@ string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned
   session=std::move(opened);
  }
  const bool requestNotes=url==manifestUrl,mirror=giteeUrl(url),releasePage=url==giteeLatest;
- auto active=[&]{check(!stop.stop_requested()&&GetTickCount64()-started<120000,L"更新已取消或超时。");};
+ auto active=[&]{check(!stop.stop_requested()&&GetTickCount64()-started<120000,tr(L"更新已取消或超时。"));};
  for(int redirect=0;redirect<5;redirect++){
   active();auto u=split(url,mirror);
   auto& server=servers.try_emplace(u.host,nullptr,WinHttpCloseHandle).first->second;
   if(!server)server.reset(WinHttpConnect(session.get(),u.host.c_str(),443,0));
-  transferred(bool(server),L"连接服务器");
+  transferred(bool(server),tr(L"连接服务器"));
   const wchar_t* json[]={L"application/json",nullptr};
   Http req(WinHttpOpenRequest(server.get(),L"GET",u.path.c_str(),nullptr,nullptr,releasePage?json:nullptr,WINHTTP_FLAG_SECURE|WINHTTP_FLAG_REFRESH),WinHttpCloseHandle);
   DWORD disable=WINHTTP_DISABLE_REDIRECTS|WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;
   check(req&&WinHttpSetOption(req.get(),WINHTTP_OPTION_DISABLE_FEATURE,&disable,sizeof(disable)),error);
-  transferred(WinHttpSendRequest(req.get(),nullptr,0,nullptr,0,0,0),L"发送请求");active();
-  transferred(WinHttpReceiveResponse(req.get(),nullptr),L"接收响应");active();
+  transferred(WinHttpSendRequest(req.get(),nullptr,0,nullptr,0,0,0),tr(L"发送请求"));active();
+  transferred(WinHttpReceiveResponse(req.get(),nullptr),tr(L"接收响应"));active();
   DWORD code=0,n=sizeof(code);
   check(WinHttpQueryHeaders(req.get(),WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&code,&n,nullptr),error);
   if(code==301||code==302||code==303||code==307||code==308){
@@ -227,32 +227,32 @@ string DownloadSession::request(S url,size_t cap,stop_token stop,atomic<unsigned
   }
   if(requestNotes&&code==404)throw MissingManifest{};
   if(received&&(code==403||code==404||code==408||code==429||code>=500))
-   throw RequestFailure{ERROR_WINHTTP_INVALID_SERVER_RESPONSE,L"下载更新"};
-  check(code==200,L"更新服务暂时不可用，请稍后重试。");
+   throw RequestFailure{ERROR_WINHTTP_INVALID_SERVER_RESPONSE,tr(L"下载更新")};
+  check(code==200,tr(L"更新服务暂时不可用，请稍后重试。"));
   string data;char buf[65536];
   if(received&&cap<=limit)data.reserve(cap);
   for(;;){
-   active();DWORD got=0;transferred(WinHttpReadData(req.get(),buf,sizeof(buf),&got),L"接收数据");
+   active();DWORD got=0;transferred(WinHttpReadData(req.get(),buf,sizeof(buf),&got),tr(L"接收数据"));
    if(!got){active();return data;}
-   check(data.size()+got<=cap,L"更新文件超过预期大小。");data.append(buf,got);
+   check(data.size()+got<=cap,tr(L"更新文件超过预期大小。"));data.append(buf,got);
    if(received)received->store(unsigned(data.size()));
   }
  }
- throw S(L"更新链接跳转过多。");
+ throw S(tr(L"更新链接跳转过多。"));
 }
 inline string download(S url,size_t cap,stop_token stop,atomic<unsigned>* received=nullptr){
  return DownloadSession{}.download(std::move(url),cap,stop,received);
 }
 Version fileVersion(const P& file){
  DWORD dummy=0,n=GetFileVersionInfoSizeW(file.c_str(),&dummy);
- check(n&&n<1024*1024,L"无法读取版本。");
+ check(n&&n<1024*1024,tr(L"无法读取版本。"));
  vector<char> buf(n);void* value=nullptr;UINT size=0;
  check(GetFileVersionInfoW(file.c_str(),0,n,buf.data())&&
        ((VerQueryValueW(buf.data(),L"\\StringFileInfo\\040904b0\\ProductName",&value,&size)&&
          size==7&&wstring_view((wchar_t*)value,6)==L"panZip")||
         (VerQueryValueW(buf.data(),L"\\StringFileInfo\\080404b0\\ProductName",&value,&size)&&
          size==8&&wstring_view((wchar_t*)value,7)==L"FengZip"))&&
-       VerQueryValueW(buf.data(),L"\\",&value,&size)&&size>=sizeof(VS_FIXEDFILEINFO),L"程序版本信息不匹配。");
+       VerQueryValueW(buf.data(),L"\\",&value,&size)&&size>=sizeof(VS_FIXEDFILEINFO),tr(L"程序版本信息不匹配。"));
  auto info=(VS_FIXEDFILEINFO*)value;
  return {HIWORD(info->dwFileVersionMS),LOWORD(info->dwFileVersionMS),HIWORD(info->dwFileVersionLS)};
 }
@@ -261,9 +261,9 @@ struct Package{
  string data;
  void validate()const{
   if(data.size()<release.size)
-   throw S(L"更新下载不完整（已收到 ")+to_wstring(data.size())+L" / "+to_wstring(release.size)+L" 字节）。已保留当前版本，请稍后重试。";
-  check(data.size()==release.size,L"更新文件超过预期大小，已保留当前版本。");
-  check(digest(data)==release.sha,L"更新文件 SHA-256 校验失败，已保留当前版本。");
+   throw S(tr(L"更新下载不完整（已收到 "))+to_wstring(data.size())+L" / "+to_wstring(release.size)+tr(L" 字节）。已保留当前版本，请稍后重试。");
+  check(data.size()==release.size,tr(L"更新文件超过预期大小，已保留当前版本。"));
+  check(digest(data)==release.sha,tr(L"更新文件 SHA-256 校验失败，已保留当前版本。"));
  }
 };
 template<class Get> Release latest(Version installed,Get get,string* channel=nullptr){
@@ -271,7 +271,7 @@ template<class Get> Release latest(Version installed,Get get,string* channel=nul
  Release rel;
  try{
   rel=verify(get(manifestUrl,manifestLimit));
-  check(!rel.notes.empty(),L"更新清单缺少版本说明。");
+  check(!rel.notes.empty(),tr(L"更新清单缺少版本说明。"));
  }catch(const MissingManifest&){rel=verify(get(legacyManifestUrl,512));}
  if(channel)*channel=rel.tag;
  return parse(rel.tag)>installed?rel:Release{};
@@ -283,9 +283,9 @@ inline string giteeTag(string json,bool page){
  auto release=yyjson_obj_get(root,"release");
  auto tag=page?yyjson_obj_get(yyjson_obj_get(release,"tag"),"name"):yyjson_obj_get(root,"tag_name");
  auto preview=page?yyjson_obj_get(yyjson_obj_get(release,"release"),"is_prerelease"):yyjson_obj_get(root,"prerelease");
- check(yyjson_is_str(tag)&&yyjson_get_len(tag)<=18&&yyjson_is_false(preview),L"Gitee 发行版信息无效。");
+ check(yyjson_is_str(tag)&&yyjson_get_len(tag)<=18&&yyjson_is_false(preview),tr(L"Gitee 发行版信息无效。"));
  string name(yyjson_get_str(tag),yyjson_get_len(tag));
- check(name.starts_with('v'),L"Gitee 版本号无效。");parse(string_view(name).substr(1));
+ check(name.starts_with('v'),tr(L"Gitee 版本号无效。"));parse(string_view(name).substr(1));
  return name;
 }
 template<class Get> Release giteeRelease(Get get,stop_token stop={}){
@@ -297,7 +297,7 @@ template<class Get> Release giteeRelease(Get get,stop_token stop={}){
   name=giteeTag(get(giteeApi,metadataLimit),false);
  }
  auto rel=verify(get(S(giteeReleases)+decode(name)+L"/panZip.v2.update",manifestLimit));
- check(!rel.notes.empty()&&name=="v"+rel.tag,L"Gitee 更新清单与发行版不一致。");
+ check(!rel.notes.empty()&&name=="v"+rel.tag,tr(L"Gitee 更新清单与发行版不一致。"));
  rel.gitee=true;return rel;
 }
 struct Probe{Release release;S error;ULONGLONG finished=0;};
@@ -309,7 +309,7 @@ Release chooseSource(const Probe& github,const Probe& gitee){
  }
  if(b.tag.empty())return a;
  if(a.tag!=b.tag)return parse(a.tag)>parse(b.tag)?a:b;
- check(a.sha==b.sha&&a.size==b.size,L"两个下载源的同版文件不一致，已停止更新。");
+ check(a.sha==b.sha&&a.size==b.size,tr(L"两个下载源的同版文件不一致，已停止更新。"));
  return a.notes.empty()||gitee.finished<=github.finished?b:a;
 }
 template<class Get> Package fetch(const Release& rel,Get get){
@@ -322,17 +322,17 @@ S hex(string_view data){
 }
 string fileDigest(HANDLE file){
  LARGE_INTEGER n{};
- check(GetFileSizeEx(file,&n)&&n.QuadPart>0&&U(n.QuadPart)<=limit,L"更新文件大小异常。");
+ check(GetFileSizeEx(file,&n)&&n.QuadPart>0&&U(n.QuadPart)<=limit,tr(L"更新文件大小异常。"));
  string data(size_t(n.QuadPart),0);DWORD got=0;
- check(ReadFile(file,data.data(),DWORD(data.size()),&got,nullptr)&&got==data.size(),L"读取更新文件失败。");
+ check(ReadFile(file,data.data(),DWORD(data.size()),&got,nullptr)&&got==data.size(),tr(L"读取更新文件失败。"));
  return digest(data);
 }
 P pending(const P& dir,const string& sha){return dir/(L".fengzip-"+hex(sha)+L".exe");}
 // 只在短暂占用持续存在时打扰用户。重试仍需核对两个文件，不能覆盖被换过的程序。
 bool retryUpdate(const P& target,DWORD error){
- S msg=L"无法替换以下文件：\n"+target.wstring()+L"\n\n请关闭其他 panZip 窗口，确认目录可写后点“重试”。\n点“取消”保留当前版本。";
- msg+=L"\n\nWindows 错误 "+to_wstring(error);
- return MessageBoxW(nullptr,msg.c_str(),L"panZip 更新未完成",MB_RETRYCANCEL|MB_ICONWARNING|MB_SETFOREGROUND)==IDRETRY;
+ S msg=tr(L"无法替换以下文件：\n")+target.wstring()+tr(L"\n\n请关闭其他 panZip 窗口，确认目录可写后点“重试”。\n点“取消”保留当前版本。");
+ msg+=tr(L"\n\nWindows 错误 ")+to_wstring(error);
+ return MessageBoxW(nullptr,msg.c_str(),tr(L"panZip 更新未完成"),MB_RETRYCANCEL|MB_ICONWARNING|MB_SETFOREGROUND)==IDRETRY;
 }
 int replaceUpdate(const P& source,const P& target,const S& expected,P& updated,
                   const function<bool(const P&,DWORD)>& retry=retryUpdate){
@@ -378,14 +378,14 @@ int apply(const vector<S>& args,P& updated){
  Handle ready(reinterpret_cast<HANDLE>(uintptr_t(number(utf8(args[3])))));
  if(!SetEvent(ready))return 5;
  try{
-  check(WaitForSingleObject(parent,15000)==WAIT_OBJECT_0,L"原程序未正常退出。");
+  check(WaitForSingleObject(parent,15000)==WAIT_OBJECT_0,tr(L"原程序未正常退出。"));
   parent.close();ready.close();
   int code=replaceUpdate(executable,target,args[2],updated);
-  if(code==6||code==8)throw S(code==6?L"新版文件校验失败。":L"原程序已经改变，未覆盖该文件。");
+  if(code==6||code==8)throw S(code==6?tr(L"新版文件校验失败。"):tr(L"原程序已经改变，未覆盖该文件。"));
   return code;
  }catch(...){
-  auto msg=failure()+L"\n\n请重新打开以下程序，选择“工具 → 检查更新”。\n"+target.wstring();
-  MessageBoxW(nullptr,msg.c_str(),L"panZip 更新未完成",MB_OK|MB_ICONWARNING);
+  auto msg=failure()+tr(L"\n\n请重新打开以下程序，选择“工具 → 检查更新”。\n")+target.wstring();
+  MessageBoxW(nullptr,msg.c_str(),tr(L"panZip 更新未完成"),MB_OK|MB_ICONWARNING);
   return 1;
  }
 }
@@ -398,28 +398,28 @@ void install(const Package& pkg){
   DWORD n=0;
   bool ok=WriteFile(output,pkg.data.data(),pkg.release.size,&n,nullptr)&&n==pkg.release.size&&FlushFileBuffers(output);
   output.close();
-  if(!ok){DeleteFileW(path.c_str());throw S(L"写入更新失败，请检查可用空间。");}
- }else check(GetLastError()==ERROR_FILE_EXISTS,L"当前目录不可写，无法自动更新。");
+  if(!ok){DeleteFileW(path.c_str());throw S(tr(L"写入更新失败，请检查可用空间。"));}
+ }else check(GetLastError()==ERROR_FILE_EXISTS,tr(L"当前目录不可写，无法自动更新。"));
  Handle locked(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
- check(locked.h!=INVALID_HANDLE_VALUE&&fileDigest(locked)==pkg.release.sha&&fileVersion(path)==parse(pkg.release.tag),L"新版文件验证失败。");
+ check(locked.h!=INVALID_HANDLE_VALUE&&fileDigest(locked)==pkg.release.sha&&fileVersion(path)==parse(pkg.release.tag),tr(L"新版文件验证失败。"));
  Handle old(CreateFileW(executable.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));
- check(old.h!=INVALID_HANDLE_VALUE&&fileVersion(executable)<parse(pkg.release.tag),L"当前程序已变化，取消更新。");
+ check(old.h!=INVALID_HANDLE_VALUE&&fileVersion(executable)<parse(pkg.release.tag),tr(L"当前程序已变化，取消更新。"));
  Handle parent;
- check(DuplicateHandle(GetCurrentProcess(),GetCurrentProcess(),GetCurrentProcess(),&parent.h,SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,TRUE,0),L"无法准备更新。");
+ check(DuplicateHandle(GetCurrentProcess(),GetCurrentProcess(),GetCurrentProcess(),&parent.h,SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,TRUE,0),tr(L"无法准备更新。"));
  SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
- Handle ready(CreateEventW(&sa,TRUE,FALSE,nullptr));check(ready.h,L"无法创建更新事件。");
+ Handle ready(CreateEventW(&sa,TRUE,FALSE,nullptr));check(ready.h,tr(L"无法创建更新事件。"));
  HANDLE inherited[]={parent.h,ready.h};
  S command=quote(path.wstring())+L" --apply-update "+to_wstring(uintptr_t(parent.h))+L" "+hex(fileDigest(old))+L" "+to_wstring(uintptr_t(ready.h));
  STARTUPINFOEXW si{};si.StartupInfo.cb=sizeof(si);PROCESS_INFORMATION pi{};
  SIZE_T size=0;InitializeProcThreadAttributeList(nullptr,1,0,&size);
  vector<unsigned char> storage(size);si.lpAttributeList=(LPPROC_THREAD_ATTRIBUTE_LIST)storage.data();
- check(InitializeProcThreadAttributeList(si.lpAttributeList,1,0,&size),L"无法初始化更新进程。");
+ check(InitializeProcThreadAttributeList(si.lpAttributeList,1,0,&size),tr(L"无法初始化更新进程。"));
  bool started=UpdateProcThreadAttribute(si.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,inherited,sizeof(inherited),nullptr,nullptr)&&
   CreateProcessW(path.c_str(),command.data(),nullptr,nullptr,TRUE,EXTENDED_STARTUPINFO_PRESENT|CREATE_NO_WINDOW,nullptr,home.c_str(),&si.StartupInfo,&pi);
  DeleteProcThreadAttributeList(si.lpAttributeList);
- check(started,L"系统未允许启动更新程序。");Handle child(pi.hProcess),threadHandle(pi.hThread);
+ check(started,tr(L"系统未允许启动更新程序。"));Handle child(pi.hProcess),threadHandle(pi.hThread);
  HANDLE waiting[]={ready.h,child.h};
- check(WaitForMultipleObjects(2,waiting,FALSE,5000)==WAIT_OBJECT_0,L"更新程序未能就绪。");
+ check(WaitForMultipleObjects(2,waiting,FALSE,5000)==WAIT_OBJECT_0,tr(L"更新程序未能就绪。"));
 }
 constexpr UINT resultMessage=WM_APP+43;
 constexpr UINT timer=42,retryTimer=43,progressTimer=44;
@@ -433,14 +433,14 @@ bool skip(const string& tag){
  return RegSetKeyValueW(HKEY_CURRENT_USER,settings,skippedKey,REG_SZ,value.c_str(),DWORD((value.size()+1)*sizeof(wchar_t)))==ERROR_SUCCESS;
 }
 S updateDetails(const Release& rel){
- S info=L"当前版本 "+decode(version)+L"     下载大小 "+sizeText(rel.size);
+ S info=tr(L"当前版本 ")+decode(version)+tr(L"     下载大小 ")+sizeText(rel.size);
  if(!rel.notes.empty())info+=L"\n\n"+bulletList(rel.notes);
  return info;
 }
 int askUpdate(HWND window,const Release& rel){
- S title=L"发现新版本 panZip "+decode(rel.tag),info=updateDetails(rel);
- return chooseAction(window,L"panZip 更新",title.c_str(),info.c_str(),{{IDYES,L"下载更新"},{IDNO,L"暂不更新"}},IDNO,
-                     L"下载完成后，关闭所有 panZip 窗口即可安装。\n选择“暂不更新”后，此版本不再提醒。");
+ S title=tr(L"发现新版本 panZip ")+decode(rel.tag),info=updateDetails(rel);
+ return chooseAction(window,tr(L"panZip 更新"),title.c_str(),info.c_str(),{{IDYES,tr(L"下载更新")},{IDNO,tr(L"暂不更新")}},IDNO,
+                     tr(L"下载完成后，关闭所有 panZip 窗口即可安装。\n选择“暂不更新”后，此版本不再提醒。"));
 }
 // 仅在成功替换桌面程序后记录，按路径和版本区分不同的便携副本。
 constexpr wchar_t installedKey[]=L"InstalledUpdate";
@@ -473,12 +473,12 @@ struct DownloadProgress{
   auto value=received.load();
   if(value==retryingDownload||value<seen){
    last=seen=0;speed=0;tick=advanced=now;
-   if(value==retryingDownload){percent=0;return L"更新下载中断，正在重新连接…";}
+   if(value==retryingDownload){percent=0;return tr(L"更新下载中断，正在重新连接…");}
   }
   auto bytes=min(total,value);
   percent=total?int(U(bytes)*100/total):0;
-  if(total&&bytes==total)return L"下载完成，正在校验更新…";
-  if(!bytes)return L"正在连接更新服务器…";
+  if(total&&bytes==total)return tr(L"下载完成，正在校验更新…");
+  if(!bytes)return tr(L"正在连接更新服务器…");
   if(bytes>seen){
    // 用首批数据作为起点，排除连接和跳转耗时。停顿恢复后同样重新采样。
    if(!seen||now-advanced>=3000){
@@ -490,12 +490,12 @@ struct DownloadProgress{
    }
    seen=bytes;advanced=now;
   }else if(now-advanced>=3000)speed=0;
-  S text=L"下载更新  "+to_wstring(percent)+L"%    "+sizeText(bytes)+L" / "+sizeText(total);
-  if(!speed)return text+(now-advanced>=3000?L"    等待网络…":L"    正在估算…");
+  S text=tr(L"下载更新  ")+to_wstring(percent)+L"%    "+sizeText(bytes)+L" / "+sizeText(total);
+  if(!speed)return text+(now-advanced>=3000?tr(L"    等待网络…"):tr(L"    正在估算…"));
   text+=L"    "+sizeText(max<U>(1,U(speed)))+L"/s";
   auto seconds=U(ceil((total-bytes)/speed));
-  if(seconds>120)return text+L"    约剩 "+to_wstring((seconds+59)/60)+L" 分钟";
-  return text+L"    约剩 "+to_wstring(seconds)+L" 秒";
+  if(seconds>120)return text+tr(L"    约剩 ")+to_wstring((seconds+59)/60)+tr(L" 分钟");
+  return text+tr(L"    约剩 ")+to_wstring(seconds)+tr(L" 秒");
  }
 };
 // 连续两个采样周期都慢且还要等很久，才花额外流量试另一个站点。
@@ -546,7 +546,7 @@ struct SourceRequests{
   // 有新版立即返回。首站没更新时只给另一站很短的同步余量。
   if(!both()&&parse(a.finished?a.release.tag:b.release.tag)<=installed)
    round->changed.wait_for(lock,chrono::milliseconds(500),both);
-  check(!stop.stop_requested(),L"更新已取消或超时。");
+  check(!stop.stop_requested(),tr(L"更新已取消或超时。"));
   auto rel=chooseSource(a,b);
   network=std::move(round->lanes[rel.gitee].session);
   channel=rel.tag;
@@ -562,7 +562,7 @@ struct SourceRequests{
   bool racing=false;
   unique_lock lock(round->guard);
   for(;;){
-   check(!stop.stop_requested(),L"更新已取消或超时。");
+   check(!stop.stop_requested(),tr(L"更新已取消或超时。"));
    for(auto& lane:round->lanes){
     if(lane.probe.finished&&!lane.data.empty()){
      progress=offer.size;
@@ -652,27 +652,27 @@ struct Checker:SourceRequests{
   if(!error.empty())return manual||approved?error:S{};
   if(approved){
    ready=!pkg.data.empty();
-   return ready?L"已验证 panZip "+decode(pkg.release.tag)+L"，关闭所有 panZip 窗口后自动更新":S{};
+   return ready?tr(L"已验证 panZip ")+decode(pkg.release.tag)+tr(L"，关闭所有 panZip 窗口后自动更新"):S{};
   }
   if(offer.tag.empty()){
    if(!manual)return {};
    auto installed=to_wstring(local[0])+L"."+to_wstring(local[1])+L"."+to_wstring(local[2]);
-   return L"已安装 "+installed+L"    自动更新通道 "+decode(channel)+L"    此通道暂无更新";
+   return tr(L"已安装 ")+installed+tr(L"    自动更新通道 ")+decode(channel)+tr(L"    此通道暂无更新");
   }
   Handle lock(CreateMutexW(nullptr,FALSE,L"Local\\panZip.UpdatePrompt.2A103E05"));
-  if(!lock.h||GetLastError()==ERROR_ALREADY_EXISTS)return manual?L"请在另一个窗口确认更新":S{};
+  if(!lock.h||GetLastError()==ERROR_ALREADY_EXISTS)return manual?tr(L"请在另一个窗口确认更新"):S{};
   if(!manual&&(dismissed==offer.tag||skipped(offer.tag)))return {};
   asking=true;
   int answer;
   try{answer=ask(window,offer);}catch(...){asking=false;throw;}
   asking=false;
   if(answer!=IDYES)dismissed=offer.tag;
-  if(answer==IDNO)return skip(offer.tag)?L"已跳过此版本，可随时手动检查更新":L"未更新，无法保存跳过设置";
-  if(answer!=IDYES||discard||(!manual&&!enabled()))return L"已取消更新";
+  if(answer==IDNO)return skip(offer.tag)?tr(L"已跳过此版本，可随时手动检查更新"):tr(L"未更新，无法保存跳过设置");
+  if(answer!=IDYES||discard||(!manual&&!enabled()))return tr(L"已取消更新");
   approved=true;dismissed.clear();progress.reset(GetTickCount64());
   network=std::move(session);
   run(window,{});
-  return L"正在下载 panZip "+decode(offer.tag)+L"…";
+  return tr(L"正在下载 panZip ")+decode(offer.tag)+L"…";
  }
  void close(){
   if(worker.joinable()){worker.request_stop();worker.join();}

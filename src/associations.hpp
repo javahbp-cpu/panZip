@@ -9,10 +9,37 @@ const S capabilities=L"Software\\panZip\\Capabilities";
 const S registeredApps=L"Software\\RegisteredApplications";
 constexpr LPCWSTR extensions[]={L".zip",L".rar",L".7z"};
 S openCommand(const P& app){return quote(app.wstring())+L" /view \"%1\"";}
+S typeName(LPCWSTR ext,const menu::Labels& text=menu::localized()){
+ return S(text.typePrefix)+ext+text.typeSuffix;
+}
+// 语言切换只更新本程序已登记的说明。保留用户改过的名称、打开命令和默认应用。
+void refreshLabels() noexcept{
+ try{
+  if(integration::refreshSingleLabels())SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);
+ }catch(...){/* 菜单组件忙时下次启动再同步。 */}
+ try{
+  if(get(registeredApps,L"panZip")!=capabilities)return;
+  auto app=get(capabilities,L"Executable");
+  if(app.empty())return;
+  bool changed=false;
+  auto refresh=[&](const S& key,LPCWSTR name,auto render){
+   auto old=get(key,name),next=render(menu::localized());
+   if(old==next||none_of(begin(menu::labels),end(menu::labels),[&](const auto& text){return old==render(text);}))return;
+   put(key,name,next);changed=true;
+  };
+  refresh(capabilities,L"ApplicationDescription",[](const auto& text){return S(text.description);});
+  for(auto ext:extensions){
+   S id=S(L"panZip.Archive")+ext,key=classes+id;
+   if(get(capabilities+L"\\FileAssociations",ext)==id&&get(key+L"\\shell\\open\\command")==openCommand(app))
+    refresh(key,nullptr,[&](const auto& text){return typeName(ext,text);});
+  }
+  if(changed)SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);
+ }catch(...){/* 关联不可写时仍允许切换界面语言。 */}
+}
 
 // 只登记“打开方式”候选项。扩展名默认值和 UserChoice 由 Windows 管理。
 void registerApp(const P& app){
- const auto conflict=L"已有其他程序使用此名称，未更改文件关联。";
+ const auto conflict=tr(L"已有其他程序使用此名称，未更改文件关联。");
  auto registered=get(registeredApps,L"panZip");
  check(registered.empty()||registered==capabilities,conflict);
  auto old=get(capabilities,L"Executable");
@@ -23,16 +50,16 @@ void registerApp(const P& app){
  }
  S icon=quote(app.wstring())+L",0";
  put(capabilities,L"ApplicationName",L"panZip");
- put(capabilities,L"ApplicationDescription",L"打开 ZIP、RAR 和 7Z 压缩包");
+ put(capabilities,L"ApplicationDescription",menu::localized().description);
  put(capabilities,L"ApplicationIcon",icon);
  for(auto ext:extensions){
   S id=S(L"panZip.Archive")+ext,key=classes+id;
-  put(key,nullptr,S(L"panZip ")+ext+L" 压缩包");
+  put(key,nullptr,typeName(ext));
   put(key+L"\\DefaultIcon",nullptr,icon);
   put(key+L"\\shell\\open\\command",nullptr,openCommand(app));
   put(capabilities+L"\\FileAssociations",ext,id);
   check(RegSetKeyValueW(HKEY_CURRENT_USER,(classes+ext+L"\\OpenWithProgids").c_str(),
-                        id.c_str(),REG_NONE,nullptr,0)==ERROR_SUCCESS,L"无法添加到打开方式。");
+                        id.c_str(),REG_NONE,nullptr,0)==ERROR_SUCCESS,tr(L"无法添加到打开方式。"));
  }
  put(capabilities,L"Executable",app.wstring());
  put(registeredApps,L"panZip",capabilities);
@@ -105,7 +132,7 @@ template<class Query> S report(const P& app,Query query){
   if(!out.empty())out+=L"    ";
   out+=title;out+=list;
  };
- line(L"用这份 panZip 打开  ",connected);line(L"其他程序或版本  ",other);line(L"未查到默认程序  ",unknown);
+ line(tr(L"用这份 panZip 打开  "),connected);line(tr(L"其他程序或版本  "),other);line(tr(L"未查到默认程序  "),unknown);
  return out;
 }
 inline bool waiting=false,leftWindow=false;
@@ -118,15 +145,15 @@ inline bool returned(WPARAM state){
 void show(HWND parent,bool first=false){
  // 菜单副本会随升级或移除而清理，不能用作长期关联目标。
  check(!shellCopy(executable),
-       L"请直接运行下载的 panZip.exe，再选择「工具 → 文件关联」。");
+       tr(L"请直接运行下载的 panZip.exe，再选择「工具 → 文件关联」。"));
  if(first){
-  if(chooseAction(parent,L"panZip",L"双击压缩包时用 panZip 打开？",
-      L"可在 Windows 设置中选择 ZIP、RAR 或 7Z。以后也可以从「工具 → 文件关联」设置。",
-      {{IDYES,L"去设置"},{IDNO,L"暂不设置"}},IDNO)!=IDYES)return;
+  if(chooseAction(parent,L"panZip",tr(L"双击压缩包时用 panZip 打开？"),
+      tr(L"可在 Windows 设置中选择 ZIP、RAR 或 7Z。以后也可以从「工具 → 文件关联」设置。"),
+      {{IDYES,tr(L"去设置")},{IDNO,tr(L"暂不设置")}},IDNO)!=IDYES)return;
  }else{
-  auto message=report(executable,defaultApp)+L"\n\n可在 Windows 设置中逐项选择。移动程序后需重新设置。";
-  if(chooseAction(parent,L"文件关联",L"双击压缩包时用什么打开？",message.c_str(),
-      {{IDYES,L"去设置"},{IDCANCEL,L"关闭"}})!=IDYES)return;
+  auto message=report(executable,defaultApp)+tr(L"\n\n可在 Windows 设置中逐项选择。移动程序后需重新设置。");
+  if(chooseAction(parent,tr(L"文件关联"),tr(L"双击压缩包时用什么打开？"),message.c_str(),
+      {{IDYES,tr(L"去设置")},{IDCANCEL,tr(L"关闭")}})!=IDYES)return;
  }
  registerApp(executable);
  SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);
@@ -141,6 +168,6 @@ void show(HWND parent,bool first=false){
   }
  }
  waiting=false;
- MessageBoxW(parent,L"已添加 panZip。请右键压缩包，在「打开方式」中选择 panZip。",L"文件关联",MB_OK);
+ MessageBoxW(parent,tr(L"已添加 panZip。请右键压缩包，在「打开方式」中选择 panZip。"),tr(L"文件关联"),MB_OK);
 }
 }

@@ -21,7 +21,7 @@
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.8.0/panZip-3.8.0-x64-Setup.exe"><img src="./assets/buttons/installer-en.svg" width="224" height="50" alt="Download installer"></a>&ensp;
   <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.8.0/panZip.exe"><img src="./assets/buttons/portable-en.svg" width="224" height="50" alt="Download portable"></a><br>
-  Windows x64 · Chinese UI · <a href="https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.8.0">Gitee mirror</a> · Update via <strong>工具 → 检查更新</strong>
+  Windows x64 · 3.8.0 (Chinese UI) · <a href="https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.8.0">Gitee mirror</a> · Update via <strong>工具 → 检查更新</strong>
 </p>
 
 <p align="center">
@@ -93,7 +93,9 @@ You can search the first entries while a large archive loads. Once the list is c
 <details>
 <summary>Where can I find a command?</summary>
 
-Open **工具 → 使用说明** and search for a keyword such as **密码** (password) or **分卷** (split volumes). The [full guide](./使用说明.txt) and Windows interface are in Chinese.
+Open **工具 → 使用说明** and search for a keyword such as **密码** (password) or **分卷** (split volumes). The [full guide](./使用说明.txt) and the 3.8.0 release are in Simplified Chinese.
+
+**Building from source?** The Windows app now follows your Windows display language. Open **Tools → Language** (工具 → 语言 / Language) to override it. Available languages are Simplified Chinese, Traditional Chinese, English, Japanese, Korean, German, French, Spanish, Brazilian Portuguese and Russian. Changing the interface language leaves archive names and their encoding alone.
 
 <p align="center"><img src="./assets/panzip-help.png" width="680" alt="The help window with its searchable list of topics"></p>
 

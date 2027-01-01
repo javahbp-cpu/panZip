@@ -12,15 +12,15 @@ inline void addFiles(const vector<P>& files){
  auto dir=files.front().parent_path();
  vector<S> paths;
  for(auto& file:files){
-  check(file.is_absolute()&&file.parent_path()==dir&&!file.filename().empty(),L"请从同一个文件夹拖入要添加的项目。");
+  check(file.is_absolute()&&file.parent_path()==dir&&!file.filename().empty(),tr(L"请从同一个文件夹拖入要添加的项目。"));
   paths.push_back(file.filename().wstring());
  }
  auto folder=folderPrefix;
- S detail=nameSafety::visible(a->file.filename().native()+L"\\"+folder)+L"\n原包会保留为 .bak 备份。";
- auto prompt=files.size()==1?L"添加「"+nameSafety::visible(paths.front())+L"」？":L"添加这 "+to_wstring(files.size())+L" 个项目？";
- if(chooseAction(win,L"添加文件",prompt.c_str(),detail.c_str(),{{IDYES,L"添加"},{IDCANCEL,L"取消"}})!=IDYES||a!=current||busy||folder!=folderPrefix)return;
- begin(L"添加并校验",[a,paths=std::move(paths),dir,folder](Result& r){
-  r.path=modify(*a,Edit::Add,paths,dir,folder);r.msg=L"已添加，原包备份";r.opened=make_shared<Archive>(inspect(a->file));
+ S detail=nameSafety::visible(a->file.filename().native()+L"\\"+folder)+tr(L"\n原包会保留为 .bak 备份。");
+ auto prompt=files.size()==1?tr(L"添加「")+nameSafety::visible(paths.front())+tr(L"」？"):tr(L"添加这 ")+to_wstring(files.size())+tr(L" 个项目？");
+ if(chooseAction(win,tr(L"添加文件"),prompt.c_str(),detail.c_str(),{{IDYES,tr(L"添加")},{IDCANCEL,tr(L"取消")}})!=IDYES||a!=current||busy||folder!=folderPrefix)return;
+ begin(tr(L"添加并校验"),[a,paths=std::move(paths),dir,folder](Result& r){
+  r.path=modify(*a,Edit::Add,paths,dir,folder);r.msg=tr(L"已添加，原包备份");r.opened=make_shared<Archive>(inspect(a->file));
   r.added=folder+paths.front();
  });
 }
@@ -29,8 +29,8 @@ inline vector<P> paths(HDROP files){
  vector<P> result;fengzip::DirectoryBudget budget{fengzip::zipEntries,fengzip::zipDirectoryBytes/sizeof(wchar_t)};
  for(UINT i=0;i<count;i++){
   UINT n=DragQueryFileW(files,i,nullptr,0);
-  check(n&&n<32768&&budget.take(n),L"拖入的路径过长或项目过多，请分批操作。");
-  S path(n+1,0);check(DragQueryFileW(files,i,path.data(),n+1)==n,L"无法读取拖入的路径。");
+  check(n&&n<32768&&budget.take(n),tr(L"拖入的路径过长或项目过多，请分批操作。"));
+  S path(n+1,0);check(DragQueryFileW(files,i,path.data(),n+1)==n,tr(L"无法读取拖入的路径。"));
   path.resize(n);result.emplace_back(std::move(path));
  }
  return result;
@@ -51,7 +51,7 @@ inline LRESULT CALLBACK paint(HWND w,UINT m,WPARAM a,LPARAM b,UINT_PTR,DWORD_PTR
   FillRect(dc,&row,appearance::brush(dc,fill));
   FrameRect(dc,&row,appearance::brush(dc,active?ink:appearance::color(RGB(212,219,228),appearance::edge)));
   SetTextColor(dc,active?ink:appearance::color(RGB(47,55,67),appearance::text));
-  S label=i?L"单独打开或新建压缩包":folderPrefix.empty()?S(L"添加到压缩包根目录"):L"添加到「"+navigation::caption(folderPrefix.size())+L"」";
+  S label=i?tr(L"单独打开或新建压缩包"):folderPrefix.empty()?S(tr(L"添加到压缩包根目录")):tr(L"添加到「")+navigation::caption(folderPrefix.size())+tr(L"」");
   InflateRect(&row,-px(16),0);
   DrawTextW(dc,label.c_str(),-1,&row,DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
  }
@@ -108,7 +108,7 @@ struct Target final:IDropTarget {
   if(FAILED(hr))return hr;
   struct ReleaseData{STGMEDIUM* st;~ReleaseData(){ReleaseStgMedium(st);}} release{&storage};
   try{
-   check(storage.tymed==TYMED_HGLOBAL&&storage.hGlobal,L"没有可用的文件路径。");
+   check(storage.tymed==TYMED_HGLOBAL&&storage.hGlobal,tr(L"没有可用的文件路径。"));
    auto files=paths((HDROP)storage.hGlobal);
    if(files.empty())return S_OK;
    if(add&&(busy||!destination||destination!=current||folder!=folderPrefix))return S_OK;

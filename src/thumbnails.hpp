@@ -74,7 +74,7 @@ void switchView(bool on,bool force=false){
  ListView_SetView(listBox,on?LV_VIEW_ICON:LV_VIEW_DETAILS);
  if(on)ListView_SetIconSpacing(listBox,max(px(94),side+px(46)),side+px(52));
  if(focus>=0)ListView_EnsureVisible(listBox,focus,FALSE);
- if(button)SetWindowTextW(button,on?L"列表":L"缩略图");
+ if(button)SetWindowTextW(button,on?tr(L"列表"):tr(L"缩略图"));
  InvalidateRect(listBox,nullptr,TRUE);
 }
 void zoom(int delta){
@@ -89,7 +89,7 @@ void zoom(int delta){
 }
 void arrange(int width,int height,bool showBar){
  bool show=!showBar&&available();
- if(show&&!button)button=child(L"BUTTON",grid?L"列表":L"缩略图",BS_OWNERDRAW|WS_TABSTOP,THUMBNAILS);
+ if(show&&!button)button=child(L"BUTTON",grid?tr(L"列表"):tr(L"缩略图"),BS_OWNERDRAW|WS_TABSTOP,THUMBNAILS);
  if(button){
   if(show)MoveWindow(button,width-px(80),height-px(30),px(72),px(27),TRUE);
   ShowWindow(button,show?SW_SHOW:SW_HIDE);
@@ -118,9 +118,9 @@ void consider(){
     choice()||!manyPictures()||decodeSandbox::legacy())return;
  asked=true;
  auto before=current;
- int result=chooseAction(win,L"panZip",L"图片较多时，自动显示缩略图？",
-     L"只为当前可见的图片生成缩略图。以后可点窗口右下角切换。",
-     {{IDYES,L"自动显示"},{IDNO,L"保持列表"}},IDNO);
+ int result=chooseAction(win,L"panZip",tr(L"图片较多时，自动显示缩略图？"),
+     tr(L"只为当前可见的图片生成缩略图。以后可点窗口右下角切换。"),
+     {{IDYES,tr(L"自动显示")},{IDNO,tr(L"保持列表")}},IDNO);
  if(!busy&&before==current&&(result==IDYES||result==IDNO)){
   remember(result==IDYES);switchView(result==IDYES);
  }

@@ -44,7 +44,7 @@ struct Clipboard final:dragOut::Source{
     if(busy||!IsWindow(win)||!IsWindowEnabled(win))return E_PENDING;
     auto next=make_shared<Cache>();auto transfer=make_shared<dragOut::Transfer>();
     struct Complete{HANDLE event;~Complete(){SetEvent(event);}} complete{transfer->finished};
-    begin(L"准备粘贴",[a=archive,s=selected,i=ids,next,transfer](Result& r){
+    begin(tr(L"准备粘贴"),[a=archive,s=selected,i=ids,next,transfer](Result& r){
      // GetData 会处理窗口消息。等它取完结果再发 FINISHED，避免失败提示重入 OLE。
      struct Notify{
       dragOut::Transfer& job;
@@ -52,13 +52,13 @@ struct Clipboard final:dragOut::Source{
      } notify{*transfer};
      dragOut::prepare(*a,s,i,[&](dragOut::Items& items){
       IDataObject* data=nullptr;
-      check(SUCCEEDED(items.dataObject(&data))&&data,L"无法准备粘贴的文件。");
+      check(SUCCEEDED(items.dataObject(&data))&&data,tr(L"无法准备粘贴的文件。"));
       FORMATETC format{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};
       auto result=data->GetData(&format,&next->data);data->Release();
-      check(SUCCEEDED(result)&&next->data.hGlobal,L"无法获取文件路径。");
+      check(SUCCEEDED(result)&&next->data.hGlobal,tr(L"无法获取文件路径。"));
       return true;
      },&next->stage);
-     r.msg=L"文件已准备好，可继续粘贴";
+     r.msg=tr(L"文件已准备好，可继续粘贴");
      transfer->copied=true;
     });
     if(!transfer->wait(false)||!transfer->copied)return E_ABORT;
@@ -75,35 +75,35 @@ inline S paths(const Archive& a,const vector<int>& ids){
  S value;
  for(int id:ids){
   auto& e=a.files.at(id);
-  check(!nameSafety::suspicious(e.name,e.dir),L"名称含有易混淆字符，请先核对实际路径。");
-  check(value.size()+e.name.size()+2<=16u<<20,L"路径过多，请分批复制。");
+  check(!nameSafety::suspicious(e.name,e.dir),tr(L"名称含有易混淆字符，请先核对实际路径。"));
+  check(value.size()+e.name.size()+2<=16u<<20,tr(L"路径过多，请分批复制。"));
   if(!value.empty())value+=L"\r\n";
   value+=e.name;
  }
  return value;
 }
 inline void copyPaths(){
- auto text=paths(*current,selection());check(!text.empty(),L"请先选中要复制路径的项目。");
- check(OpenClipboard(win),L"剪贴板正在使用，请稍后再试。");
+ auto text=paths(*current,selection());check(!text.empty(),tr(L"请先选中要复制路径的项目。"));
+ check(OpenClipboard(win),tr(L"剪贴板正在使用，请稍后再试。"));
  struct Close{~Close(){CloseClipboard();}} close;
  auto bytes=(text.size()+1)*sizeof(wchar_t);auto block=GlobalAlloc(GMEM_MOVEABLE,bytes);
  auto dest=GlobalLock(block);
  if(dest){memcpy(dest,text.c_str(),bytes);GlobalUnlock(block);}
  if(!dest||!EmptyClipboard()||!SetClipboardData(CF_UNICODETEXT,block)){
-  if(block)GlobalFree(block);throw S(L"无法复制路径。");
+  if(block)GlobalFree(block);throw S(tr(L"无法复制路径。"));
  }
- setStatus(L"已复制包内路径");
+ setStatus(tr(L"已复制包内路径"));
 }
 inline void paste(){
  if(Clipboard::active&&OleIsCurrentClipboard(Clipboard::active)==S_OK){
-  setStatus(L"请在资源管理器中粘贴，或从资源管理器复制文件到当前包");return;
+  setStatus(tr(L"请在资源管理器中粘贴，或从资源管理器复制文件到当前包"));return;
  }
  vector<P> files;
  {
-  check(OpenClipboard(win),L"剪贴板正在使用，请稍后再试。");
+  check(OpenClipboard(win),tr(L"剪贴板正在使用，请稍后再试。"));
   struct Close{~Close(){CloseClipboard();}} close;
   auto data=GetClipboardData(CF_HDROP);
-  check(data!=nullptr,L"请先在资源管理器里复制文件。");
+  check(data!=nullptr,tr(L"请先在资源管理器里复制文件。"));
   files=dropIn::paths((HDROP)data);
  }
  dropIn::addFiles(files);
@@ -112,6 +112,6 @@ inline void paste(){
 void copyArchiveFiles(shared_ptr<Archive> a,vector<int> selected,vector<int> ids){
  auto data=new clipFiles::Clipboard(std::move(a),std::move(selected),std::move(ids));
  auto hr=OleSetClipboard(data);if(SUCCEEDED(hr))clipFiles::Clipboard::active=data;data->Release();
- check(SUCCEEDED(hr),L"无法使用剪贴板，请稍后再试。");
- setStatus(L"已复制，保持 panZip 打开，到目标文件夹按 Ctrl+V 解压");
+ check(SUCCEEDED(hr),tr(L"无法使用剪贴板，请稍后再试。"));
+ setStatus(tr(L"已复制，保持 panZip 打开，到目标文件夹按 Ctrl+V 解压"));
 }
