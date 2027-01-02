@@ -33,7 +33,8 @@
       <source media="(prefers-reduced-motion: reduce)" srcset="./assets/panzip-search-en.png">
       <img src="./assets/find-invoice.gif" width="760" alt="Search three archives for invoice, select Invoice 181.csv in the Lisbon folder of February.7z, then choose Extract to.">
     </picture>
-  </a>
+  </a><br>
+  <em>Find one invoice across three archives and extract just that file.</em>
 </p>
 
 <details>
