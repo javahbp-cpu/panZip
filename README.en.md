@@ -27,6 +27,15 @@
   <a href="#resume"><img src="./assets/toolbar/resume-en.svg" width="144" height="48" alt="Resume ZIP"></a><a href="#search"><img src="./assets/toolbar/search-en.svg" width="144" height="48" alt="Find files"></a>
 </p>
 
+<p align="center">
+  <a href="#search">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="./assets/panzip-search-en.png">
+      <img src="./assets/find-invoice.gif" width="760" alt="Search three archives for invoice, select Invoice 181.csv in the Lisbon folder of February.7z, then choose Extract to.">
+    </picture>
+  </a>
+</p>
+
 <details>
 <summary align="center">More downloads and support</summary>
 
@@ -213,7 +222,7 @@ Selected files, scan-before-extract and compatibility mode do not save progress.
 
 Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd>, choose a folder and type part of a filename. Double-click an image or text file to preview it. Select **Extract to** to extract just that file.
 
-<p align="center"><img src="./assets/panzip-search-en.png" width="720" alt="Five invoice files found across a ZIP, a 7Z and a TAR.GZ archive"></p>
+[View the search results at full size](./assets/panzip-search-en.png)
 
 <details>
 <summary>Search for a phrase inside a file</summary>
