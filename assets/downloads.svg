@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="468" height="68" viewBox="0 0 468 68">
+  <title>398 GitHub 累计下载 · 3.96 MiB 免安装版 · 10 界面语言</title>
+  <style>
+    text { text-anchor: middle; font: 16px "Segoe UI", "Microsoft YaHei", sans-serif; fill: #57606a }
+    .value { font-size: 25px; font-weight: 650; fill: #24292f }
+    .count { fill: #0b726c }
+    path { stroke: #d0d7de }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #b1bac4 }
+      .value { fill: #e6edf3 }
+      .count { fill: #58d6c3 }
+      path { stroke: #444c56 }
+    }
+  </style>
+  <g transform="translate(0,0)">
+    <text class="value count" x="78" y="29">398</text>
+    <text x="78" y="53">GitHub 累计下载</text>
+  </g>
+  <g transform="translate(156,0)">
+    <path d="M0 12v40"/>
+    <text class="value" x="78" y="29">3.96 MiB</text>
+    <text x="78" y="53">免安装版</text>
+  </g>
+  <g transform="translate(312,0)">
+    <path d="M0 12v40"/>
+    <text class="value" x="78" y="29">10</text>
+    <text x="78" y="53">界面语言</text>
+  </g>
+</svg>

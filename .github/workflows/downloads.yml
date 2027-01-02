@@ -1,0 +1,52 @@
+name: Refresh README downloads
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'README.md'
+      - 'README.en.md'
+      - '.github/scripts/readme/**'
+      - '.github/workflows/downloads.yml'
+  schedule:
+    - cron: '23 22 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: readme-downloads
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.repository == 'javahbp-cpu/panZip' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --test .github/scripts/readme/downloads.test.mjs
+      - name: Refresh both images in one commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node .github/scripts/readme/downloads.mjs
+          if git diff --quiet -- assets/downloads.svg assets/downloads-en.svg; then
+            echo "Download stats are current"
+            exit 0
+          fi
+          # 与预期提交不一致时停止，避免覆盖并发推送。只提交两张统计图。
+          jq -n --rawfile zh assets/downloads.svg --rawfile en assets/downloads-en.svg '{
+            query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { url } } }",
+            variables: {input: {
+              branch: {repositoryNameWithOwner: env.GITHUB_REPOSITORY, branchName: "main"},
+              expectedHeadOid: env.GITHUB_SHA,
+              message: {headline: "更新中英文首页下载统计"},
+              fileChanges: {additions: [
+                {path: "assets/downloads.svg", contents: ($zh | @base64)},
+                {path: "assets/downloads-en.svg", contents: ($en | @base64)}
+              ]}
+            }}
+          }' | gh api graphql --input -

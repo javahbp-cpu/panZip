@@ -8,22 +8,19 @@
 </h1>
 
 <p align="center">
-  右键批量解压 ZIP、RAR 和 7Z，每个包放进单独的文件夹。<br>
-  忘了文件在哪个压缩包里？搜文件名就能找到，不用逐个解压。<br>
-  免费开源。免安装版只有 3.96 MiB，双击就能用，无需管理员权限。<br>
+  右键批量解压 ZIP、RAR 和 7Z，支持撤销。<br>
+  开源无广告，免安装版无需管理员权限。<br>
   Free ZIP and RAR extractor for Windows · <a href="./README.en.md"><strong>English guide &amp; downloads →</strong></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.12.0"><img src="https://img.shields.io/badge/installer-v3.12.0-blue" alt="Windows 安装版 3.12.0"></a>
-  <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="https://img.shields.io/github/downloads/javahbp-cpu/panZip/panZip.exe?displayAssetName=false&amp;label=EXE%20downloads" alt="GitHub 各版本 panZip.exe 下载次数，含自动升级"></a>
-  <a href="https://github.com/javahbp-cpu/panZip/stargazers"><img src="https://img.shields.io/github/stars/javahbp-cpu/panZip?style=flat" alt="GitHub Stars"></a>
+  <a href="https://github.com/javahbp-cpu/panZip/releases"><img src="./assets/downloads.svg" width="464" alt="GitHub 程序累计下载次数（含更新）、Windows 免安装版大小和界面语言数"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.12.0/panZip-3.12.0-x64-Setup.exe"><img src="./assets/buttons/installer.svg" width="224" height="50" alt="下载安装包"></a>&ensp;
   <a href="https://github.com/javahbp-cpu/panZip/releases/download/v3.12.0/panZip.exe"><img src="./assets/buttons/portable.svg" width="224" height="50" alt="下载免安装版"></a><br>
-  Windows x64 · 10 种界面语言 · <a href="https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.12.0">Gitee 国内下载</a> · 更新请点「工具 → 检查更新」
+  Windows x64 · <a href="https://github.com/javahbp-cpu/panZip/releases/tag/v3.12.0">v3.12.0</a> · <a href="https://gitee.com/hu_bao_pan/panZip/releases/tag/v3.12.0">Gitee 国内下载</a>
 </p>
 
 <p align="center">
@@ -33,6 +30,8 @@
 
 <details>
 <summary align="center">更多入口</summary>
+
+下载量每天更新，统计 GitHub 各版本的 Windows 和 Linux 程序下载次数，含更新和重复下载。更新清单、源码和 Gitee 下载不计入。
 
 <p align="center">
   <a href="#windows-setup"><img src="./assets/toolbar/setup.svg" width="140" height="42" alt="安装与卸载"></a>
